@@ -220,20 +220,58 @@ open class Node {
         return false
     }
 
-    /// Finds a child by name. A `//` prefix searches all descendants depth-first.
+    /// Returns the first match for a node path, or nil for a missing or invalid path.
+    /// Supports root-relative `/`, recursive `//`, current/parent components, stars,
+    /// and bracket character sets/ranges. `.//` searches only this node's descendants.
+    /// A leading `//` searches from the tree root, including sibling subtrees.
     public func childNode(withName name: String) -> Node? {
-        if name.hasPrefix("//") {
-            let target = String(name.dropFirst(2))
-            var found: Node?
-            enumerateDescendants { node, stop in
-                if node.name == target {
-                    found = node
-                    stop = true
+        let fromRoot = name.hasPrefix("/")
+        let path = fromRoot ? String(name.dropFirst()) : name
+        let components = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard components.indices.allSatisfy({ index in
+            !components[index].isEmpty || (index + 1 < components.count
+                && !components[index + 1].isEmpty
+                && components[index + 1] != "." && components[index + 1] != "..")
+        }) else { return nil }
+        var start = self
+        if fromRoot {
+            while let parent = start.parent { start = parent }
+        }
+        var candidates = [start]
+        var recursive = false
+        for component in components {
+            if component.isEmpty {
+                recursive = true
+                continue
+            }
+            guard let pattern = NodeNamePattern(component) else { return nil }
+            if recursive {
+                var matches: [Node] = []
+                var seen = Set<ObjectIdentifier>()
+                for candidate in candidates {
+                    candidate.enumerateDescendants { descendant, _ in
+                        if pattern.matches(descendant.name), seen.insert(ObjectIdentifier(descendant)).inserted {
+                            matches.append(descendant)
+                        }
+                    }
+                }
+                candidates = matches
+                recursive = false
+                if candidates.isEmpty { return nil }
+                continue
+            }
+            if component == "." { continue }
+            if component == ".." {
+                var seen = Set<ObjectIdentifier>()
+                candidates = candidates.compactMap(\.parent).filter { seen.insert(ObjectIdentifier($0)).inserted }
+            } else {
+                candidates = candidates.flatMap { parent in
+                    parent.children.filter { pattern.matches($0.name) }
                 }
             }
-            return found
+            if candidates.isEmpty { return nil }
         }
-        return children.first { $0.name == name }
+        return candidates.first
     }
 
     /// Visits all descendants depth-first, parents before children.
