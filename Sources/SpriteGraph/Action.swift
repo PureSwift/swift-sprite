@@ -289,54 +289,8 @@ public extension Action {
     /// Lookup happens at playback time. A missing child is a no-op.
     /// This action completes immediately without waiting for the child's action.
     static func run(_ action: Action, onChildWithName name: String) -> Action {
-        let fromRoot = name.hasPrefix("/")
-        let path = fromRoot ? String(name.dropFirst()) : name
-        let components = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        return .run { node in
-            guard components.indices.allSatisfy({ index in
-                !components[index].isEmpty || (index + 1 < components.count
-                    && !components[index + 1].isEmpty
-                    && components[index + 1] != "." && components[index + 1] != "..")
-            }) else { return }
-            var start = node
-            if fromRoot {
-                while let parent = start.parent { start = parent }
-            }
-            var candidates = [start]
-            var recursive = false
-            for component in components {
-                if component.isEmpty {
-                    recursive = true
-                    continue
-                }
-                guard let pattern = NodeNamePattern(component) else { return }
-                if recursive {
-                    var matches: [Node] = []
-                    var seen = Set<ObjectIdentifier>()
-                    for candidate in candidates {
-                        candidate.enumerateDescendants { descendant, _ in
-                            if pattern.matches(descendant.name), seen.insert(ObjectIdentifier(descendant)).inserted {
-                                matches.append(descendant)
-                            }
-                        }
-                    }
-                    candidates = matches
-                    recursive = false
-                    if candidates.isEmpty { return }
-                    continue
-                }
-                if component == "." { continue }
-                if component == ".." {
-                    var seen = Set<ObjectIdentifier>()
-                    candidates = candidates.compactMap(\.parent).filter { seen.insert(ObjectIdentifier($0)).inserted }
-                } else {
-                    candidates = candidates.flatMap { parent in
-                        parent.children.filter { pattern.matches($0.name) }
-                    }
-                }
-                if candidates.isEmpty { return }
-            }
-            candidates.first?.run(action)
+        .run { node in
+            node.childNode(withName: name)?.run(action)
         }
     }
 
