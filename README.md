@@ -226,7 +226,9 @@ standard timing modes use the engine's easing curves. Size-based scaling resolve
 sprite's base size when playback starts; zero-sized dimensions retain their scale,
 and nonsprite nodes are unaffected.
 
-Child dispatch resolves the first match for an path at playback time.
+`Node.childNode(withName:)` and child-action dispatch share the same path resolver.
+Lookup returns the first match, or nil for an invalid or missing path. `//` starts at
+the tree root (use `.//` for the current subtree). Child dispatch resolves at playback time.
 `container/target` starts at the caller; `/container/target` starts at its current tree root. It
 starts independent playback, and completes immediately. Missing children are a no-op.
 `.` targets the current node and `..` moves to its parent, so `../target`
