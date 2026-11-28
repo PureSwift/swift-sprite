@@ -16,6 +16,39 @@ func approx(_ a: Float, _ b: Float, tolerance: Float = 1e-4) -> Bool {
 }
 
 @MainActor @Suite struct NodeTests {
+    @Test func lookupSharesActionPathSyntaxAndScope() {
+        let root = Node(), left = Node(), right = Node(), target = Node(), local = Node()
+        left.name = "left"
+        right.name = "right"
+        target.name = "enemy2"
+        local.name = "enemy3"
+        root.addChild(left)
+        root.addChild(right)
+        right.addChild(target)
+        left.addChild(local)
+        #expect(left.childNode(withName: "//enemy[1-3]") === local)
+        #expect(right.childNode(withName: ".//enemy*") === target)
+        #expect(left.childNode(withName: "/right/en*2") === target)
+        #expect(left.childNode(withName: "../right/./enemy2") === target)
+        #expect(root.childNode(withName: "right//enemy[0-9]") === target)
+        #expect(left.childNode(withName: ".") === left)
+        #expect(left.childNode(withName: "..") === root)
+        #expect(root.childNode(withName: "..") == nil)
+    }
+
+    @Test func lookupRejectsMalformedPathsAndTracksTreeChanges() {
+        let root = Node(), target = Node()
+        target.name = "target"
+        root.addChild(target)
+        for path in ["", "/", "///target", "target/", "//..", "[z-a]", "[]", "missing"] {
+            #expect(root.childNode(withName: path) == nil)
+        }
+        #expect(root.childNode(withName: "*") === target)
+        target.removeFromParent()
+        #expect(root.childNode(withName: "//target") == nil)
+        #expect(target.childNode(withName: ".") === target)
+    }
+
 
     @Test func hierarchy() {
         let root = Node(name: "root")
