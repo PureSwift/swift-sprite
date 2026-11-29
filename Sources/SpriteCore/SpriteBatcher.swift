@@ -50,6 +50,9 @@ public struct SpriteQuad: Sendable {
 
     public var shader: SpriteShader
 
+    /// World-space area the quad is limited to, or `nil` for no clipping.
+    public var clip: ClipRegion?
+
     public init(
         texture: Texture = .none,
         transform: Matrix3x3 = .identity,
@@ -58,7 +61,8 @@ public struct SpriteQuad: Sendable {
         color: Color = .white,
         zPosition: Float = 0,
         blendMode: BlendMode = .alpha,
-        shader: SpriteShader = .standard
+        shader: SpriteShader = .standard,
+        clip: ClipRegion? = nil
     ) {
         self.texture = texture
         self.transform = transform
@@ -68,6 +72,37 @@ public struct SpriteQuad: Sendable {
         self.zPosition = zPosition
         self.blendMode = blendMode
         self.shader = shader
+        self.clip = clip
+    }
+}
+
+/// Untextured convex polygon submitted to a ``SpriteBatcher``.
+public struct SpritePolygon: Sendable {
+
+    /// Corners in world space, in either winding.
+    public var points: [Vector2]
+
+    public var color: Color
+
+    public var zPosition: Float
+
+    public var blendMode: BlendMode
+
+    /// World-space area the polygon is limited to, or `nil` for no clipping.
+    public var clip: ClipRegion?
+
+    public init(
+        points: [Vector2],
+        color: Color = .white,
+        zPosition: Float = 0,
+        blendMode: BlendMode = .alpha,
+        clip: ClipRegion? = nil
+    ) {
+        self.points = points
+        self.color = color
+        self.zPosition = zPosition
+        self.blendMode = blendMode
+        self.clip = clip
     }
 }
 
@@ -126,22 +161,53 @@ public struct SpriteBatcher: Sendable {
 
     public var sortMode: SortMode
 
-    private var quads: [SpriteQuad] = []
+    private enum Item: Sendable {
+        case quad(SpriteQuad)
+        case polygon(SpritePolygon)
+
+        var zPosition: Float {
+            switch self {
+            case .quad(let quad): quad.zPosition
+            case .polygon(let polygon): polygon.zPosition
+            }
+        }
+
+        var textureID: TextureID {
+            switch self {
+            case .quad(let quad): quad.texture.id
+            case .polygon: Texture.none.id
+            }
+        }
+
+        var blendMode: BlendMode {
+            switch self {
+            case .quad(let quad): quad.blendMode
+            case .polygon(let polygon): polygon.blendMode
+            }
+        }
+    }
+
+    private var items: [Item] = []
 
     public init(sortMode: SortMode = .preserveOrder) {
         self.sortMode = sortMode
     }
 
     public var count: Int {
-        quads.count
+        items.count
     }
 
     public mutating func submit(_ quad: SpriteQuad) {
-        quads.append(quad)
+        items.append(.quad(quad))
+    }
+
+    /// Submits a convex polygon, drawn untextured as a triangle fan.
+    public mutating func submit(_ polygon: SpritePolygon) {
+        items.append(.polygon(polygon))
     }
 
     public mutating func removeAll() {
-        quads.removeAll(keepingCapacity: true)
+        items.removeAll(keepingCapacity: true)
     }
 
     /// Builds frame geometry and clears submitted quads.
@@ -150,39 +216,53 @@ public struct SpriteBatcher: Sendable {
     public mutating func makeFrame(viewTransform: Matrix3x3 = .identity) -> SpriteFrame {
         defer { removeAll() }
         var frame = SpriteFrame()
-        frame.vertices.reserveCapacity(quads.count * 4)
-        frame.indices.reserveCapacity(quads.count * 6)
+        frame.vertices.reserveCapacity(items.count * 4)
+        frame.indices.reserveCapacity(items.count * 6)
 
-        for index in sortedIndices() {
-            let quad = quads[index]
-            let world = viewTransform * quad.transform
-            let lo = -quad.anchorPoint * quad.size
-            let hi = lo + quad.size
-            let uv = quad.texture.uvRect
+        func emit(_ points: [ClipPoint], color: Color, texture: TextureID, blendMode: BlendMode, shader: SpriteShader) {
+            guard points.count >= 3 else { return }
             let base = UInt32(frame.vertices.count)
-
-            // Corners in counter-clockwise order: bottom-left, bottom-right, top-right, top-left.
-            // Local space is Y-up while UVs are Y-down, so the bottom edge samples maxY.
-            frame.vertices.append(SpriteVertex(position: world.transform(point: Vector2(lo.x, lo.y)), color: quad.color, texCoord: Vector2(uv.minX, uv.maxY)))
-            frame.vertices.append(SpriteVertex(position: world.transform(point: Vector2(hi.x, lo.y)), color: quad.color, texCoord: Vector2(uv.maxX, uv.maxY)))
-            frame.vertices.append(SpriteVertex(position: world.transform(point: Vector2(hi.x, hi.y)), color: quad.color, texCoord: Vector2(uv.maxX, uv.minY)))
-            frame.vertices.append(SpriteVertex(position: world.transform(point: Vector2(lo.x, hi.y)), color: quad.color, texCoord: Vector2(uv.minX, uv.minY)))
-
+            for point in points {
+                frame.vertices.append(SpriteVertex(position: viewTransform.transform(point: point.position), color: color, texCoord: point.texCoord))
+            }
             let start = frame.indices.count
-            frame.indices.append(contentsOf: [base, base + 1, base + 2, base, base + 2, base + 3])
-
+            for corner in 1 ..< points.count - 1 {
+                frame.indices.append(contentsOf: [base, base + UInt32(corner), base + UInt32(corner) + 1])
+            }
             if let last = frame.batches.indices.last,
-               frame.batches[last].texture == quad.texture.id,
-               frame.batches[last].blendMode == quad.blendMode,
-               frame.batches[last].shader == quad.shader {
+               frame.batches[last].texture == texture,
+               frame.batches[last].blendMode == blendMode,
+               frame.batches[last].shader == shader {
                 frame.batches[last].indexRange = frame.batches[last].indexRange.lowerBound ..< frame.indices.count
             } else {
-                frame.batches.append(DrawBatch(
-                    texture: quad.texture.id,
-                    blendMode: quad.blendMode,
-                    shader: quad.shader,
-                    indexRange: start ..< frame.indices.count
-                ))
+                frame.batches.append(DrawBatch(texture: texture, blendMode: blendMode, shader: shader, indexRange: start ..< frame.indices.count))
+            }
+        }
+
+        for index in sortedIndices() {
+            switch items[index] {
+            case .quad(let quad):
+                let lo = -quad.anchorPoint * quad.size
+                let hi = lo + quad.size
+                let uv = quad.texture.uvRect
+                // Corners in counter-clockwise order: bottom-left, bottom-right, top-right, top-left.
+                // Local space is Y-up while UVs are Y-down, so the bottom edge samples maxY.
+                let corners = [
+                    ClipPoint(position: quad.transform.transform(point: Vector2(lo.x, lo.y)), texCoord: Vector2(uv.minX, uv.maxY)),
+                    ClipPoint(position: quad.transform.transform(point: Vector2(hi.x, lo.y)), texCoord: Vector2(uv.maxX, uv.maxY)),
+                    ClipPoint(position: quad.transform.transform(point: Vector2(hi.x, hi.y)), texCoord: Vector2(uv.maxX, uv.minY)),
+                    ClipPoint(position: quad.transform.transform(point: Vector2(lo.x, hi.y)), texCoord: Vector2(uv.minX, uv.minY)),
+                ]
+                let pieces = quad.clip.map { $0.clip(corners) } ?? [corners]
+                for piece in pieces {
+                    emit(piece, color: quad.color, texture: quad.texture.id, blendMode: quad.blendMode, shader: quad.shader)
+                }
+            case .polygon(let polygon):
+                let corners = polygon.points.map { ClipPoint(position: $0, texCoord: .zero) }
+                let pieces = polygon.clip.map { $0.clip(corners) } ?? [corners]
+                for piece in pieces {
+                    emit(piece, color: polygon.color, texture: Texture.none.id, blendMode: polygon.blendMode, shader: .standard)
+                }
             }
         }
         return frame
@@ -192,14 +272,14 @@ public struct SpriteBatcher: Sendable {
         // Sorting by an explicit index tiebreaker keeps the sort stable.
         switch sortMode {
         case .preserveOrder:
-            return quads.indices.sorted {
-                (quads[$0].zPosition, $0) < (quads[$1].zPosition, $1)
+            return items.indices.sorted {
+                (items[$0].zPosition, $0) < (items[$1].zPosition, $1)
             }
         case .textureGrouped:
-            return quads.indices.sorted {
-                let a = quads[$0], b = quads[$1]
+            return items.indices.sorted {
+                let a = items[$0], b = items[$1]
                 if a.zPosition != b.zPosition { return a.zPosition < b.zPosition }
-                if a.texture.id != b.texture.id { return a.texture.id < b.texture.id }
+                if a.textureID != b.textureID { return a.textureID < b.textureID }
                 if a.blendMode != b.blendMode { return a.blendMode < b.blendMode }
                 return $0 < $1
             }
