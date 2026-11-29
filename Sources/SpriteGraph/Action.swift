@@ -311,6 +311,17 @@ public extension Action {
         }
     }
 
+    /// Cancels the keyed action on every path match at playback time.
+    /// Cancellation performs normal cleanup; other action keys are unaffected.
+    /// This action completes immediately. Missing nodes or keys are no-ops.
+    static func removeAction(forKey key: String, onNodesMatching path: String) -> Action {
+        .run { node in
+            for target in node.nodes(matching: path) {
+                target.removeAction(forKey: key)
+            }
+        }
+    }
+
     static func run(_ block: @escaping Block) -> Action {
         Action(.run(block), seconds: 0)
     }
