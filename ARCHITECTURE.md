@@ -95,6 +95,8 @@ swift-sprite/
 | `SKTexture` / `SKTextureAtlas` | `Texture`, `TextureAtlas` | `Sendable` texture handles with UV sub-rects and async atlas loading. |
 | `SKAction` | `Action` | Value-type composable animations (`.sequence`, `.group`, `.repeatForever`) with `Duration` timing. |
 | `SKTileMapNode` / `SKTileSet` | `TileMap`, `TileSet` | Chunked quad-buffer tile rendering supporting `.tmx` and `.sks` tile maps. |
+| `SKCropNode` | `CropNode` | CPU geometric masking: content is clipped to the mask node's quads and polygons on any backend (mask texture alpha is ignored). |
+| `SKShapeNode` | `ShapeNode`, `Path` | Pure-Swift vector paths with ear-clipped fills and bevel-joined strokes submitted as batcher polygons (no holes). |
 | `SKEmitterNode` | `ParticleEmitter` | Contiguous Structure-of-Arrays (SOA) particle simulation with configurable emission ramps. |
 | `SKPhysicsWorld` / `SKPhysicsBody` | `PhysicsWorld`, `PhysicsBody` | Box2D v3 simulation behind a Swift API with type-safe `OptionSet` collision categories and closure contact notifications. |
 | `SKPhysicsJoint*` | `PinJoint`, `FixedJoint`, `DistanceJoint`, `SpringJoint` | Box2D revolute, weld and distance joints. |
