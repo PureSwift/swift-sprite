@@ -240,6 +240,9 @@ that key on all matches at playback time, including paused recipients, with norm
 cleanup. `Action.removeAllActions(onNodesMatching:)` cancels both keyed and unkeyed
 actions on the matching snapshot. Missing keys or nodes are no-ops. Archived child
 actions still target the first match.
+`Action.removeFromParent(onNodesMatching:)` detaches a playback-time snapshot of
+matches, including matching descendants of removed ancestors. Actions remain on
+detached nodes and resume when those nodes return to an advancing tree.
 Lookup returns the first match, or nil for an invalid or missing path. `//` starts at
 the tree root (use `.//` for the current subtree). Child dispatch resolves at playback time.
 `container/target` starts at the caller; `/container/target` starts at its current tree root. It
