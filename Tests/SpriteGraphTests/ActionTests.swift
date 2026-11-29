@@ -246,6 +246,48 @@ import SpriteCore
         #expect(target.position.x == 2)
     }
 
+    @Test func matchingDispatchCreatesIndependentPlayback() {
+        let scene = Scene(size: [100, 100])
+        let first = Node(name: "enemy1"), second = Node(name: "enemy2")
+        first.position.x = 10
+        second.position.x = 20
+        second.isPaused = true
+        scene.addChild(first)
+        scene.addChild(second)
+        scene.run(.run(.move(by: [10, 0], duration: .seconds(1)), onNodesMatching: "enemy*"))
+        scene.advance(by: .milliseconds(500))
+        #expect(!scene.hasActions && first.position.x == 15 && second.position.x == 20)
+        first.removeAllActions()
+        second.isPaused = false
+        scene.advance(by: .milliseconds(500))
+        #expect(first.position.x == 15 && second.position.x == 25)
+        scene.advance(by: .milliseconds(500))
+        #expect(second.position.x == 30 && !second.hasActions)
+    }
+
+    @Test func matchingDispatchResolvesOnceAtPlaybackAndDeduplicates() {
+        let scene = Scene(size: [100, 100])
+        let outer = Node(name: "group"), inner = Node(name: "group")
+        scene.addChild(outer)
+        outer.addChild(inner)
+        scene.run(.sequence([
+            .wait(for: .seconds(1)),
+            .run(.move(by: [10, 0], duration: .seconds(1)), onNodesMatching: "//group//enemy*")
+        ]))
+        scene.advance(by: .milliseconds(500))
+        let target = Node(name: "enemy1")
+        inner.addChild(target)
+        scene.advance(by: .milliseconds(500))
+        #expect(target.position.x == 5)
+        let late = Node(name: "enemy2")
+        inner.addChild(late)
+        scene.advance(by: .seconds(1))
+        #expect(target.position.x == 10 && late.position == .zero && !late.hasActions)
+        scene.run(.run(.move(by: [100, 0], duration: .zero), onNodesMatching: "[z-a]"))
+        scene.advance(by: .milliseconds(1))
+        #expect(!scene.hasActions && target.position.x == 10)
+    }
+
     @Test func relativeResizeComposesAndIgnoresPlainNodes() {
         let scene = Scene(size: [200, 100])
         let sprite = Sprite(color: .white, size: [20, 30])
