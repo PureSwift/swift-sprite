@@ -482,6 +482,36 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
         scene = Scene(size: backend.drawableSize)
         scene.addChild(root)
     }
+} else if CommandLine.arguments.contains("--shapes") {
+    // A shape clipped by a crop node, measured from the frame the backend will draw.
+    scene = Scene(size: backend.drawableSize)
+    scene.scaleMode = .resizeFill
+    scene.backgroundColor = Color(rgba: 0x1B_1D_23_FF)
+    let crop = CropNode()
+    crop.position = scene.size * 0.5
+    crop.maskNode = Sprite(color: .white, size: [60, 40])
+    let panel = ShapeNode(rectOf: [200, 200], cornerRadius: 24)
+    panel.fillColor = Color(rgba: 0xE8_5D_75_FF)
+    panel.lineWidth = 0
+    crop.addChild(panel)
+    scene.addChild(crop)
+    let frame = scene.makeFrame(viewportSize: backend.drawableSize)
+    if let first = frame.vertices.first?.position {
+        var low = first, high = first
+        for vertex in frame.vertices {
+            low = pointwiseMin(low, vertex.position)
+            high = pointwiseMax(high, vertex.position)
+        }
+        let extent = high - low
+        print("Clipped shape extent: \(Int(extent.x.rounded()))x\(Int(extent.y.rounded()))")
+    } else {
+        print("Clipped shape extent: none")
+    }
+    let ring = ShapeNode(circleOfRadius: 24)
+    ring.position = scene.size * 0.25
+    ring.strokeColor = Color(rgba: 0xFF_E0_B0_FF)
+    ring.lineWidth = 3
+    scene.addChild(ring)
 } else {
     scene = DemoScene(size: backend.drawableSize, atlas: atlas, font: try .debug(backend: backend))
 }
