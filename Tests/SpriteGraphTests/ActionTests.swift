@@ -368,6 +368,55 @@ import SpriteCore
         #expect(!sprite.hasActions && sprite.isPaused)
     }
 
+    @Test func matchingCancelAllStopsKeyedAndUnkeyedActionsOnlyOnMatches() {
+        let scene = Scene(size: [100, 100])
+        let target = Node(name: "enemy"), other = Node(name: "friend")
+        scene.addChild(target)
+        scene.addChild(other)
+        for node in [target, other] {
+            node.run(.move(by: [10, 0], duration: .seconds(1)), withKey: "move")
+            node.run(.fadeAlpha(to: 0, duration: .seconds(1)))
+        }
+        scene.advance(by: .milliseconds(250))
+        scene.run(.removeAllActions(onNodesMatching: "enemy"))
+        scene.advance(by: .milliseconds(250))
+        #expect(target.position.x == 2.5 && target.alpha == 0.75 && !target.hasActions)
+        #expect(other.position.x == 5 && other.alpha == 0.5 && other.hasActions)
+        #expect(!scene.hasActions)
+    }
+
+    @Test func matchingCancelAllRestoresPausedTextureAndUsesLateLookup() {
+        let original = Texture(id: TextureID(rawValue: 95), textureSize: [12, 8])
+        let frame = Texture(id: TextureID(rawValue: 96), textureSize: [24, 16])
+        let scene = Scene(size: [100, 100])
+        let sprite = Sprite(texture: original)
+        sprite.name = "before"
+        scene.addChild(sprite)
+        sprite.run(.animate(with: [frame], timePerFrame: .seconds(2), resize: true, restore: true))
+        scene.run(.sequence([
+            .wait(for: .seconds(1)),
+            .removeAllActions(onNodesMatching: "target")
+        ]))
+        scene.advance(by: .milliseconds(500))
+        sprite.name = "target"
+        sprite.isPaused = true
+        scene.advance(by: .milliseconds(500))
+        #expect(sprite.texture == original && sprite.size == [12, 8] && !sprite.hasActions)
+        scene.run(.removeAllActions(onNodesMatching: "missing"))
+        scene.advance(by: .milliseconds(1))
+        #expect(!scene.hasActions)
+    }
+
+    @Test func matchingCancelAllCanCancelItsOwnSequence() {
+        let scene = Scene(size: [100, 100])
+        scene.run(.sequence([
+            .removeAllActions(onNodesMatching: "."),
+            .move(by: [100, 0], duration: .zero)
+        ]))
+        scene.advance(by: .milliseconds(1))
+        #expect(scene.position == .zero && !scene.hasActions)
+    }
+
     @Test func relativeResizeComposesAndIgnoresPlainNodes() {
         let scene = Scene(size: [200, 100])
         let sprite = Sprite(color: .white, size: [20, 30])
