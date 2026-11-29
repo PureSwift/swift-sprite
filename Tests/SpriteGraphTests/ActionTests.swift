@@ -417,6 +417,54 @@ import SpriteCore
         #expect(scene.position == .zero && !scene.hasActions)
     }
 
+    @Test func matchingRemovalResolvesAtPlaybackAndKeepsOtherNodes() {
+        let scene = Scene(size: [100, 100])
+        let target = Node(name: "before"), other = Node(name: "friend")
+        scene.addChild(target)
+        scene.addChild(other)
+        target.run(.move(by: [10, 0], duration: .seconds(1)))
+        scene.run(.sequence([
+            .wait(for: .seconds(1)),
+            .removeFromParent(onNodesMatching: "enemy*")
+        ]))
+        scene.advance(by: .milliseconds(500))
+        target.name = "enemy1"
+        scene.advance(by: .milliseconds(500))
+        #expect(target.parent == nil && other.parent === scene)
+        #expect(target.position.x == 5 && target.hasActions)
+        #expect(!scene.hasActions)
+        scene.addChild(target)
+        scene.advance(by: .milliseconds(500))
+        #expect(target.position.x == 10 && !target.hasActions)
+    }
+
+    @Test func matchingRemovalSnapshotsNestedMatches() {
+        let scene = Scene(size: [100, 100])
+        let outer = Node(name: "remove"), inner = Node(name: "remove"), retained = Node(name: "keep")
+        scene.addChild(outer)
+        outer.addChild(inner)
+        inner.addChild(retained)
+        scene.run(.removeFromParent(onNodesMatching: "//remove"))
+        scene.advance(by: .milliseconds(1))
+        #expect(scene.children.isEmpty && outer.children.isEmpty)
+        #expect(outer.parent == nil && inner.parent == nil && retained.parent === inner)
+        scene.run(.removeFromParent(onNodesMatching: "missing"))
+        scene.advance(by: .milliseconds(1))
+        #expect(!scene.hasActions)
+    }
+
+    @Test func matchingRemovalCanDetachTheCaller() {
+        let scene = Scene(size: [100, 100])
+        let caller = Node()
+        scene.addChild(caller)
+        caller.run(.removeFromParent(onNodesMatching: "."))
+        scene.advance(by: .milliseconds(1))
+        #expect(caller.parent == nil && !caller.hasActions && scene.children.isEmpty)
+        scene.run(.removeFromParent(onNodesMatching: "."))
+        scene.advance(by: .milliseconds(1))
+        #expect(scene.parent == nil && !scene.hasActions)
+    }
+
     @Test func relativeResizeComposesAndIgnoresPlainNodes() {
         let scene = Scene(size: [200, 100])
         let sprite = Sprite(color: .white, size: [20, 30])
