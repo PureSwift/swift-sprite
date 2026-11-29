@@ -225,6 +225,13 @@ open class Node {
     /// and bracket character sets/ranges. `.//` searches only this node's descendants.
     /// A leading `//` searches from the tree root, including sibling subtrees.
     public func childNode(withName name: String) -> Node? {
+        nodes(matching: name).first
+    }
+
+    /// Returns a snapshot of every path match in lookup order, without duplicate nodes.
+    /// Uses the same syntax as ``childNode(withName:)``; invalid paths return an empty array.
+    /// The snapshot can be iterated while adding or removing nodes from the tree.
+    public func nodes(matching name: String) -> [Node] {
         let fromRoot = name.hasPrefix("/")
         let path = fromRoot ? String(name.dropFirst()) : name
         let components = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
@@ -232,7 +239,7 @@ open class Node {
             !components[index].isEmpty || (index + 1 < components.count
                 && !components[index + 1].isEmpty
                 && components[index + 1] != "." && components[index + 1] != "..")
-        }) else { return nil }
+        }) else { return [] }
         var start = self
         if fromRoot {
             while let parent = start.parent { start = parent }
@@ -244,7 +251,7 @@ open class Node {
                 recursive = true
                 continue
             }
-            guard let pattern = NodeNamePattern(component) else { return nil }
+            guard let pattern = NodeNamePattern(component) else { return [] }
             if recursive {
                 var matches: [Node] = []
                 var seen = Set<ObjectIdentifier>()
@@ -257,7 +264,7 @@ open class Node {
                 }
                 candidates = matches
                 recursive = false
-                if candidates.isEmpty { return nil }
+                if candidates.isEmpty { return [] }
                 continue
             }
             if component == "." { continue }
@@ -269,9 +276,22 @@ open class Node {
                     parent.children.filter { pattern.matches($0.name) }
                 }
             }
-            if candidates.isEmpty { return nil }
+            if candidates.isEmpty { return [] }
         }
-        return candidates.first
+        return candidates
+    }
+
+    /// Visits a snapshot of path matches once each, in lookup order.
+    /// Set `stop` to true to skip remaining callbacks. Tree edits do not change the
+    /// snapshot: removed nodes are still visited, and newly added nodes are excluded.
+    /// Invalid or missing paths invoke no callbacks.
+    public func enumerateNodes(matching name: String, _ body: (Node, inout Bool) -> Void) {
+        let matches = nodes(matching: name)
+        var stop = false
+        for node in matches {
+            body(node, &stop)
+            if stop { break }
+        }
     }
 
     /// Visits all descendants depth-first, parents before children.
