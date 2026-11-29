@@ -322,6 +322,17 @@ public extension Action {
         }
     }
 
+    /// Cancels all keyed and unkeyed actions on every path match at playback time.
+    /// Uses normal cancellation cleanup, including on paused recipients.
+    /// The recipient list is a snapshot; missing matches are a no-op.
+    static func removeAllActions(onNodesMatching path: String) -> Action {
+        .run { node in
+            for target in node.nodes(matching: path) {
+                target.removeAllActions()
+            }
+        }
+    }
+
     static func run(_ block: @escaping Block) -> Action {
         Action(.run(block), seconds: 0)
     }
