@@ -237,7 +237,9 @@ the dispatch finishes immediately. Add `withKey:` to replace an existing action 
 each recipient under that key; other keys continue, and normal cancellation cleanup
 runs for replaced actions. `Action.removeAction(forKey:onNodesMatching:)` cancels
 that key on all matches at playback time, including paused recipients, with normal
-cleanup. Missing keys or nodes are no-ops. Archived child actions still target the first match.
+cleanup. `Action.removeAllActions(onNodesMatching:)` cancels both keyed and unkeyed
+actions on the matching snapshot. Missing keys or nodes are no-ops. Archived child
+actions still target the first match.
 Lookup returns the first match, or nil for an invalid or missing path. `//` starts at
 the tree root (use `.//` for the current subtree). Child dispatch resolves at playback time.
 `container/target` starts at the caller; `/container/target` starts at its current tree root. It
