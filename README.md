@@ -9,7 +9,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | Module | Description |
 | --- | --- |
 | `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
-| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), and composable value-type `Action`s. |
+| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), and composable value-type `Action`s. |
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape`, `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png), SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+). |
@@ -89,6 +89,28 @@ let (sheet, decoded) = try await AsepriteSheet.decode(at: url.appending(path: "h
 let atlas = try decoded.makeTextureAtlases(backend: backend)[0]
 hero.run(.repeatForever(sheet.animation(tag: "walk", atlas: atlas)!))
 ```
+
+### Crop and shape nodes
+
+```swift
+var path = Path()
+path.addRoundedRect(Rect(x: -40, y: -20, width: 80, height: 40), cornerRadius: 8)
+
+let badge = ShapeNode(path: path)
+badge.fillColor = Color(red: 0.2, green: 0.5, blue: 1)
+badge.strokeColor = .white
+badge.lineWidth = 2
+
+let crop = CropNode()
+crop.maskNode = ShapeNode(circleOfRadius: 30)   // positioned in the crop node's space
+crop.addChild(badge)
+scene.addChild(crop)
+```
+
+`CropNode` clips on the CPU, so masking works with every render backend. The mask
+limits content to the geometry it draws; texture alpha is ignored, and overlapping mask
+pieces draw content under the overlap twice. `ShapeNode` fills each subpath
+independently (no holes) and strokes with butt caps and bevelled corners.
 
 ### Tile maps
 
