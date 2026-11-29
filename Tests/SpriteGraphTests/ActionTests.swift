@@ -327,6 +327,47 @@ import SpriteCore
         #expect(sprite.action(forKey: "appearance") != nil)
     }
 
+    @Test func matchingCancellationResolvesAtPlaybackAndPreservesOtherKeys() {
+        let scene = Scene(size: [100, 100])
+        let first = Node(name: "enemy1"), second = Node(name: "before")
+        scene.addChild(first)
+        scene.addChild(second)
+        for node in [first, second] {
+            node.run(.move(by: [10, 0], duration: .seconds(1)), withKey: "move")
+            node.run(.fadeAlpha(to: 0, duration: .seconds(1)), withKey: "fade")
+        }
+        scene.run(.sequence([
+            .wait(for: .seconds(1)),
+            .removeAction(forKey: "move", onNodesMatching: "enemy*")
+        ]))
+        scene.advance(by: .milliseconds(500))
+        second.name = "enemy2"
+        scene.advance(by: .milliseconds(500))
+        #expect(first.position.x == 5 && second.position.x == 5)
+        #expect(first.alpha == 0 && second.alpha == 0)
+        #expect(!scene.hasActions && !first.hasActions && !second.hasActions)
+        scene.run(.removeAction(forKey: "missing", onNodesMatching: "absent"))
+        scene.advance(by: .milliseconds(1))
+        #expect(!scene.hasActions)
+    }
+
+    @Test func matchingCancellationCleansUpPausedRecipients() {
+        let original = Texture(id: TextureID(rawValue: 93), textureSize: [12, 8])
+        let frame = Texture(id: TextureID(rawValue: 94), textureSize: [24, 16])
+        let scene = Scene(size: [100, 100])
+        let sprite = Sprite(texture: original)
+        sprite.name = "sprite"
+        scene.addChild(sprite)
+        sprite.run(.animate(with: [frame], timePerFrame: .seconds(2), resize: true, restore: true),
+            withKey: "appearance")
+        scene.advance(by: .milliseconds(250))
+        sprite.isPaused = true
+        scene.run(.removeAction(forKey: "appearance", onNodesMatching: "sprite"))
+        scene.advance(by: .milliseconds(250))
+        #expect(sprite.texture == original && sprite.size == [12, 8])
+        #expect(!sprite.hasActions && sprite.isPaused)
+    }
+
     @Test func relativeResizeComposesAndIgnoresPlainNodes() {
         let scene = Scene(size: [200, 100])
         let sprite = Sprite(color: .white, size: [20, 30])
