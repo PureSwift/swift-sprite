@@ -233,7 +233,9 @@ order, as a snapshot that can be iterated while modifying the tree.
 stop flag. Removed matches are still visited; newly added nodes are excluded.
 `Action.run(_:onNodesMatching:)` schedules independent playback on every match at
 dispatch time. Each recipient retains its own pause/speed and cancellation state;
-the dispatch finishes immediately. Archived child actions still target the first match.
+the dispatch finishes immediately. Add `withKey:` to replace an existing action on
+each recipient under that key; other keys continue, and normal cancellation cleanup
+runs for replaced actions. Archived child actions still target the first match.
 Lookup returns the first match, or nil for an invalid or missing path. `//` starts at
 the tree root (use `.//` for the current subtree). Child dispatch resolves at playback time.
 `container/target` starts at the caller; `/container/target` starts at its current tree root. It
