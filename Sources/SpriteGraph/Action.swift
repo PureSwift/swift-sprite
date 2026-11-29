@@ -294,6 +294,17 @@ public extension Action {
         }
     }
 
+    /// Starts independent playback on every node matching the path at dispatch time.
+    /// Each match is scheduled once. The dispatch completes immediately, and subsequent
+    /// tree changes do not add recipients. Each recipient keeps its own pause and speed.
+    static func run(_ action: Action, onNodesMatching path: String) -> Action {
+        .run { node in
+            for target in node.nodes(matching: path) {
+                target.run(action)
+            }
+        }
+    }
+
     static func run(_ block: @escaping Block) -> Action {
         Action(.run(block), seconds: 0)
     }
