@@ -50,6 +50,85 @@ func approx(_ a: Float, _ b: Float, tolerance: Float = 1e-4) -> Bool {
     }
 
 
+    @Test func allMatchesPreserveOrderAndRemoveOverlappingResults() {
+        let root = Node(), outer = Node(), inner = Node(), first = Node(), second = Node()
+        outer.name = "group"
+        inner.name = "group"
+        first.name = "enemy1"
+        second.name = "enemy2"
+        root.addChild(outer)
+        outer.addChild(first)
+        outer.addChild(inner)
+        inner.addChild(second)
+        let matches = root.nodes(matching: "//group//enemy[1-2]")
+        #expect(matches.count == 2)
+        #expect(matches[0] === first && matches[1] === second)
+        #expect(root.childNode(withName: "//group//enemy[1-2]") === matches.first)
+        let parents = root.nodes(matching: "//enemy*/..")
+        #expect(parents.count == 2 && parents[0] === outer && parents[1] === inner)
+        #expect(root.nodes(matching: "//enemy*/../..").count == 2)
+        #expect(root.nodes(matching: ".").first === root)
+        #expect(root.nodes(matching: "[z-a]").isEmpty)
+        #expect(root.nodes(matching: "//missing").isEmpty)
+    }
+
+    @Test func allMatchSnapshotSurvivesTreeMutation() {
+        let root = Node()
+        for index in 0..<3 { root.addChild(Node(name: "enemy\(index)")) }
+        let snapshot = root.nodes(matching: "enemy*")
+        for node in snapshot { node.removeFromParent() }
+        #expect(snapshot.count == 3 && root.children.isEmpty)
+        #expect(snapshot.allSatisfy { $0.parent == nil })
+        #expect(root.nodes(matching: "enemy*").isEmpty)
+    }
+
+    @Test func matchingEnumerationStopsAndUsesSnapshot() {
+        let root = Node()
+        let first = Node(name: "enemy1"), second = Node(name: "enemy2")
+        root.addChild(first)
+        root.addChild(second)
+        var visited: [Node] = []
+        root.enumerateNodes(matching: "enemy*") { node, stop in
+            visited.append(node)
+            stop = true
+        }
+        #expect(visited.count == 1 && visited.first === first)
+        visited.removeAll()
+        let added = Node(name: "enemy3")
+        root.enumerateNodes(matching: "enemy*") { node, _ in
+            visited.append(node)
+            if node === first {
+                second.removeFromParent()
+                root.addChild(added)
+            }
+        }
+        #expect(visited.count == 2 && visited[0] === first && visited[1] === second)
+        #expect(second.parent == nil)
+        #expect(root.nodes(matching: "enemy*").count == 2)
+    }
+
+    @Test func matchingEnumerationDeduplicatesAndHandlesEmptyResults() {
+        let root = Node(), group = Node(name: "group"), nested = Node(name: "group")
+        let target = Node(name: "enemy")
+        root.addChild(group)
+        group.addChild(nested)
+        nested.addChild(target)
+        var visited: [Node] = []
+        root.enumerateNodes(matching: "//group//enemy") { node, _ in visited.append(node) }
+        #expect(visited.count == 1 && visited.first === target)
+        for path in ["missing", "[z-a]", "///enemy"] {
+            root.enumerateNodes(matching: path) { _, _ in Issue.record("Unexpected callback for \(path)") }
+        }
+        var innerCount = 0
+        root.enumerateNodes(matching: ".") { node, _ in
+            node.enumerateNodes(matching: "//enemy") { _, stop in
+                innerCount += 1
+                stop = true
+            }
+        }
+        #expect(innerCount == 1)
+    }
+
     @Test func hierarchy() {
         let root = Node(name: "root")
         let a = Node(name: "a")
