@@ -288,6 +288,45 @@ import SpriteCore
         #expect(!scene.hasActions && target.position.x == 10)
     }
 
+    @Test func keyedMatchingDispatchReplacesOnlyTheRecipientKey() {
+        let scene = Scene(size: [100, 100])
+        let first = Node(name: "enemy1"), second = Node(name: "enemy2")
+        scene.addChild(first)
+        scene.addChild(second)
+        for node in [first, second] {
+            node.run(.move(by: [100, 0], duration: .seconds(10)), withKey: "move")
+            node.run(.fadeAlpha(to: 0, duration: .seconds(2)), withKey: "fade")
+        }
+        scene.run(.run(.move(by: [10, 0], duration: .seconds(1)),
+            onNodesMatching: "enemy*", withKey: "move"))
+        scene.advance(by: .milliseconds(500))
+        #expect(first.position.x == 5 && second.position.x == 5)
+        #expect(first.alpha == 0.75 && second.alpha == 0.75)
+        #expect(first.action(forKey: "move") != nil && first.action(forKey: "fade") != nil)
+        first.removeAction(forKey: "move")
+        scene.advance(by: .milliseconds(500))
+        #expect(first.position.x == 5 && second.position.x == 10)
+        #expect(first.alpha == 0.5 && second.alpha == 0.5)
+        #expect(second.action(forKey: "move") == nil && second.action(forKey: "fade") != nil)
+    }
+
+    @Test func keyedMatchingDispatchRestoresCancelledTextureAnimation() {
+        let original = Texture(id: TextureID(rawValue: 91), textureSize: [12, 8])
+        let frame = Texture(id: TextureID(rawValue: 92), textureSize: [24, 16])
+        let scene = Scene(size: [100, 100])
+        let sprite = Sprite(texture: original)
+        sprite.name = "sprite"
+        scene.addChild(sprite)
+        sprite.run(.animate(with: [frame], timePerFrame: .seconds(2), resize: true, restore: true),
+            withKey: "appearance")
+        scene.advance(by: .milliseconds(500))
+        #expect(sprite.texture == frame && sprite.size == [24, 16])
+        scene.run(.run(.wait(for: .seconds(1)), onNodesMatching: "sprite", withKey: "appearance"))
+        scene.advance(by: .milliseconds(250))
+        #expect(sprite.texture == original && sprite.size == [12, 8])
+        #expect(sprite.action(forKey: "appearance") != nil)
+    }
+
     @Test func relativeResizeComposesAndIgnoresPlainNodes() {
         let scene = Scene(size: [200, 100])
         let sprite = Sprite(color: .white, size: [20, 30])
