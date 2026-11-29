@@ -298,9 +298,15 @@ public extension Action {
     /// Each match is scheduled once. The dispatch completes immediately, and subsequent
     /// tree changes do not add recipients. Each recipient keeps its own pause and speed.
     static func run(_ action: Action, onNodesMatching path: String) -> Action {
+        run(action, onNodesMatching: path, withKey: nil)
+    }
+
+    /// Dispatches with a per-recipient key, replacing any action under that key.
+    /// Other keys are unaffected. Pass nil to append unkeyed playback.
+    static func run(_ action: Action, onNodesMatching path: String, withKey key: String?) -> Action {
         .run { node in
             for target in node.nodes(matching: path) {
-                target.run(action)
+                target.run(action, withKey: key)
             }
         }
     }
