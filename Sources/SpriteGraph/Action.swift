@@ -341,6 +341,18 @@ public extension Action {
         Action(.custom(block), duration: duration)
     }
 
+    /// Detaches every path match from its parent at playback time.
+    /// Resolves a snapshot before removal, so matching descendants are detached even
+    /// when their ancestors also match. Existing actions remain attached to each node.
+    /// Missing matches and nodes without parents are no-ops.
+    static func removeFromParent(onNodesMatching path: String) -> Action {
+        .run { node in
+            for target in node.nodes(matching: path) {
+                target.removeFromParent()
+            }
+        }
+    }
+
     static func removeFromParent() -> Action {
         Action(.removeFromParent, seconds: 0)
     }
