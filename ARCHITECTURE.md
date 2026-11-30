@@ -75,6 +75,7 @@ swift-sprite/
 │   ├── SpriteGraph/          # Idiomatic 2D scene tree: Scene, Node, Sprite, Shape, Label, TileMap, Camera, Action, ParticleEmitter
 │   ├── SpritePhysics/        # Idiomatic Swift wrapper over Box2D v3: bodies, shapes, joints, contacts, raycasts & OptionSet masks
 │   ├── SpriteFormats/        # Codecs: PNG (swift-png), .atlas/.atlasc, .xcassets image sets, Tiled (.tmx / .tsx), Aseprite (.json), .sks archives
+│   ├── SpriteText/           # TrueType/OpenType label fonts rasterized with FreeType (swift-freetype), font lookup by name
 │   └── SpriteSDL/            # SDL3 windowing, touch/gamepad/mouse input, OpenGL/GLES/Vulkan 2D batch renderer
 ├── Scripts/
 │   └── compare-spritekit.py  # macOS: renders scenes with sprite-viewer and SpriteKit, ranks differences
