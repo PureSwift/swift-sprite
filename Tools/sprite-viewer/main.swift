@@ -23,6 +23,7 @@ import SpriteGraph
 import SpritePhysics
 import SpriteSDL
 import SpriteText
+import SpriteAudio
 
 /// Generates a checkerboard tile with the given colors.
 func checkerboard(size: Int, cell: Int, _ a: Color, _ b: Color) -> PixelBuffer {
@@ -497,6 +498,28 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
         labelFonts[name] = font
         return font
     }
+    // Sounds play unless muted. Like a resource bundle's, they're found in the searched folders
+    // and the folders directly inside them (such as Sounds), adding an extension SDL_mixer
+    // decodes when the name has none.
+    var audioPlayer: AudioPlayer?
+    var audioUnavailable = false
+    func soundFile(named name: String) -> String? {
+        let names = URL(fileURLWithPath: name).pathExtension.isEmpty
+            ? AudioPlayer.fileExtensions.map { name + "." + $0 } : [name]
+        for folder in resourceFolders {
+            let subfolders = ((try? FileManager.default.contentsOfDirectory(at: folder,
+                includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+                .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            for directory in [folder] + subfolders {
+                for candidate in names {
+                    let file = directory.appendingPathComponent(candidate)
+                    if FileManager.default.fileExists(atPath: file.path) { return file.path }
+                }
+            }
+        }
+        return nil
+    }
     // Like SpriteKit, an image that can't be found draws as a placeholder, reported once.
     var missingImages: [TextureFiltering: Texture] = [:]
     var reportedMissingImages = Set<String>()
@@ -554,9 +577,31 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
         labelFontSizes.merge(referenced.labelFonts, uniquingKeysWith: max)
         return referenced
     }, soundResolver: { name in
-        guard muteSounds else { return nil }
-        print("Muted archived sound: \(name) (action timing preserved).")
-        return { _ in }
+        if muteSounds {
+            print("Muted archived sound: \(name) (action timing preserved).")
+            return { _ in }
+        }
+        guard let path = soundFile(named: name) else {
+            print("Sound \(name) not found; it won't play.")
+            return { _ in }
+        }
+        if audioPlayer == nil, !audioUnavailable {
+            do {
+                audioPlayer = try AudioPlayer()
+            } catch {
+                audioUnavailable = true
+                print("Audio is unavailable (\(error)); sounds won't play.")
+            }
+        }
+        guard let player = audioPlayer else { return { _ in } }
+        let sound: AudioPlayer.Sound
+        do {
+            sound = try player.sound(contentsOfFile: path)
+        } catch {
+            print("Sound \(name) can't be decoded (\(error)); it won't play.")
+            return { _ in }
+        }
+        return { _ in try? player.play(sound) }
     })
     if let archivedScene = root as? Scene {
         scene = archivedScene
