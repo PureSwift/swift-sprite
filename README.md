@@ -453,6 +453,12 @@ Pass `--frames N` to render a bounded number of frames and exit. This mode advan
 simulation by a fixed 1/60 second per frame; normal interactive playback uses elapsed
 time. A completed run prints `Rendered N frames.`.
 
+Add `--screenshot out.png` (with `--frames`) to save the last frame as a PNG. The window
+stays hidden and renders at one pixel per point, so a screenshot is 960x640 on any display.
+Applications can capture frames the same way: set `SDLRenderBackend.capturesFrames`, read
+`capturedFrame` after rendering, and write it with `PixelBuffer.pngData()`. `PNGEncoder`
+writes uncompressed RGBA PNGs, which are larger than compressed files but readable anywhere.
+
 After building the viewer, run:
 
 ```sh
@@ -465,8 +471,8 @@ sound once and preserves archived action waits without loading audio files. With
 `--mute`, sound actions still fail with a missing-sound error.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
-and completed frames for successful loads, and treats timeouts as failures. Its 46
-checks cover custom classes, references, muted sound actions, source/compiled atlases,
+and completed frames for successful loads, and treats timeouts as failures. Its 49
+checks cover custom classes, references, muted sound actions, screenshots, source/compiled atlases,
 asset catalogs and tile sets in parent folders, physics fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
@@ -499,6 +505,46 @@ set libraries) render, 7 of them only with a GPU renderer: SDL's software render
 rejects their custom blend mode. Of the rest, 7 reference loose images that exist only
 outside their project, 2 use sprite inverse kinematics constraints
 (`SKSpriteNode._reachConstraints`), and 1 needs a `--class GameScene=SKScene` mapping.
+
+### Comparing with SpriteKit
+
+On macOS, render scene archives with both sprite-viewer and Apple's SpriteKit and rank how
+far apart they look:
+
+```sh
+swift build --product sprite-viewer
+python3 Scripts/compare-spritekit.py "$(swift build --show-bin-path)/sprite-viewer"
+```
+
+Pass scene files or folders to compare; the default is the tutorial samples. The script
+needs Xcode. It builds `Scripts/spritekit-reference.swift`, which renders each scene
+offscreen with `SKRenderer` after the same number of 1/60 second frames. Images resolve the
+way they would in the scene's app: the script compiles the asset catalogs the viewer would
+search with `actool` into an app bundle, along with loose images beside the scene and `.sks`
+archives in the searched folders. `.build/spritekit-comparison/report.tsv` lists each scene's
+mean channel difference (0-255) and the share of pixels differing by more than 32, largest
+first, followed by scenes that couldn't be compared. `images/` holds each pair side by side
+with a difference image.
+
+The reference matches the viewer's assumptions so differences point at the engine:
+- Nodes with a Scene Editor custom class decode as their SpriteKit class, as in the viewer,
+  instead of being dropped because the app's class isn't present.
+- A resize-fill scene is rendered at one pixel per point. Without a view, `SKRenderer` would
+  use the display's backing scale.
+- SpriteKit's first update has no previous time and advances the scene by up to a second, so
+  the clock starts with the scene and physics stopped.
+- Archives whose root isn't a scene (emitters, sprites) are shown in a 960x640 scene.
+
+Physics, particles, and the viewer's substitute bitmap font make some differences expected.
+Across the 297 tutorial scenes, 285 compare and 279 of those have under 1% of pixels
+differing; 251 have a mean difference under 1. The remaining differences:
+- 18 PestControl tile-map scenes are uniformly darker and more saturated: their PNGs embed
+  ICC color profiles, which SpriteKit converts to sRGB and `PNGDecoder` ignores.
+- 2 scenes render text with the viewer's substitute bitmap font.
+- CatNap levels differ by a pixel or two where physics bodies have settled differently.
+
+Of the 12 not compared, 10 fail to load in the viewer (see above) and 2 have asset
+catalogs that `actool` rejects for a malformed app icon set.
 
 ### Batch renderer
 
