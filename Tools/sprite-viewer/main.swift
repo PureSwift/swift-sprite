@@ -497,13 +497,23 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
         labelFonts[name] = font
         return font
     }
+    // Like SpriteKit, an image that can't be found draws as a placeholder, reported once.
+    var missingImages: [TextureFiltering: Texture] = [:]
+    var reportedMissingImages = Set<String>()
     let root = try archive.makeNode(textureResolver: { reference in
+        @MainActor func missing(_ message: String) throws -> Texture {
+            if reportedMissingImages.insert(message).inserted { print(message) }
+            if let texture = missingImages[reference.filtering] { return texture }
+            let texture = try backend.makeTexture(SpriteKitSceneArchive.missingImage, filtering: reference.filtering)
+            missingImages[reference.filtering] = texture
+            return texture
+        }
         if let atlasName = reference.atlasName {
             let atlasURL = URL(fileURLWithPath: atlasName)
             let name = ["atlas", "atlasc"].contains(atlasURL.pathExtension)
                 ? atlasURL.deletingPathExtension().lastPathComponent : atlasURL.lastPathComponent
             guard let decoded = decodedAtlases[name] else {
-                throw SceneArchiveError.missingTexture("Atlas " + atlasName + " (supply --atlas)")
+                return try missing("Atlas \(atlasName) not found; drawing placeholders. Supply it with --atlas.")
             }
             let key = ViewerAtlasKey(name: name, filtering: reference.filtering)
             if uploadedAtlases[key] == nil {
@@ -511,7 +521,7 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
             }
             let textureName = SpriteKitAtlas.textureName(reference.subtextureName ?? reference.imageName)
             guard let texture = uploadedAtlases[key]?[texture: textureName] else {
-                throw SceneArchiveError.missingTexture(atlasName + "/" + textureName)
+                return try missing("Image \(textureName) not found in atlas \(atlasName); drawing a placeholder.")
             }
             return texture
         }
@@ -529,12 +539,15 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
                 return try backend.makeTexture(pixels, filtering: reference.filtering)
             }
         }
-        throw SceneArchiveError.missingTexture(reference.imageName)
+        return try missing("Image \(reference.imageName) not found; drawing a placeholder.")
     }, fontResolver: { try labelFont(named: $0) }, tileSetResolver: { tileSets[$0] }, referenceResolver: { name in
         // All named resources share the root archive's directory, like a resource bundle.
         var referenceURL = URL(fileURLWithPath: name, relativeTo: url.deletingLastPathComponent())
         if referenceURL.pathExtension.isEmpty { referenceURL.appendPathExtension("sks") }
-        guard FileManager.default.fileExists(atPath: referenceURL.path) else { return nil }
+        guard FileManager.default.fileExists(atPath: referenceURL.path) else {
+            print("Scene \(name) not found; leaving its reference node empty.")
+            return SpriteKitSceneArchive.missingReference
+        }
         let referenced = try SpriteKitSceneArchive.decode(Data(contentsOf: referenceURL),
             customNodeClasses: nodeClassMappings)
         for diagnostic in referenced.diagnostics { print("\(name): \(diagnostic)") }

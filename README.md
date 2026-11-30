@@ -216,7 +216,9 @@ directly; other root nodes can be attached to an existing scene.
 Applications supply named texture and bitmap/SDF font resolvers; missing resources throw
 explicit errors. Texture references include image, atlas, subtexture, and filtering information.
 Resolvers return the named image or atlas entry before the archive's unit-rectangle crop.
-Returned textures remain owned by the application's backend.
+Returned textures remain owned by the application's backend. To draw what SpriteKit draws
+for an image it can't find, upload `SpriteKitSceneArchive.missingImage` (a red cross on
+white, 128 pixels square) and return that texture.
 
 Named `SKReferenceNode` instances use an explicit archive resolver:
 
@@ -233,7 +235,9 @@ gets independent nodes and actions. Referenced scene roots become plain nodes un
 the reference wrapper; their scene-only background, camera selection, and physics-world
 settings do not replace the containing scene's settings. Resource caches are shared
 across the expanded tree. Missing references, cycles, more than 31 nested reference
-levels, and expansions beyond 100,000 nodes throw errors. URL-based references and
+levels, and expansions beyond 100,000 nodes throw errors. A reference resolver can return
+`SpriteKitSceneArchive.missingReference` to leave a node empty instead, as SpriteKit does
+when the referenced scene isn't found. URL-based references and
 physics bodies under scaled reference hierarchies remain unsupported.
 
 This is an initial archive subset tested against fixtures generated with macOS SpriteKit,
@@ -469,7 +473,8 @@ Each atlas is registered under its folder name without the extension. Duplicate 
 are rejected. Uploads are cached per atlas and filtering mode and shared with referenced
 scenes. Compiled atlas rotation and trim padding are restored by the atlas decoder;
 unsupported rotation or trimming encoded directly on an archived texture still fails.
-Missing atlases and texture entries produce explicit errors.
+Like SpriteKit, the viewer draws a placeholder for a missing atlas or texture entry and
+names each one once.
 For custom classes the archive doesn't map to a SpriteKit class, repeat
 `--class CustomName=SKNodeClass` as needed:
 
@@ -487,7 +492,8 @@ The viewer resolves named reference scenes from the root archive's directory, ap
 `.sks` when the name has no extension. Nested reference names and loose textures use that
 same directory as their resource root, rather than the referenced file's directory.
 Custom-class mappings also apply to referenced archives, whose diagnostics include the
-reference name. Missing references, cycles, and excessive expansion fail explicitly.
+reference name. A missing referenced scene leaves its reference node empty, with a
+message, as in SpriteKit. Cycles and excessive expansion fail explicitly.
 The fixture generator is `Tests/SpriteFormatsTests/Fixtures/make_scene_fixtures.swift`
 (macOS only); tests consume the checked-in archives and require no SpriteKit runtime.
 
@@ -544,10 +550,10 @@ requests, and manual dispatches, including cache hits. This checks asset retriev
 and archive integrity; it does not claim that every tutorial scene is supported by
 the engine.
 
-Loaded with `--mute --frames 3`, 290 of the 297 tutorial scenes (excluding action and tile
-set libraries) render, 7 of them only with a GPU renderer: SDL's software renderer
-rejects their custom blend mode. The other 7 reference loose images that exist only
-outside their project.
+Loaded with `--mute --frames 3`, all 297 tutorial scenes (excluding action and tile set
+libraries) render, 7 of them only with a GPU renderer: SDL's software renderer rejects
+their custom blend mode. Another 7 are loose scene files whose images and referenced
+scenes exist only outside their project; they draw placeholders, as SpriteKit does.
 
 ### Comparing with SpriteKit
 
@@ -581,13 +587,14 @@ The reference matches the viewer's assumptions so differences point at the engin
 
 Physics, particles, and text rasterization (FreeType's glyphs are slightly lighter than
 Core Text's) make some differences expected.
-Across the 297 tutorial scenes, 290 compare and 286 of those have under 1% of pixels
-differing; 276 have a mean difference under 1. The rest are CatNap levels, which differ by
-a pixel or two where physics bodies have settled differently. Label scenes draw their
-fonts at the same positions as SpriteKit, within a pixel.
+All 297 tutorial scenes compare; 290 have under 1% of pixels differing and 280 have a mean
+difference under 1. The rest are CatNap levels, which differ by a pixel or two where physics
+bodies have settled differently, and the Zombie Piranhas starter scene. Two loose CatNap
+levels stretch the missing-image placeholder across the whole scene, which magnifies those
+offsets. Label scenes draw their fonts at the same positions as SpriteKit, within a pixel.
 
-The 7 not compared fail to load in the viewer (see above). `actool` occasionally rejects
-the DropCharge asset catalog's app icon set; those 2 scenes then can't be compared.
+`actool` occasionally rejects the DropCharge asset catalog's app icon set; those 2 scenes
+then can't be compared.
 
 ### Batch renderer
 

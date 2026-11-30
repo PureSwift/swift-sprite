@@ -80,6 +80,11 @@ public struct SpriteKitSceneArchive: Sendable {
     /// Describes deliberately omitted metadata.
     public let diagnostics: [String]
 
+    /// A scene of one empty node, for a reference resolver to return in place of a scene it
+    /// can't find: SpriteKit leaves such a reference node empty.
+    public static let missingReference = SpriteKitSceneArchive(rootID: 0,
+        records: [Record(id: 0, className: "SKNode")], diagnostics: [])
+
     /// Direct external references; nested archives may declare further names.
     public var referenceNames: [String] { Set(records.compactMap(\.referenceName)).sorted() }
 
