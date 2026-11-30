@@ -435,6 +435,25 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
             tileSets[name] = set
         }
     }
+    // Like a resource bundle: asset catalogs, and tile set archives unless --tilesets is given,
+    // are found in the scene's folder or up to three parent folders, nearest first.
+    let findTileSets = !CommandLine.arguments.contains("--tilesets")
+    var catalogs: [AssetCatalog] = []
+    var folder = url.deletingLastPathComponent()
+    for _ in 0..<4 {
+        let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for entry in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            if entry.pathExtension == "xcassets" {
+                catalogs.append(try AssetCatalog(contentsOf: entry))
+            } else if findTileSets, entry.pathExtension == "sks", entry != url,
+                      let sets = try? SpriteKitTileSetArchive.decode(Data(contentsOf: entry)) {
+                for set in sets {
+                    if let name = set.name, tileSets[name] == nil { tileSets[name] = set }
+                }
+            }
+        }
+        folder = folder.deletingLastPathComponent()
+    }
     // Preview uses the built-in bitmap font; applications can supply their own font mapping.
     let font = try BitmapFont.debug(backend: backend)
     let root = try archive.makeNode(textureResolver: { reference in
@@ -460,8 +479,16 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
         }
         var imageURL = URL(fileURLWithPath: reference.imageName, relativeTo: url.deletingLastPathComponent())
         if imageURL.pathExtension.isEmpty { imageURL.appendPathExtension("png") }
-        let pixels = try PixelBuffer(png: Array(Data(contentsOf: imageURL)))
-        return try backend.makeTexture(pixels, filtering: reference.filtering)
+        if FileManager.default.fileExists(atPath: imageURL.path) {
+            let pixels = try PixelBuffer(png: Array(Data(contentsOf: imageURL)))
+            return try backend.makeTexture(pixels, filtering: reference.filtering)
+        }
+        for catalog in catalogs {
+            if let pixels = try catalog.pixels(named: reference.imageName) {
+                return try backend.makeTexture(pixels, filtering: reference.filtering)
+            }
+        }
+        throw SceneArchiveError.missingTexture(reference.imageName)
     }, fontResolver: { _ in font }, tileSetResolver: { tileSets[$0] }, referenceResolver: { name in
         // All named resources share the root archive's directory, like a resource bundle.
         var referenceURL = URL(fileURLWithPath: name, relativeTo: url.deletingLastPathComponent())
