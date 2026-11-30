@@ -158,6 +158,7 @@ import SpriteGraph
         #expect(label.horizontalAlignmentMode == .left && label.verticalAlignmentMode == .top)
         #expect(label.numberOfLines == 2 && label.preferredMaxLayoutWidth == 100)
         #expect(fontNames == ["Menlo"])
+        #expect(archive.labelFonts == ["Menlo": 18])
         #expect(textureRequests == 1)
         #expect(!scene.makeFrame(viewportSize: [320, 240]).vertices.isEmpty)
         #expect(abs(scene.physicsWorld.gravity.y + 1470) < 0.001)
