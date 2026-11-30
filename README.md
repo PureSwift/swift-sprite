@@ -9,7 +9,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | Module | Description |
 | --- | --- |
 | `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
-| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), and composable value-type `Action`s. |
+| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), and composable value-type `Action`s. |
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape`, `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png), SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+). |
@@ -89,6 +89,28 @@ let (sheet, decoded) = try await AsepriteSheet.decode(at: url.appending(path: "h
 let atlas = try decoded.makeTextureAtlases(backend: backend)[0]
 hero.run(.repeatForever(sheet.animation(tag: "walk", atlas: atlas)!))
 ```
+
+### Crop and shape nodes
+
+```swift
+var path = Path()
+path.addRoundedRect(Rect(x: -40, y: -20, width: 80, height: 40), cornerRadius: 8)
+
+let badge = ShapeNode(path: path)
+badge.fillColor = Color(red: 0.2, green: 0.5, blue: 1)
+badge.strokeColor = .white
+badge.lineWidth = 2
+
+let crop = CropNode()
+crop.maskNode = ShapeNode(circleOfRadius: 30)   // positioned in the crop node's space
+crop.addChild(badge)
+scene.addChild(crop)
+```
+
+`CropNode` clips on the CPU, so masking works with every render backend. The mask
+limits content to the geometry it draws; texture alpha is ignored, and overlapping mask
+pieces draw content under the overlap twice. `ShapeNode` fills each subpath
+independently (no holes) and strokes with butt caps and bevelled corners.
 
 ### Tile maps
 
@@ -220,15 +242,49 @@ fixtures cover binary/XML decoding and simulation without requiring SpriteKit at
 Archived actions support relative/absolute movement (including single-axis movement),
 color-and-blend or blend-only colorization,
 Z rotation, two-axis scaling, single-axis absolute scaling, scaling sprites to a display size, absolute/relative sprite resizing (including independent width/height targets), fading, node-speed changes, waits, hide/unhide, removal, sequences, groups,
-finite repeats, repeat-forever, `SKAnimate` texture flipbooks and instantaneous texture replacement, and `SKPlaySound` callbacks. The ordered action list and keys are restored without
+finite repeats, repeat-forever, relative and root-relative child-path action dispatch with current/parent traversal, `SKAnimate` texture flipbooks and instantaneous texture replacement, and `SKPlaySound` callbacks. The ordered action list and keys are restored without
 duplicating keyed actions. Each `makeNode()` creates independent playback state, and
 standard timing modes use the engine's easing curves. Size-based scaling resolves the
 sprite's base size when playback starts; zero-sized dimensions retain their scale,
 and nonsprite nodes are unaffected.
 
+`Node.childNode(withName:)`, `Node.nodes(matching:)`, and child-action dispatch share
+the same path resolver. `nodes(matching:)` returns all matches once each, in lookup
+order, as a snapshot that can be iterated while modifying the tree.
+`enumerateNodes(matching:_:)` visits that snapshot through a callback with an `inout`
+stop flag. Removed matches are still visited; newly added nodes are excluded.
+`Action.run(_:onNodesMatching:)` schedules independent playback on every match at
+dispatch time. Each recipient retains its own pause/speed and cancellation state;
+the dispatch finishes immediately. Add `withKey:` to replace an existing action on
+each recipient under that key; other keys continue, and normal cancellation cleanup
+runs for replaced actions. `Action.removeAction(forKey:onNodesMatching:)` cancels
+that key on all matches at playback time, including paused recipients, with normal
+cleanup. `Action.removeAllActions(onNodesMatching:)` cancels both keyed and unkeyed
+actions on the matching snapshot. Missing keys or nodes are no-ops. Archived child
+actions still target the first match.
+`Action.removeFromParent(onNodesMatching:)` detaches a playback-time snapshot of
+matches, including matching descendants of removed ancestors. Actions remain on
+detached nodes and resume when those nodes return to an advancing tree.
+Lookup returns the first match, or nil for an invalid or missing path. `//` starts at
+the tree root (use `.//` for the current subtree). Child dispatch resolves at playback time.
+`container/target` starts at the caller; `/container/target` starts at its current tree root. It
+starts independent playback, and completes immediately. Missing children are a no-op.
+`.` targets the current node and `..` moves to its parent, so `../target`
+selects a sibling. Traversing above the root has no match.
+`//target` searches from the root and `.//target` searches the caller's descendants,
+in depth-first order. `container//target` searches beneath matching containers; recursive separators can
+be chained with child paths. `*` matches zero or more characters in a name; a lone
+`*` also matches unnamed nodes. Brackets match one character using sets (`[abc]`,
+`[a,b]`) or ascending ranges (`[0-9]`). Negated/escaped sets, keyed dispatch, and waiting for keyed actions are unsupported.
+
+Set `SPRITE_TRACE_ACTIONS` in the environment to write every action a node is given to
+standard error, e.g. `sprite: hero runs sequence [move 2.0s, wait 0.5s, block] as patrol`.
+`Action` is `CustomStringConvertible`, so the same summary is available from `print(action)`.
+
 Actions start from their archived descriptions. Reversed relative movement, Z rotation,
-resizing, and two-axis scaling use the reversed deltas or reciprocal factors stored
-by SpriteKit. Reversed sequences and groups retain their archived child order. Other reversed actions, detectable partially
+resizing, two-axis scaling, and relative speed changes use the reversed deltas or reciprocal factors stored
+by SpriteKit. The fixture SDK resets reversed speed-action duration to zero; playback
+honors the stored duration, including explicitly assigned durations. Reversed sequences and groups retain their archived child order. Other reversed actions, detectable partially
 executed state, retimed composites/flipbooks, single-axis relative scaling,
 paths, archived executable callbacks, and custom classes are unsupported. Native fixtures
 do not encode node or action speed; omitted runtime state cannot be recovered. Node speed and
@@ -390,7 +446,7 @@ sound once and preserves archived action waits without loading audio files. With
 `--mute`, sound actions still fail with a missing-sound error.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
-and completed frames for successful loads, and treats timeouts as failures. Its 31
+and completed frames for successful loads, and treats timeouts as failures. Its 40
 checks cover custom classes, references, muted sound actions, source/compiled atlases, physics fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,

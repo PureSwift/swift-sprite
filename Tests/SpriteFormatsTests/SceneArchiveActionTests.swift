@@ -515,6 +515,177 @@ import SpriteGraph
         }
     }
 
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresReversedRelativeSpeed(format: String) throws {
+        let archive = try SpriteKitSceneArchive.decode(Data(contentsOf:
+            Fixtures.url("SceneArchives/reversed-speed-actions." + format)))
+        let scene = try #require(archive.makeNode() as? Scene)
+        #expect(scene.children.count == 2)
+        for node in scene.children { node.speed = 2 }
+        scene.isPaused = true
+        scene.advance(by: .seconds(1))
+        #expect(scene.children.map(\.speed) == [2, 2])
+        scene.isPaused = false
+        scene.advance(by: .milliseconds(500))
+        #expect(scene.children.map(\.speed) == [1, 1.5])
+        #expect(!scene.children[0].hasActions && scene.children[1].hasActions)
+        scene.advance(by: .milliseconds(500))
+        #expect(scene.children.map(\.speed) == [1, 1.125])
+        scene.advance(by: .seconds(1))
+        #expect(scene.children.map(\.speed) == [1, 1])
+        #expect(scene.children.allSatisfy { !$0.hasActions })
+        let fresh = try #require(archive.makeNode() as? Scene)
+        #expect(fresh.children.allSatisfy { $0.speed == 1 && $0.hasActions })
+    }
+
+    @Test func rejectsMalformedReversedSpeed() throws {
+        let valid: [String: PropertyValue] = [
+            "_isReversed": .bool(true), "_isRelative": .bool(true), "_speedTarget": .number(0.5)
+        ]
+        for changes: [String: PropertyValue] in [
+            ["_isRelative": .bool(false)], ["_speedTarget": .null],
+            ["_speedTarget": .number(.infinity)], ["_speedTarget": .number(-1)],
+            ["_deltaSpeed": .number(1)], ["_lastRatio": .number(0.5)]
+        ] {
+            let (graph, node) = try archive(actionFields: valid.merging(changes) { _, new in new },
+                className: "SKSpeed")
+            var decoder = ArchiveActionDecoder(graph: graph)
+            #expect(throws: SceneArchiveError.self) { try decoder.actions(node) }
+        }
+    }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresChildActionDispatch(format: String) throws {
+        let archive = try SpriteKitSceneArchive.decode(Data(contentsOf:
+            Fixtures.url("SceneArchives/child-actions." + format)))
+        #expect(throws: SceneArchiveError.self) { try archive.makeNode() }
+        var requests = 0
+        let scene = try #require(archive.makeNode(textureResolver: { _ in
+            requests += 1
+            return Texture(id: TextureID(rawValue: 12), textureSize: [80, 40])
+        }) as? Scene)
+        let target = try #require(scene.children.first as? Sprite)
+        #expect(requests == 1 && !target.hasActions && target.texture == nil)
+        scene.advance(by: .milliseconds(250))
+        #expect(!target.hasActions && target.position == .zero)
+        scene.advance(by: .milliseconds(250))
+        #expect(!scene.hasActions && scene.position.x == 1 && target.hasActions)
+        #expect(target.texture?.size == [40, 40] && target.size == [40, 40])
+        scene.advance(by: .seconds(1))
+        #expect(target.position.x == 10 && !target.hasActions)
+    }
+
+    @Test func rejectsInvalidChildActionDispatch() throws {
+        let valid: [String: PropertyValue] = [
+            "_runOnSubSprite": .bool(true), "_subSpriteKey": .string("target"), "_action": .uid(2)
+        ]
+        for changes: [String: PropertyValue] in [
+            [:], ["_action": .null], ["_subSpriteKey": .string("")],
+            ["_subSpriteKey": .string("///target")], ["_subSpriteKey": .string("[z-a]")], ["_subSpriteKey": .string("enemy[")], ["_subSpriteKey": .string("[]")],
+            ["_subSpriteKey": .string("/")], ["_subSpriteKey": .string("container/")],
+            ["_subSpriteKey": .string("container///target")], ["_subSpriteKey": .string("container//")], ["_subSpriteKey": .string("container//..")], ["_subSpriteKey": .string("../") ],
+            ["_duration": .number(1)], ["_waitForKeyedAction": .bool(true)],
+            ["_actionKey": .string("key")], ["_runOnSubSprite": .bool(false)]
+        ] {
+            // The unchanged case deliberately refers to itself to test cycle rejection.
+            let (graph, node) = try archive(actionFields: valid.merging(changes) { _, new in new },
+                className: "SKRunAction")
+            var decoder = ArchiveActionDecoder(graph: graph)
+            #expect(throws: SceneArchiveError.self) { try decoder.actions(node) }
+        }
+    }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresRelativeChildPaths(format: String) throws {
+        let scene = try #require(SpriteKitSceneArchive.decode(Data(contentsOf:
+            Fixtures.url("SceneArchives/child-path-actions." + format))).makeNode() as? Scene)
+        let target = try #require(scene.children[1].children.first)
+        let other = try #require(scene.children[2].children.first)
+        scene.advance(by: .milliseconds(500))
+        #expect(target.position.x == 5 && target.hasActions)
+        #expect(other.position == .zero && !other.hasActions)
+        #expect(!scene.hasActions)
+        scene.advance(by: .milliseconds(500))
+        #expect(target.position.x == 10 && !target.hasActions)
+    }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresRootRelativeChildPaths(format: String) throws {
+        let scene = try #require(SpriteKitSceneArchive.decode(Data(contentsOf:
+            Fixtures.url("SceneArchives/root-path-actions." + format))).makeNode() as? Scene)
+        let caller = scene.children[0]
+        let local = try #require(caller.children.first)
+        let target = scene.children[1]
+        scene.advance(by: .milliseconds(500))
+        #expect(target.position.x == 5 && target.hasActions)
+        #expect(local.position == .zero && !local.hasActions && !caller.hasActions)
+        scene.advance(by: .milliseconds(500))
+        #expect(target.position.x == 10 && !target.hasActions)
+    }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresParentAndCurrentNodePaths(format: String) throws {
+        let scene = try #require(SpriteKitSceneArchive.decode(Data(contentsOf:
+            Fixtures.url("SceneArchives/parent-path-actions." + format))).makeNode() as? Scene)
+        let caller = scene.children[0], target = scene.children[1]
+        scene.advance(by: .milliseconds(500))
+        #expect(target.position.x == 5)
+        #expect(caller.position == .zero && caller.hasActions)
+        scene.advance(by: .seconds(1))
+        #expect(target.position == [10, 0] && caller.position == [0, 5])
+        #expect(!target.hasActions && !caller.hasActions)
+    }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresScopedRecursiveChildPaths(format: String) throws {
+        let scene = try #require(SpriteKitSceneArchive.decode(Data(contentsOf:
+            Fixtures.url("SceneArchives/recursive-path-actions." + format))).makeNode() as? Scene)
+        let outside = scene.children[0]
+        let caller = scene.children[1]
+        let nested = try #require(caller.children.first?.children.first)
+        scene.advance(by: .milliseconds(500))
+        #expect(outside.position == .zero && outside.hasActions)
+        #expect(nested.position == [0, 2.5])
+        scene.advance(by: .seconds(1))
+        #expect(outside.position == [10, 0] && nested.position == [0, 5])
+        #expect(!outside.hasActions && !nested.hasActions && !caller.hasActions)
+    }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresEmbeddedRecursiveSearch(format: String) throws {
+        let scene = try #require(SpriteKitSceneArchive.decode(Data(contentsOf:
+            Fixtures.url("SceneArchives/embedded-search-actions." + format))).makeNode() as? Scene)
+        let outside = scene.children[0]
+        let target = try #require(scene.children[1].children.first?.children.first)
+        scene.advance(by: .milliseconds(500))
+        #expect(target.position.x == 5 && outside.position == .zero)
+        scene.advance(by: .milliseconds(500))
+        #expect(target.position.x == 10 && !target.hasActions && !scene.hasActions)
+        #expect(!outside.hasActions)
+    }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresWildcardChildActions(format: String) throws {
+        let scene = try #require(SpriteKitSceneArchive.decode(Data(contentsOf:
+            Fixtures.url("SceneArchives/wildcard-actions." + format))).makeNode() as? Scene)
+        scene.advance(by: .milliseconds(500))
+        #expect(scene.children.map(\.position) == [[0, 0], [5, 0], [0, 0]])
+        scene.advance(by: .milliseconds(500))
+        #expect(scene.children.map(\.position) == [[0, 0], [10, 0], [0, 0]])
+        #expect(scene.children.allSatisfy { !$0.hasActions })
+    }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresBracketChildActions(format: String) throws {
+        let scene = try #require(SpriteKitSceneArchive.decode(Data(contentsOf:
+            Fixtures.url("SceneArchives/bracket-actions." + format))).makeNode() as? Scene)
+        scene.advance(by: .milliseconds(500))
+        #expect(scene.children.map(\.position) == [[0, 0], [5, 0], [0, 0]])
+        scene.advance(by: .milliseconds(500))
+        #expect(scene.children.map(\.position) == [[0, 0], [10, 0], [0, 0]])
+        #expect(scene.children.allSatisfy { !$0.hasActions })
+    }
+
     @Test func rejectsInvalidScaleActions() throws {
         for fields: [String: PropertyValue] in [
             ["_useX": .bool(false), "_useY": .bool(false)],

@@ -23,6 +23,7 @@ public extension Node {
     ///
     /// - Parameter completion: Called when the action completes (not when it is removed).
     func run(_ action: Action, withKey key: String? = nil, completion: (@MainActor () -> Void)? = nil) {
+        ActionTrace.started(action, on: self, key: key)
         if let key {
             removeAction(forKey: key)
         }
@@ -37,6 +38,7 @@ public extension Node {
     /// Runs an action and suspends until it completes or is removed.
     func runAndWait(_ action: Action, withKey key: String? = nil) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            ActionTrace.started(action, on: self, key: key)
             if let key {
                 removeAction(forKey: key)
             }

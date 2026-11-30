@@ -61,6 +61,410 @@ import SpriteCore
         #expect(node.speed == 6 && !node.hasActions)
     }
 
+    @Test func childActionLooksUpAtPlaybackAndRunsIndependently() {
+        let scene = Scene(size: [100, 100])
+        let target = Node()
+        target.name = "before"
+        scene.addChild(target)
+        scene.run(.sequence([
+            .wait(for: .seconds(1)),
+            .run(.move(by: [10, 0], duration: .seconds(1)), onChildWithName: "target")
+        ]))
+        scene.advance(by: .milliseconds(500))
+        target.name = "target"
+        scene.advance(by: .milliseconds(500))
+        #expect(!scene.hasActions && target.hasActions)
+        scene.removeAllActions()
+        scene.advance(by: .seconds(1))
+        #expect(target.position.x == 10 && !target.hasActions)
+        scene.run(.run(.move(by: [100, 0], duration: .zero), onChildWithName: "absent"))
+        scene.advance(by: .milliseconds(1))
+        #expect(!scene.hasActions && target.position.x == 10)
+    }
+
+    @Test func childPathResolvesLateAndIgnoresMissingIntermediateNodes() {
+        let scene = Scene(size: [100, 100])
+        let container = Node()
+        container.name = "container"
+        scene.addChild(container)
+        scene.run(.sequence([
+            .wait(for: .seconds(1)),
+            .run(.move(by: [10, 0], duration: .zero), onChildWithName: "container/target")
+        ]))
+        scene.advance(by: .milliseconds(500))
+        let target = Node()
+        target.name = "target"
+        container.addChild(target)
+        scene.advance(by: .milliseconds(500))
+        #expect(target.position.x == 10)
+        scene.run(.run(.move(by: [100, 0], duration: .zero), onChildWithName: "absent/target"))
+        scene.advance(by: .milliseconds(1))
+        #expect(target.position.x == 10 && !scene.hasActions)
+    }
+
+    @Test func rootChildPathUsesCurrentTreeAfterReparenting() {
+        let oldScene = Scene(size: [100, 100])
+        let newScene = Scene(size: [100, 100])
+        let caller = Node()
+        let oldTarget = Node()
+        let newTarget = Node()
+        oldTarget.name = "target"
+        newTarget.name = "target"
+        oldScene.addChild(caller)
+        oldScene.addChild(oldTarget)
+        newScene.addChild(newTarget)
+        caller.run(.sequence([
+            .wait(for: .seconds(1)),
+            .run(.move(by: [10, 0], duration: .zero), onChildWithName: "/target")
+        ]))
+        oldScene.advance(by: .milliseconds(500))
+        caller.removeFromParent()
+        newScene.addChild(caller)
+        newScene.advance(by: .milliseconds(500))
+        newScene.advance(by: .milliseconds(1))
+        #expect(newTarget.position.x == 10 && oldTarget.position == .zero)
+        #expect(!caller.hasActions)
+    }
+
+    @Test func parentPathsDoNotClimbAboveRoot() {
+        let scene = Scene(size: [100, 100])
+        let caller = Node(), target = Node()
+        caller.name = "caller"
+        target.name = "target"
+        scene.addChild(caller)
+        scene.addChild(target)
+        caller.run(.run(.move(by: [10, 0], duration: .zero), onChildWithName: "./../target"))
+        scene.advance(by: .milliseconds(1))
+        #expect(target.position.x == 10)
+        caller.run(.run(.move(by: [100, 0], duration: .zero), onChildWithName: "../../target"))
+        scene.advance(by: .milliseconds(1))
+        #expect(target.position.x == 10 && !caller.hasActions)
+        let detached = Node()
+        detached.run(.run(.move(by: [100, 0], duration: .zero), onChildWithName: ".."))
+        detached.evaluateActions(seconds: 1)
+        #expect(detached.position == .zero && !detached.hasActions)
+    }
+
+    @Test func recursiveChildPathsContinueThroughMatchingBranches() {
+        let scene = Scene(size: [100, 100])
+        let wrapper = Node(), first = Node(), second = Node(), target = Node()
+        first.name = "branch"
+        second.name = "branch"
+        target.name = "target"
+        scene.addChild(wrapper)
+        wrapper.addChild(first)
+        wrapper.addChild(second)
+        second.addChild(target)
+        scene.run(.run(.move(by: [10, 0], duration: .zero), onChildWithName: ".//branch/target"))
+        scene.advance(by: .milliseconds(1))
+        #expect(target.position.x == 10)
+        scene.run(.run(.move(by: [100, 0], duration: .zero), onChildWithName: ".//missing"))
+        scene.advance(by: .milliseconds(1))
+        #expect(target.position.x == 10 && !scene.hasActions)
+        let later = Node()
+        later.name = "target"
+        second.addChild(later)
+        scene.run(.run(.move(by: [5, 0], duration: .zero), onChildWithName: "//target"))
+        scene.advance(by: .milliseconds(1))
+        #expect(target.position.x == 15 && later.position == .zero)
+    }
+
+    @Test func chainedRecursiveSearchKeepsScopeAndMatchOrder() {
+        let scene = Scene(size: [100, 100])
+        let outer = Node(), inner = Node(), branch = Node(), wrapper = Node()
+        let first = Node(), second = Node(), outside = Node()
+        outer.name = "container"
+        inner.name = "container"
+        branch.name = "branch"
+        first.name = "target"
+        second.name = "target"
+        outside.name = "target"
+        scene.addChild(outside)
+        scene.addChild(outer)
+        outer.addChild(inner)
+        inner.addChild(branch)
+        branch.addChild(wrapper)
+        wrapper.addChild(first)
+        wrapper.addChild(second)
+        scene.run(.run(.move(by: [10, 0], duration: .zero), onChildWithName: "//container//branch//target"))
+        scene.advance(by: .milliseconds(1))
+        #expect(first.position.x == 10 && second.position == .zero && outside.position == .zero)
+        #expect(!scene.hasActions)
+    }
+
+    @Test func wildcardNamesSupportBacktrackingUnicodeAndUnnamedNodes() {
+        let cases: [(String?, String, Bool)] = [
+            (nil, "*", true), (nil, "a*", false), ("", "**", true),
+            ("enemy", "enemy*", true), ("enemy42", "en*4*", true),
+            ("ababend", "*ab*end", true), ("ababend", "*ab*finish", false),
+            ("café🐱", "caf*🐱", true), ("enemy", "friend*", false),
+            ("enemy", "*n*m*", true), ("enemy", "*n*z*", false)
+        ]
+        for (name, pattern, matches) in cases {
+            let scene = Scene(size: [100, 100])
+            let wrapper = Node(), target = Node()
+            target.name = name
+            scene.addChild(wrapper)
+            wrapper.addChild(target)
+            wrapper.run(.run(.move(by: [1, 0], duration: .zero), onChildWithName: pattern))
+            scene.advance(by: .milliseconds(1))
+            #expect(target.position.x == (matches ? 1 : 0))
+        }
+        let scene = Scene(size: [100, 100])
+        let container = Node(), target = Node()
+        container.name = "container1"
+        target.name = "enemy42"
+        scene.addChild(container)
+        container.addChild(target)
+        scene.run(.run(.move(by: [2, 0], duration: .zero), onChildWithName: "container*//enemy*"))
+        scene.advance(by: .milliseconds(1))
+        #expect(target.position.x == 2)
+    }
+
+    @Test func bracketPatternsValidateAndMatch() throws {
+        for (pattern, name, expected) in [
+            ("enemy[1-3]", "enemy2", true), ("enemy[1-3]", "enemy4", false),
+            ("[a,b]", "b", true), ("[abc]", "c", true), ("[a,b]", ",", false),
+            ("*[0-9]*end", "item42end", true), ("*[0-9]*end", "itemend", false),
+            ("[a-c,x-z]", "y", true), ("[🐱,🐶]", "🐱", true)
+        ] {
+            let compiled = try #require(NodeNamePattern(pattern))
+            #expect(compiled.matches(name) == expected)
+            #expect(!compiled.matches(nil))
+        }
+        for invalid in ["[]", "[", "]", "[z-a]", "[a-]", "[-a]", "[^a]", "[!a]", "[[a]]"] {
+            #expect(NodeNamePattern(invalid) == nil)
+        }
+        let scene = Scene(size: [100, 100])
+        let container = Node(), target = Node()
+        container.name = "group2"
+        target.name = "enemy9"
+        scene.addChild(container)
+        container.addChild(target)
+        scene.run(.run(.move(by: [2, 0], duration: .zero), onChildWithName: "group[1-3]//enemy[0-9]"))
+        scene.advance(by: .milliseconds(1))
+        #expect(target.position.x == 2)
+    }
+
+    @Test func matchingDispatchCreatesIndependentPlayback() {
+        let scene = Scene(size: [100, 100])
+        let first = Node(name: "enemy1"), second = Node(name: "enemy2")
+        first.position.x = 10
+        second.position.x = 20
+        second.isPaused = true
+        scene.addChild(first)
+        scene.addChild(second)
+        scene.run(.run(.move(by: [10, 0], duration: .seconds(1)), onNodesMatching: "enemy*"))
+        scene.advance(by: .milliseconds(500))
+        #expect(!scene.hasActions && first.position.x == 15 && second.position.x == 20)
+        first.removeAllActions()
+        second.isPaused = false
+        scene.advance(by: .milliseconds(500))
+        #expect(first.position.x == 15 && second.position.x == 25)
+        scene.advance(by: .milliseconds(500))
+        #expect(second.position.x == 30 && !second.hasActions)
+    }
+
+    @Test func matchingDispatchResolvesOnceAtPlaybackAndDeduplicates() {
+        let scene = Scene(size: [100, 100])
+        let outer = Node(name: "group"), inner = Node(name: "group")
+        scene.addChild(outer)
+        outer.addChild(inner)
+        scene.run(.sequence([
+            .wait(for: .seconds(1)),
+            .run(.move(by: [10, 0], duration: .seconds(1)), onNodesMatching: "//group//enemy*")
+        ]))
+        scene.advance(by: .milliseconds(500))
+        let target = Node(name: "enemy1")
+        inner.addChild(target)
+        scene.advance(by: .milliseconds(500))
+        #expect(target.position.x == 5)
+        let late = Node(name: "enemy2")
+        inner.addChild(late)
+        scene.advance(by: .seconds(1))
+        #expect(target.position.x == 10 && late.position == .zero && !late.hasActions)
+        scene.run(.run(.move(by: [100, 0], duration: .zero), onNodesMatching: "[z-a]"))
+        scene.advance(by: .milliseconds(1))
+        #expect(!scene.hasActions && target.position.x == 10)
+    }
+
+    @Test func keyedMatchingDispatchReplacesOnlyTheRecipientKey() {
+        let scene = Scene(size: [100, 100])
+        let first = Node(name: "enemy1"), second = Node(name: "enemy2")
+        scene.addChild(first)
+        scene.addChild(second)
+        for node in [first, second] {
+            node.run(.move(by: [100, 0], duration: .seconds(10)), withKey: "move")
+            node.run(.fadeAlpha(to: 0, duration: .seconds(2)), withKey: "fade")
+        }
+        scene.run(.run(.move(by: [10, 0], duration: .seconds(1)),
+            onNodesMatching: "enemy*", withKey: "move"))
+        scene.advance(by: .milliseconds(500))
+        #expect(first.position.x == 5 && second.position.x == 5)
+        #expect(first.alpha == 0.75 && second.alpha == 0.75)
+        #expect(first.action(forKey: "move") != nil && first.action(forKey: "fade") != nil)
+        first.removeAction(forKey: "move")
+        scene.advance(by: .milliseconds(500))
+        #expect(first.position.x == 5 && second.position.x == 10)
+        #expect(first.alpha == 0.5 && second.alpha == 0.5)
+        #expect(second.action(forKey: "move") == nil && second.action(forKey: "fade") != nil)
+    }
+
+    @Test func keyedMatchingDispatchRestoresCancelledTextureAnimation() {
+        let original = Texture(id: TextureID(rawValue: 91), textureSize: [12, 8])
+        let frame = Texture(id: TextureID(rawValue: 92), textureSize: [24, 16])
+        let scene = Scene(size: [100, 100])
+        let sprite = Sprite(texture: original)
+        sprite.name = "sprite"
+        scene.addChild(sprite)
+        sprite.run(.animate(with: [frame], timePerFrame: .seconds(2), resize: true, restore: true),
+            withKey: "appearance")
+        scene.advance(by: .milliseconds(500))
+        #expect(sprite.texture == frame && sprite.size == [24, 16])
+        scene.run(.run(.wait(for: .seconds(1)), onNodesMatching: "sprite", withKey: "appearance"))
+        scene.advance(by: .milliseconds(250))
+        #expect(sprite.texture == original && sprite.size == [12, 8])
+        #expect(sprite.action(forKey: "appearance") != nil)
+    }
+
+    @Test func matchingCancellationResolvesAtPlaybackAndPreservesOtherKeys() {
+        let scene = Scene(size: [100, 100])
+        let first = Node(name: "enemy1"), second = Node(name: "before")
+        scene.addChild(first)
+        scene.addChild(second)
+        for node in [first, second] {
+            node.run(.move(by: [10, 0], duration: .seconds(1)), withKey: "move")
+            node.run(.fadeAlpha(to: 0, duration: .seconds(1)), withKey: "fade")
+        }
+        scene.run(.sequence([
+            .wait(for: .seconds(1)),
+            .removeAction(forKey: "move", onNodesMatching: "enemy*")
+        ]))
+        scene.advance(by: .milliseconds(500))
+        second.name = "enemy2"
+        scene.advance(by: .milliseconds(500))
+        #expect(first.position.x == 5 && second.position.x == 5)
+        #expect(first.alpha == 0 && second.alpha == 0)
+        #expect(!scene.hasActions && !first.hasActions && !second.hasActions)
+        scene.run(.removeAction(forKey: "missing", onNodesMatching: "absent"))
+        scene.advance(by: .milliseconds(1))
+        #expect(!scene.hasActions)
+    }
+
+    @Test func matchingCancellationCleansUpPausedRecipients() {
+        let original = Texture(id: TextureID(rawValue: 93), textureSize: [12, 8])
+        let frame = Texture(id: TextureID(rawValue: 94), textureSize: [24, 16])
+        let scene = Scene(size: [100, 100])
+        let sprite = Sprite(texture: original)
+        sprite.name = "sprite"
+        scene.addChild(sprite)
+        sprite.run(.animate(with: [frame], timePerFrame: .seconds(2), resize: true, restore: true),
+            withKey: "appearance")
+        scene.advance(by: .milliseconds(250))
+        sprite.isPaused = true
+        scene.run(.removeAction(forKey: "appearance", onNodesMatching: "sprite"))
+        scene.advance(by: .milliseconds(250))
+        #expect(sprite.texture == original && sprite.size == [12, 8])
+        #expect(!sprite.hasActions && sprite.isPaused)
+    }
+
+    @Test func matchingCancelAllStopsKeyedAndUnkeyedActionsOnlyOnMatches() {
+        let scene = Scene(size: [100, 100])
+        let target = Node(name: "enemy"), other = Node(name: "friend")
+        scene.addChild(target)
+        scene.addChild(other)
+        for node in [target, other] {
+            node.run(.move(by: [10, 0], duration: .seconds(1)), withKey: "move")
+            node.run(.fadeAlpha(to: 0, duration: .seconds(1)))
+        }
+        scene.advance(by: .milliseconds(250))
+        scene.run(.removeAllActions(onNodesMatching: "enemy"))
+        scene.advance(by: .milliseconds(250))
+        #expect(target.position.x == 2.5 && target.alpha == 0.75 && !target.hasActions)
+        #expect(other.position.x == 5 && other.alpha == 0.5 && other.hasActions)
+        #expect(!scene.hasActions)
+    }
+
+    @Test func matchingCancelAllRestoresPausedTextureAndUsesLateLookup() {
+        let original = Texture(id: TextureID(rawValue: 95), textureSize: [12, 8])
+        let frame = Texture(id: TextureID(rawValue: 96), textureSize: [24, 16])
+        let scene = Scene(size: [100, 100])
+        let sprite = Sprite(texture: original)
+        sprite.name = "before"
+        scene.addChild(sprite)
+        sprite.run(.animate(with: [frame], timePerFrame: .seconds(2), resize: true, restore: true))
+        scene.run(.sequence([
+            .wait(for: .seconds(1)),
+            .removeAllActions(onNodesMatching: "target")
+        ]))
+        scene.advance(by: .milliseconds(500))
+        sprite.name = "target"
+        sprite.isPaused = true
+        scene.advance(by: .milliseconds(500))
+        #expect(sprite.texture == original && sprite.size == [12, 8] && !sprite.hasActions)
+        scene.run(.removeAllActions(onNodesMatching: "missing"))
+        scene.advance(by: .milliseconds(1))
+        #expect(!scene.hasActions)
+    }
+
+    @Test func matchingCancelAllCanCancelItsOwnSequence() {
+        let scene = Scene(size: [100, 100])
+        scene.run(.sequence([
+            .removeAllActions(onNodesMatching: "."),
+            .move(by: [100, 0], duration: .zero)
+        ]))
+        scene.advance(by: .milliseconds(1))
+        #expect(scene.position == .zero && !scene.hasActions)
+    }
+
+    @Test func matchingRemovalResolvesAtPlaybackAndKeepsOtherNodes() {
+        let scene = Scene(size: [100, 100])
+        let target = Node(name: "before"), other = Node(name: "friend")
+        scene.addChild(target)
+        scene.addChild(other)
+        target.run(.move(by: [10, 0], duration: .seconds(1)))
+        scene.run(.sequence([
+            .wait(for: .seconds(1)),
+            .removeFromParent(onNodesMatching: "enemy*")
+        ]))
+        scene.advance(by: .milliseconds(500))
+        target.name = "enemy1"
+        scene.advance(by: .milliseconds(500))
+        #expect(target.parent == nil && other.parent === scene)
+        #expect(target.position.x == 5 && target.hasActions)
+        #expect(!scene.hasActions)
+        scene.addChild(target)
+        scene.advance(by: .milliseconds(500))
+        #expect(target.position.x == 10 && !target.hasActions)
+    }
+
+    @Test func matchingRemovalSnapshotsNestedMatches() {
+        let scene = Scene(size: [100, 100])
+        let outer = Node(name: "remove"), inner = Node(name: "remove"), retained = Node(name: "keep")
+        scene.addChild(outer)
+        outer.addChild(inner)
+        inner.addChild(retained)
+        scene.run(.removeFromParent(onNodesMatching: "//remove"))
+        scene.advance(by: .milliseconds(1))
+        #expect(scene.children.isEmpty && outer.children.isEmpty)
+        #expect(outer.parent == nil && inner.parent == nil && retained.parent === inner)
+        scene.run(.removeFromParent(onNodesMatching: "missing"))
+        scene.advance(by: .milliseconds(1))
+        #expect(!scene.hasActions)
+    }
+
+    @Test func matchingRemovalCanDetachTheCaller() {
+        let scene = Scene(size: [100, 100])
+        let caller = Node()
+        scene.addChild(caller)
+        caller.run(.removeFromParent(onNodesMatching: "."))
+        scene.advance(by: .milliseconds(1))
+        #expect(caller.parent == nil && !caller.hasActions && scene.children.isEmpty)
+        scene.run(.removeFromParent(onNodesMatching: "."))
+        scene.advance(by: .milliseconds(1))
+        #expect(scene.parent == nil && !scene.hasActions)
+    }
+
     @Test func relativeResizeComposesAndIgnoresPlainNodes() {
         let scene = Scene(size: [200, 100])
         let sprite = Sprite(color: .white, size: [20, 30])

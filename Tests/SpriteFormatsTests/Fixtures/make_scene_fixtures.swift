@@ -610,3 +610,155 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
     try PropertyListSerialization.data(fromPropertyList: reversedScaleArchive, format: format, options: 0)
         .write(to: directory.appendingPathComponent("reversed-scale-actions." + suffix))
 }
+
+let reversedSpeedScene = SKScene(size: CGSize(width: 100, height: 100))
+let reversedSpeed = SKAction.speed(by: 2, duration: 2).reversed()
+// This SDK resets reversed speed duration to zero. Cover both native output and
+// an explicitly assigned duration, preserving each archive's actual timing.
+let timedReversedSpeed = SKAction.speed(by: 2, duration: 2).reversed()
+timedReversedSpeed.duration = 2
+for action in [reversedSpeed, timedReversedSpeed] {
+    let node = SKNode()
+    node.run(action, withKey: "reversed-speed")
+    reversedSpeedScene.addChild(node)
+}
+let reversedSpeedArchive = try tilePlist(reversedSpeedScene)
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: reversedSpeedArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("reversed-speed-actions." + suffix))
+}
+
+let childActionScene = SKScene(size: CGSize(width: 100, height: 100))
+let childActionTarget = SKSpriteNode(color: .white, size: CGSize(width: 12, height: 8))
+childActionTarget.name = "target"
+childActionScene.addChild(childActionTarget)
+childActionScene.run(.sequence([
+    .wait(forDuration: 0.5),
+    .run(.group([.moveBy(x: 10, y: 0, duration: 1), .setTexture(croppedTile, resize: true)]), onChildWithName: "target"),
+    .moveBy(x: 1, y: 0, duration: 0),
+    .run(.moveBy(x: 100, y: 0, duration: 0), onChildWithName: "missing")
+]), withKey: "dispatch")
+let childActionArchive = try tilePlist(childActionScene)
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: childActionArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("child-actions." + suffix))
+}
+
+let childPathScene = SKScene(size: CGSize(width: 100, height: 100))
+for index in 0..<3 {
+    let container = SKNode()
+    container.name = "container"
+    if index > 0 {
+        let target = SKNode()
+        target.name = "target"
+        container.addChild(target)
+    }
+    childPathScene.addChild(container)
+}
+childPathScene.run(.run(.moveBy(x: 10, y: 0, duration: 1), onChildWithName: "container/target"))
+let childPathArchive = try tilePlist(childPathScene)
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: childPathArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("child-path-actions." + suffix))
+}
+
+let rootPathScene = SKScene(size: CGSize(width: 100, height: 100))
+let rootPathCaller = SKNode()
+rootPathCaller.name = "caller"
+let localTarget = SKNode()
+localTarget.name = "target"
+rootPathCaller.addChild(localTarget)
+let rootTarget = SKNode()
+rootTarget.name = "target"
+rootPathScene.addChild(rootPathCaller)
+rootPathScene.addChild(rootTarget)
+rootPathCaller.run(.run(.moveBy(x: 10, y: 0, duration: 1), onChildWithName: "/target"))
+let rootPathArchive = try tilePlist(rootPathScene)
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: rootPathArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("root-path-actions." + suffix))
+}
+
+let parentPathScene = SKScene(size: CGSize(width: 100, height: 100))
+let parentPathCaller = SKNode()
+parentPathCaller.name = "caller"
+let siblingTarget = SKNode()
+siblingTarget.name = "target"
+parentPathScene.addChild(parentPathCaller)
+parentPathScene.addChild(siblingTarget)
+parentPathCaller.run(.group([
+    .run(.moveBy(x: 10, y: 0, duration: 1), onChildWithName: "../target"),
+    .run(.moveBy(x: 0, y: 5, duration: 1), onChildWithName: ".")
+]))
+let parentPathArchive = try tilePlist(parentPathScene)
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: parentPathArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("parent-path-actions." + suffix))
+}
+
+let recursivePathScene = SKScene(size: CGSize(width: 100, height: 100))
+let outsideTarget = SKNode()
+outsideTarget.name = "target"
+recursivePathScene.addChild(outsideTarget)
+let recursiveCaller = SKNode()
+recursiveCaller.name = "caller"
+let nestedContainer = SKNode()
+let nestedTarget = SKNode()
+nestedTarget.name = "target"
+nestedContainer.addChild(nestedTarget)
+recursiveCaller.addChild(nestedContainer)
+recursivePathScene.addChild(recursiveCaller)
+recursiveCaller.run(.group([
+    .run(.moveBy(x: 10, y: 0, duration: 1), onChildWithName: "//target"),
+    .run(.moveBy(x: 0, y: 5, duration: 1), onChildWithName: ".//target")
+]))
+let recursivePathArchive = try tilePlist(recursivePathScene)
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: recursivePathArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("recursive-path-actions." + suffix))
+}
+
+let embeddedSearchScene = SKScene(size: CGSize(width: 100, height: 100))
+let unrelatedTarget = SKNode()
+unrelatedTarget.name = "target"
+embeddedSearchScene.addChild(unrelatedTarget)
+let searchContainer = SKNode()
+searchContainer.name = "container"
+let searchWrapper = SKNode()
+let searchTarget = SKNode()
+searchTarget.name = "target"
+searchWrapper.addChild(searchTarget)
+searchContainer.addChild(searchWrapper)
+embeddedSearchScene.addChild(searchContainer)
+embeddedSearchScene.run(.run(.moveBy(x: 10, y: 0, duration: 1), onChildWithName: "container//target"))
+let embeddedSearchArchive = try tilePlist(embeddedSearchScene)
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: embeddedSearchArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("embedded-search-actions." + suffix))
+}
+
+let wildcardScene = SKScene(size: CGSize(width: 100, height: 100))
+for name in ["friend", "enemy", "enemy2"] {
+    let node = SKNode()
+    node.name = name
+    wildcardScene.addChild(node)
+}
+wildcardScene.run(.run(.moveBy(x: 10, y: 0, duration: 1), onChildWithName: "enemy*"))
+let wildcardArchive = try tilePlist(wildcardScene)
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: wildcardArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("wildcard-actions." + suffix))
+}
+
+let bracketScene = SKScene(size: CGSize(width: 100, height: 100))
+for name in ["enemy0", "enemy2", "enemy3"] {
+    let node = SKNode()
+    node.name = name
+    bracketScene.addChild(node)
+}
+bracketScene.run(.run(.moveBy(x: 10, y: 0, duration: 1), onChildWithName: "enemy[1-3]"))
+let bracketArchive = try tilePlist(bracketScene)
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: bracketArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("bracket-actions." + suffix))
+}

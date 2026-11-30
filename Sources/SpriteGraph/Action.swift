@@ -280,12 +280,77 @@ public extension Action {
         return Action(.wait, seconds: duration.seconds + jitter)
     }
 
+    /// Starts an independent action on the first match for a child path.
+    /// A leading slash starts at the tree root. Other paths start at the receiving node.
+    /// Components are exact names, `.` (current node), or `..` (parent).
+    /// A `//` prefix searches from the root; `.//` searches this node's descendants.
+    /// Within a path, `//` searches descendants of the preceding matches.
+    /// `*` matches zero or more characters in a name, including unnamed nodes for `*`. Bracket sets and ranges match one character.
+    /// Lookup happens at playback time. A missing child is a no-op.
+    /// This action completes immediately without waiting for the child's action.
+    static func run(_ action: Action, onChildWithName name: String) -> Action {
+        .run { node in
+            node.childNode(withName: name)?.run(action)
+        }
+    }
+
+    /// Starts independent playback on every node matching the path at dispatch time.
+    /// Each match is scheduled once. The dispatch completes immediately, and subsequent
+    /// tree changes do not add recipients. Each recipient keeps its own pause and speed.
+    static func run(_ action: Action, onNodesMatching path: String) -> Action {
+        run(action, onNodesMatching: path, withKey: nil)
+    }
+
+    /// Dispatches with a per-recipient key, replacing any action under that key.
+    /// Other keys are unaffected. Pass nil to append unkeyed playback.
+    static func run(_ action: Action, onNodesMatching path: String, withKey key: String?) -> Action {
+        .run { node in
+            for target in node.nodes(matching: path) {
+                target.run(action, withKey: key)
+            }
+        }
+    }
+
+    /// Cancels the keyed action on every path match at playback time.
+    /// Cancellation performs normal cleanup; other action keys are unaffected.
+    /// This action completes immediately. Missing nodes or keys are no-ops.
+    static func removeAction(forKey key: String, onNodesMatching path: String) -> Action {
+        .run { node in
+            for target in node.nodes(matching: path) {
+                target.removeAction(forKey: key)
+            }
+        }
+    }
+
+    /// Cancels all keyed and unkeyed actions on every path match at playback time.
+    /// Uses normal cancellation cleanup, including on paused recipients.
+    /// The recipient list is a snapshot; missing matches are a no-op.
+    static func removeAllActions(onNodesMatching path: String) -> Action {
+        .run { node in
+            for target in node.nodes(matching: path) {
+                target.removeAllActions()
+            }
+        }
+    }
+
     static func run(_ block: @escaping Block) -> Action {
         Action(.run(block), seconds: 0)
     }
 
     static func customAction(duration: Duration, _ block: @escaping CustomBlock) -> Action {
         Action(.custom(block), duration: duration)
+    }
+
+    /// Detaches every path match from its parent at playback time.
+    /// Resolves a snapshot before removal, so matching descendants are detached even
+    /// when their ancestors also match. Existing actions remain attached to each node.
+    /// Missing matches and nodes without parents are no-ops.
+    static func removeFromParent(onNodesMatching path: String) -> Action {
+        .run { node in
+            for target in node.nodes(matching: path) {
+                target.removeFromParent()
+            }
+        }
     }
 
     static func removeFromParent() -> Action {

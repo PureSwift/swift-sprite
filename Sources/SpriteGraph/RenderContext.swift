@@ -20,6 +20,9 @@ public struct RenderContext {
     /// Accumulated z position of the node currently drawing.
     public internal(set) var zPosition: Float = 0
 
+    /// World-space area geometry is limited to by enclosing ``CropNode``s, or `nil` for none.
+    public internal(set) var clip: ClipRegion?
+
     public init(batcher: SpriteBatcher = SpriteBatcher()) {
         self.batcher = batcher
     }
@@ -45,7 +48,22 @@ public struct RenderContext {
             color: tint,
             zPosition: zPosition,
             blendMode: blendMode,
-            shader: shader
+            shader: shader,
+            clip: clip
+        ))
+    }
+
+    /// Submits a convex polygon whose `points` are in the current node's coordinate space.
+    public mutating func submit(polygon points: [Vector2], color: Color, blendMode: BlendMode = .alpha) {
+        var tint = color
+        tint.alpha *= alpha
+        guard tint.alpha > 0, points.count >= 3 else { return }
+        batcher.submit(SpritePolygon(
+            points: points.map { transform.transform(point: $0) },
+            color: tint,
+            zPosition: zPosition,
+            blendMode: blendMode,
+            clip: clip
         ))
     }
 }

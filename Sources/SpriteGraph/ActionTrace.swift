@@ -1,0 +1,54 @@
+//
+//  ActionTrace.swift
+//  SpriteGraph
+//
+
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
+
+extension Action: CustomStringConvertible {
+
+    /// Compact summary, e.g. `sequence [move 1.0s, wait 0.5s, block]`.
+    public var description: String {
+        let time = seconds.isFinite ? " \(seconds)s" : ""
+        switch kind {
+        case .move, .moveTo: return "move" + time
+        case .rotate, .rotateTo: return "rotate" + time
+        case .scale, .scaleTo, .scaleToSize: return "scale" + time
+        case .fade, .fadeTo: return "fade" + time
+        case .changeSpeed: return "changeSpeed" + time
+        case .resize, .resizeBy: return "resize" + time
+        case .colorize: return "colorize" + time
+        case .animate: return "animate" + time
+        case .setTexture: return "setTexture"
+        case .hide(let hidden): return hidden ? "hide" : "unhide"
+        case .wait: return "wait" + time
+        case .run: return "block"
+        case .custom: return "custom" + time
+        case .removeFromParent: return "remove"
+        case .sequence(let actions): return "sequence [\(actions.map(\.description).joined(separator: ", "))]"
+        case .group(let actions): return "group [\(actions.map(\.description).joined(separator: ", "))]"
+        case .`repeat`(let action, let count):
+            return count.map { "repeat \($0) (\(action))" } ?? "forever (\(action))"
+        }
+    }
+}
+
+@MainActor
+enum ActionTrace {
+
+    /// With `SPRITE_TRACE_ACTIONS` set, every action a node is given is written to standard error.
+    static let isEnabled = getenv("SPRITE_TRACE_ACTIONS") != nil
+
+    static func started(_ action: Action, on node: Node, key: String?) {
+        guard isEnabled else { return }
+        let target = node.name ?? "\(type(of: node))"
+        let suffix = key.map { " as \($0)" } ?? ""
+        fputs("sprite: \(target) runs \(action)\(suffix)\n", stderr)
+    }
+}
