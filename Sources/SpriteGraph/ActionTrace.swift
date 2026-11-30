@@ -49,6 +49,8 @@ enum ActionTrace {
         guard isEnabled else { return }
         let target = node.name ?? "\(type(of: node))"
         let suffix = key.map { " as \($0)" } ?? ""
-        fputs("sprite: \(target) runs \(action)\(suffix)\n", stderr)
+        // Glibc's `stderr` is a mutable global that strict concurrency rejects; write to the descriptor.
+        var line = Array("sprite: \(target) runs \(action)\(suffix)\n".utf8)
+        _ = line.withUnsafeMutableBytes { write(2, $0.baseAddress, $0.count) }
     }
 }
