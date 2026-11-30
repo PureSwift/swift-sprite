@@ -1,0 +1,153 @@
+//
+//  RasterizedFont.swift
+//  SpriteText
+//
+
+import Foundation
+import FreeTypeSwift
+import SpriteCore
+import SpriteGraph
+
+/// Glyphs of a TrueType or OpenType face rasterized with FreeType into one atlas image,
+/// with the metrics a ``BitmapFont`` needs. Upload the image to make a font.
+///
+/// Glyphs are drawn without hinting and placed with unrounded advances, as Core Text lays out
+/// text. Kerning comes from the legacy `kern` table only; `GPOS` kerning is not applied.
+public struct RasterizedFont: Sendable {
+
+    /// Printable ASCII and Latin-1.
+    public static let defaultCharacters: [Character] =
+        (0x20 ... 0x7E).map { Character(Unicode.Scalar($0)!) } + (0xA0 ... 0xFF).map { Character(Unicode.Scalar($0)!) }
+
+    /// White glyph coverage in the alpha channel.
+    public var image: PixelBuffer
+
+    public var glyphs: [Character: BitmapFont.Glyph]
+
+    /// Distance between consecutive baselines, in pixels.
+    public var lineHeight: Float
+
+    /// Distance from the top of a line (the ascender) to its baseline, in pixels.
+    public var baseline: Float
+
+    /// The pixel size the face was rasterized at, which ``Label/fontSize`` scales.
+    public var size: Float
+
+    public var kerning: [BitmapFont.KerningPair: Float]
+
+    /// Rasterizes a face of a font file or collection.
+    ///
+    /// - Parameters:
+    ///   - pixelSize: The em size in pixels; a label at this ``Label/fontSize`` draws glyphs 1:1.
+    ///   - characters: Characters to include. Those the face doesn't map are left out.
+    public init(
+        path: String,
+        faceIndex: Int = 0,
+        pixelSize: Float,
+        characters: some Sequence<Character> = RasterizedFont.defaultCharacters
+    ) throws {
+        guard pixelSize > 0, pixelSize.isFinite else { throw FreeTypeError(.invalidPixelSize) }
+        let library = try FreeTypeLibrary()
+        var face = try library.face(path: path, index: faceIndex)
+        try face.setCharSize(pointSize: Double(pixelSize))
+
+        var rendered: [Rendered] = []
+        var seen = Set<Character>()
+        for character in characters where seen.insert(character).inserted {
+            // Multi-scalar characters (combining sequences, emoji) need shaping; skip them.
+            guard character.unicodeScalars.count == 1, let scalar = character.unicodeScalars.first else { continue }
+            let index = face.glyphIndex(for: scalar)
+            guard index != 0 else { continue }
+            let glyph = try face.glyph(at: index, flags: [.noHinting, .render])
+            let bitmap = glyph.bitmap.flatMap { $0.pixelMode == .gray && $0.width > 0 && $0.rows > 0 ? $0 : nil }
+            rendered.append(Rendered(character: character, index: index, bitmap: bitmap,
+                left: Float(glyph.bitmap?.left ?? 0), top: Float(glyph.bitmap?.top ?? 0),
+                advance: Float(glyph.linearHorizontalAdvance)))
+        }
+
+        // Shelf packing in a fixed-width atlas, tallest glyphs first, with a pixel of padding.
+        let padding = 1
+        let widest = rendered.compactMap { $0.bitmap?.width }.max() ?? 0
+        let atlasWidth = max(64, min(2048, Int(Float(pixelSize) * 16)), widest + 2 * padding)
+        var origins: [Int: (x: Int, y: Int)] = [:]
+        var x = padding, y = padding, shelfHeight = 0
+        let order = rendered.indices.sorted { (rendered[$0].bitmap?.rows ?? 0) > (rendered[$1].bitmap?.rows ?? 0) }
+        for item in order {
+            guard let bitmap = rendered[item].bitmap else { continue }
+            if x + bitmap.width + padding > atlasWidth {
+                x = padding
+                y += shelfHeight + padding
+                shelfHeight = 0
+            }
+            origins[item] = (x, y)
+            x += bitmap.width + padding
+            shelfHeight = max(shelfHeight, bitmap.rows)
+        }
+        let atlasHeight = max(1, y + shelfHeight + padding)
+
+        // White everywhere so linear filtering at glyph edges doesn't darken them.
+        var image = PixelBuffer(width: atlasWidth, height: atlasHeight, fill: Color(white: 1, alpha: 0))
+        let ascender = Float(face.ascender)
+        var glyphs: [Character: BitmapFont.Glyph] = [:]
+        for (item, entry) in rendered.enumerated() {
+            var region = Rect(x: 0, y: 0, width: 0, height: 0)
+            if let bitmap = entry.bitmap, let origin = origins[item] {
+                for row in 0 ..< bitmap.rows {
+                    for column in 0 ..< bitmap.width {
+                        image.pixels[((origin.y + row) * atlasWidth + origin.x + column) * 4 + 3] =
+                            bitmap.pixels[row * bitmap.bytesPerRow + column]
+                    }
+                }
+                region = Rect(x: Float(origin.x), y: Float(origin.y), width: Float(bitmap.width), height: Float(bitmap.rows))
+            }
+            glyphs[entry.character] = BitmapFont.Glyph(region: region,
+                offset: Vector2(entry.left, ascender - entry.top), advance: entry.advance)
+        }
+
+        var kerning: [BitmapFont.KerningPair: Float] = [:]
+        if face.hasKerning {
+            for first in rendered {
+                for second in rendered {
+                    let delta = try face.kerning(leftGlyph: first.index, rightGlyph: second.index, mode: .unfitted)
+                    if delta != 0 { kerning[BitmapFont.KerningPair(first.character, second.character)] = Float(delta) }
+                }
+            }
+        }
+
+        self.image = image
+        self.glyphs = glyphs
+        self.lineHeight = Float(face.lineHeight)
+        self.baseline = ascender
+        self.size = pixelSize
+        self.kerning = kerning
+    }
+
+    private struct Rendered {
+        var character: Character
+        var index: UInt32
+        var bitmap: GlyphBitmap?
+        var left: Float
+        var top: Float
+        var advance: Float
+    }
+
+    /// A font drawing from the uploaded ``image``.
+    public func makeFont(texture: Texture) -> BitmapFont {
+        BitmapFont(texture: texture, glyphs: glyphs, lineHeight: lineHeight, baseline: baseline, size: size,
+            kerning: kerning)
+    }
+}
+
+public extension BitmapFont {
+
+    /// Rasterizes a face and uploads its atlas with linear filtering.
+    static func rasterized(
+        path: String,
+        faceIndex: Int = 0,
+        pixelSize: Float,
+        backend: some SpriteRenderBackend
+    ) throws -> BitmapFont {
+        let font = try RasterizedFont(path: path, faceIndex: faceIndex, pixelSize: pixelSize)
+        return font.makeFont(texture: try backend.makeTexture(font.image, filtering: .linear))
+    }
+}
