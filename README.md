@@ -88,7 +88,22 @@ let hero = Sprite(texture: atlases[texture: "hero"]!)
 let (sheet, decoded) = try await AsepriteSheet.decode(at: url.appending(path: "hero.json"))
 let atlas = try decoded.makeTextureAtlases(backend: backend)[0]
 hero.run(.repeatForever(sheet.animation(tag: "walk", atlas: atlas)!))
+
+// Image sets in an Xcode asset catalog, by the names SpriteKit archives use.
+let catalog = try AssetCatalog(contentsOf: url.appending(path: "Assets.xcassets"))
+if let pixels = try catalog.pixels(named: "background") {
+    scene.addChild(Sprite(texture: try backend.makeTexture(pixels, filtering: .linear)))
+}
 ```
+
+`AssetCatalog` indexes `.imageset` folders inside groups and `.spriteatlas` folders.
+Groups that set `provides-namespace` prefix their images (`Characters/hero`). Lookups
+ignore a `.png` extension and `@2x` suffix. Each set uses its lowest-scale universal
+file, then any other device type. The image is not resampled and textures carry no
+point scale, so a set with only a `2x` file loads at twice the size wherever the size
+comes from the texture. Duplicate names outside namespaces are rejected. Image sets
+without a file and other asset types (app icons, colors, data sets) are skipped. Only
+PNG images decode.
 
 ### Crop and shape nodes
 
@@ -383,7 +398,9 @@ Tile definitions must have no orientation flags or normal maps and the same size
 their map cells. Non-grid layouts are unsupported. The importer
 uses the archived definition selection; it does not implement SpriteKit automatic
 adjacency updates, weighted selection, or editor stamps. Tile-set metadata and custom
-properties are not imported. The viewer accepts an explicit companion archive:
+properties are not imported. Without `--tilesets`, the viewer loads tile sets from
+`.sks` archives in the scene's folder and up to three parent folders, nearest first.
+Pass a companion archive explicitly to skip that search:
 
 ```sh
 swift run sprite-viewer --sks Tests/SpriteFormatsTests/Fixtures/SceneArchives/tiles-external.sks --tilesets Tests/SpriteFormatsTests/Fixtures/SceneArchives/tilesets.sks
@@ -397,6 +414,8 @@ swift run sprite-viewer --sks Tests/SpriteFormatsTests/Fixtures/SceneArchives/sc
 ```
 
 The viewer loads loose PNGs relative to the archive and substitutes its built-in bitmap font.
+Images that aren't loose files come from `.xcassets` catalogs in the scene's folder or up
+to three parent folders, nearest first, matching the layout of an Xcode project.
 For named atlas textures, supply source or compiled atlas directories explicitly:
 
 ```sh
@@ -446,8 +465,9 @@ sound once and preserves archived action waits without loading audio files. With
 `--mute`, sound actions still fail with a missing-sound error.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
-and completed frames for successful loads, and treats timeouts as failures. Its 40
-checks cover custom classes, references, muted sound actions, source/compiled atlases, physics fixtures,
+and completed frames for successful loads, and treats timeouts as failures. Its 46
+checks cover custom classes, references, muted sound actions, source/compiled atlases,
+asset catalogs and tile sets in parent folders, physics fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.
@@ -473,6 +493,12 @@ The **Tutorial assets** GitHub Actions workflow runs the script on pushes, pull
 requests, and manual dispatches, including cache hits. This checks asset retrieval
 and archive integrity; it does not claim that every tutorial scene is supported by
 the engine.
+
+Loaded with `--mute --frames 3`, 287 of the 297 tutorial scenes (excluding action and tile
+set libraries) render, 7 of them only with a GPU renderer: SDL's software renderer
+rejects their custom blend mode. Of the rest, 7 reference loose images that exist only
+outside their project, 2 use sprite inverse kinematics constraints
+(`SKSpriteNode._reachConstraints`), and 1 needs a `--class GameScene=SKScene` mapping.
 
 ### Batch renderer
 
