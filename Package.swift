@@ -38,6 +38,10 @@ let package = Package(
             name: "SpriteSDL",
             targets: ["SpriteSDL"]
         ),
+        .library(
+            name: "SpriteAudio",
+            targets: ["SpriteAudio"]
+        ),
         .executable(
             name: "sprite-viewer",
             targets: ["sprite-viewer"]
@@ -97,11 +101,25 @@ let package = Package(
             dependencies: ["SpriteCore", .product(name: "SDL3Swift", package: "SDL")],
             swiftSettings: swiftSettings
         ),
+        // Sound effect playback through SDL_mixer.
+        .target(
+            name: "SpriteAudio",
+            dependencies: [.product(name: "SDL3Swift", package: "SDL"), .product(name: "SDL3Mixer", package: "SDL")],
+            swiftSettings: swiftSettings
+        ),
         .executableTarget(
             name: "sprite-viewer",
             dependencies: ["SpriteCore", "SpriteGraph", "SpritePhysics", "SpriteSDL", "SpriteFormats", "SpriteText",
-                .product(name: "SDL3Swift", package: "SDL")],
+                "SpriteAudio", .product(name: "SDL3Swift", package: "SDL")],
             path: "Tools/sprite-viewer",
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "SpriteAudioTests",
+            dependencies: ["SpriteAudio"],
+            resources: [
+                .copy("Fixtures"),
+            ],
             swiftSettings: swiftSettings
         ),
         .testTarget(

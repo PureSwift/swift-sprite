@@ -14,6 +14,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype), and `FontCatalog` finds faces by PostScript or family name in font folders. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+). |
+| `SpriteAudio` | Sound effect playback through SDL_mixer (`SDL3Mixer`): `AudioPlayer` decodes WAV, AIFF, MP3, Ogg Vorbis and FLAC files and mixes overlapping plays. |
 | `sprite-viewer` | SDL3 demo and inspector for scenes and the batch renderer. |
 
 ## Requirements
@@ -29,6 +30,11 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 - SDL3 for `SpriteSDL` and `sprite-viewer`
   - macOS: `brew install sdl3`
   - Linux: `apt install libsdl3-dev`
+- SDL3_mixer for `SpriteAudio` and `sprite-viewer`
+  - macOS: `brew install sdl3_mixer`
+  - Linux: SDL3_mixer requires SDL 3.4, and Debian 13 and current Ubuntu ship SDL 3.2 without
+    SDL3_mixer, so build [SDL](https://github.com/libsdl-org/SDL) 3.4 and
+    [SDL_mixer](https://github.com/libsdl-org/SDL_mixer) 3.2 from source with CMake
 
 ## Usage
 
@@ -380,6 +386,29 @@ can change that timing without changing audio playback speed. The host owns audi
 loading, output, and already-started playback; cancelling an action does not stop audio.
 Nonzero archived sound positions are currently unsupported.
 
+### Sound
+
+`SpriteAudio` plays sound files through SDL_mixer on the default audio device. Sounds are
+decoded when loaded, and each play mixes a new instance, so a sound can overlap itself as
+in SpriteKit. It can back a scene archive's sound resolver:
+
+```swift
+import SpriteAudio
+
+let player = try AudioPlayer()
+let root = try archive.makeNode(
+    textureResolver: { textures[$0.imageName] },
+    soundResolver: { name in
+        let sound = try player.sound(contentsOfFile: soundsFolder.appendingPathComponent(name).path)
+        return { _ in try? player.play(sound) }
+    }
+)
+```
+
+`AudioPlayer()` throws when no audio device is available. Set `SDL_AUDIO_DRIVER=dummy` to
+play into a device that discards samples, as the tests do. Formats SDL_mixer doesn't decode,
+such as CAF and AAC, fail to load.
+
 Standalone editor `Actions.sks` libraries can be loaded independently of a scene:
 
 ```swift
@@ -515,14 +544,17 @@ After building the viewer, run:
 python3 Scripts/smoke-viewer.py "$(swift build --show-bin-path)/sprite-viewer"
 ```
 
-The viewer does not yet provide audio playback. Use `--mute` with `--sks` to preview
-scenes containing sound actions, including referenced scenes. It reports each muted
-sound once and preserves archived action waits without loading audio files. Without
-`--mute`, sound actions still fail with a missing-sound error.
+The viewer plays archived sound actions. Like a resource bundle's, sound files are found in
+the scene's folder, up to three parent folders and the folders directly inside them (such as
+a `Sounds` folder), adding an extension SDL_mixer decodes when the name has none. A sound
+that isn't found or can't be decoded, or a missing audio device, is reported once and stays
+silent. Use `--mute` with `--sks` to skip audio: it reports each muted sound once and
+preserves archived action waits without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
-and completed frames for successful loads, and treats timeouts as failures. Its 52
-checks cover custom classes, references, muted sound actions, screenshots, screen blending, source/compiled atlases,
+and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
+audio driver, its 53 checks cover custom classes, references, sound actions (played, missing
+and muted), screenshots, screen blending, source/compiled atlases,
 asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,

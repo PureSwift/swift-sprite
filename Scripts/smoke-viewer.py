@@ -39,7 +39,7 @@ def main():
     passed = 0
     with tempfile.TemporaryDirectory(prefix='sprite-viewer-smoke-') as directory:
         root = Path(directory)
-        env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_RENDER_DRIVER='software',
+        env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_RENDER_DRIVER='software', SDL_AUDIO_DRIVER='dummy',
                    SWIFT_BACKTRACE='enable=no', LLVM_PROFILE_FILE=str(root / 'coverage.profraw'))
 
         def check(label, options, error=None, message=None):
@@ -62,7 +62,16 @@ def main():
         mappings = ['--class', 'FixtureGameScene=SKScene', '--class', 'FixtureGameSprite=SKSpriteNode']
         check('custom classes', scene_options(archives / 'custom-classes.sks') + mappings)
         sound_options = scene_options(archives / 'sound-actions.sks')
-        check('sound requires explicit mute', sound_options, 'missingSound')
+        check('missing sound', sound_options, message="Sound beep.wav not found; it won't play.")
+        # Sounds are found in a folder beside the scene's, as in an app's Sounds group.
+        sound_scene = root / 'Audio/Scenes/sounds.sks'
+        sound_scene.parent.mkdir(parents=True)
+        (root / 'Audio/Sounds').mkdir()
+        shutil.copyfile(archives / 'sound-actions.sks', sound_scene)
+        shutil.copyfile(repository / 'Tests/SpriteAudioTests/Fixtures/beep.wav', root / 'Audio/Sounds/beep.wav')
+        played = check('sound actions', scene_options(sound_scene))
+        if any(text in played for text in ('not found', 'unavailable', "can't be decoded")):
+            raise RuntimeError(f'The sound must play\n{played}')
         muted = check('muted sound actions', sound_options + ['--mute'])
         if muted.count('Muted archived sound: beep.wav') != 1:
             raise RuntimeError('Expected one diagnostic for the shared muted sound')
