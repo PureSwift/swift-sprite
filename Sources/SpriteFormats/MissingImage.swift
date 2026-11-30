@@ -13,10 +13,10 @@ public extension SpriteKitSceneArchive {
         let size = 128
         var image = PixelBuffer(width: size, height: size)
         let red: [UInt8] = [228, 32, 0]
-        // Each stroke is a band 29 pixels wide that runs from the top row to the bottom one.
-        let top: Float = 14, bottom: Float = 116
-        let strokes: [(start: Float, end: Float)] = [(17, 83.5), (82, 15.5)]
-        let width: Float = 29
+        // Each stroke is a band about 29 pixels wide whose left edge runs from `start` at the
+        // top to `end` at the bottom, measured from SpriteKit's image.
+        let top: Float = 13.5, bottom: Float = 114.75
+        let strokes: [(start: Float, end: Float, width: Float)] = [(16.95, 82.8, 29.6), (83.45, 15.7, 28.4)]
         let samples = 4
         for y in 0 ..< size {
             for x in 0 ..< size {
@@ -37,7 +37,7 @@ public extension SpriteKitSceneArchive {
                     for sx in 0 ..< samples {
                         let px = Float(x) + (Float(sx) + 0.5) / Float(samples)
                         let inside = strokes.contains { stroke in
-                            (0 ..< width).contains(px - (stroke.start + (stroke.end - stroke.start) * t))
+                            (0 ..< stroke.width).contains(px - (stroke.start + (stroke.end - stroke.start) * t))
                         }
                         if inside {
                             covered += 1
