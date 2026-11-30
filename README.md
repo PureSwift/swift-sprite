@@ -11,7 +11,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
 | `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), and composable value-type `Action`s. |
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape`, `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
-| `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png), SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
+| `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+). |
 | `sprite-viewer` | SDL3 demo and inspector for scenes and the batch renderer. |
 
@@ -104,6 +104,11 @@ point scale, so a set with only a `2x` file loads at twice the size wherever the
 comes from the texture. Duplicate names outside namespaces are rejected. Image sets
 without a file and other asset types (app icons, colors, data sets) are skipped. Only
 PNG images decode.
+
+`PNGDecoder` converts images tagged with another color space to sRGB, as SpriteKit does:
+an embedded ICC profile (such as the Generic RGB Profile Xcode projects often carry), or
+`cHRM`/`gAMA` values. Untagged and sRGB images keep their stored bytes. Pass
+`convertsToSRGB: false` to `PNGDecoder.decode` for the stored samples.
 
 ### Crop and shape nodes
 
@@ -536,15 +541,13 @@ The reference matches the viewer's assumptions so differences point at the engin
 - Archives whose root isn't a scene (emitters, sprites) are shown in a 960x640 scene.
 
 Physics, particles, and the viewer's substitute bitmap font make some differences expected.
-Across the 297 tutorial scenes, 285 compare and 279 of those have under 1% of pixels
-differing; 251 have a mean difference under 1. The remaining differences:
-- 18 PestControl tile-map scenes are uniformly darker and more saturated: their PNGs embed
-  ICC color profiles, which SpriteKit converts to sRGB and `PNGDecoder` ignores.
+Across the 297 tutorial scenes, 287 compare and 281 of those have under 1% of pixels
+differing; 271 have a mean difference under 1. The remaining differences:
 - 2 scenes render text with the viewer's substitute bitmap font.
 - CatNap levels differ by a pixel or two where physics bodies have settled differently.
 
-Of the 12 not compared, 10 fail to load in the viewer (see above) and 2 have asset
-catalogs that `actool` rejects for a malformed app icon set.
+The 10 not compared fail to load in the viewer (see above). `actool` occasionally rejects
+the DropCharge asset catalog's app icon set; those 2 scenes then can't be compared.
 
 ### Batch renderer
 
