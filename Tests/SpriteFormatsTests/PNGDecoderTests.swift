@@ -27,6 +27,18 @@ import SpriteCore
         #expect(image.width == 82 && image.height == 60)
     }
 
+    /// Written by ImageIO with the Generic RGB Profile (gamma 1.8); `generic-rgb.rgba` holds
+    /// ColorSync's conversion to sRGB and `generic-rgb-stored.rgba` the stored samples.
+    @Test func convertsTaggedImagesToSRGB() throws {
+        let data = try Fixtures.bytes("PNG/generic-rgb.png")
+        let image = try PixelBuffer(png: data)
+        let expected = try Fixtures.bytes("PNG/generic-rgb.rgba")
+        #expect(image.width == 16 && image.height == 8)
+        let largest = zip(image.pixels, expected).map { abs(Int($0) - Int($1)) }.max()
+        #expect(largest.map { $0 <= 1 } == true)
+        #expect(try PNGDecoder.decode(data, convertsToSRGB: false).pixels == Fixtures.bytes("PNG/generic-rgb-stored.rgba"))
+    }
+
     @Test func rejectsInvalidData() throws {
         #expect(throws: PNGDecoder.Error.invalidSignature) { try PNGDecoder.decode([1, 2, 3]) }
         var data = try Fixtures.bytes("PNG/rgba8.png")
