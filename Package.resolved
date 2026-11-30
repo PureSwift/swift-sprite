@@ -1,5 +1,5 @@
 {
-  "originHash" : "392f87272726cbb2cc1aab02ff3e17fc301fabcd63b70f59830d2832eff11488",
+  "originHash" : "0a9f512c61058b81504a5a7bbf68d5323d1fbfc538832771e3a85f8ef3e48351",
   "pins" : [
     {
       "identity" : "sdl",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "9609062945011b3a0f1c04305322a493eb523e02",
         "version" : "3.3.0"
+      }
+    },
+    {
+      "identity" : "swift-freetype",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-freetype.git",
+      "state" : {
+        "revision" : "971f6dc9f6041508f406cc3cff1f10edd7767e69",
+        "version" : "0.1.1"
       }
     },
     {
