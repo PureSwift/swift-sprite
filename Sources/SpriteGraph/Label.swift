@@ -57,6 +57,15 @@ open class Label: Node {
         didSet { if numberOfLines != oldValue { invalidateLayout() } }
     }
 
+    /// Whether alignment uses the drawn glyphs' bounds instead of advances and line metrics,
+    /// as SpriteKit's `SKLabelNode` does: each line's glyphs start just right of the origin,
+    /// end just left of it, or are centered on it, and center, top and bottom vertical alignment
+    /// do the same with the glyphs of all lines. Baseline alignment puts the first baseline a
+    /// pixel above the origin.
+    public var alignsToGlyphBounds = false {
+        didSet { if alignsToGlyphBounds != oldValue { invalidateLayout() } }
+    }
+
     /// Additional space between lines, in node units.
     public var lineSpacing: Float = 0 {
         didSet { if lineSpacing != oldValue { invalidateLayout() } }
@@ -173,6 +182,7 @@ open class Label: Node {
             case .right: -lineWidth
             }
             let baselineY = -Float(index) * lineStep + dy
+            let lineStart = placed.count
             var previous: Character?
             for character in line {
                 if let previous {
@@ -193,6 +203,32 @@ open class Label: Node {
                     region: glyph.region,
                     rect: Rect(origin: rect.origin * scale, size: rect.size * scale)
                 ))
+            }
+            if alignsToGlyphBounds, placed.count > lineStart {
+                // Each line's glyphs, not its advances, are aligned to the origin, inset a pixel.
+                let glyphs = placed[lineStart...]
+                let bounds = glyphs.dropFirst().reduce(glyphs.first!.rect) { $0.union($1.rect) }
+                let shift: Float = switch horizontalAlignmentMode {
+                case .left: 1 - bounds.minX
+                case .center: -(bounds.minX + bounds.maxX) / 2
+                case .right: -1 - bounds.maxX
+                }
+                for index in glyphs.indices {
+                    placed[index].rect.origin.x += shift
+                }
+            }
+        }
+        if alignsToGlyphBounds, let first = placed.first?.rect {
+            let bounds = placed.dropFirst().reduce(first) { $0.union($1.rect) }
+            // Offsets measured against SpriteKit, which pads its text image around the glyphs.
+            let shift: Float = switch verticalAlignmentMode {
+            case .baseline: 1
+            case .center: -(bounds.minY + bounds.maxY) / 2
+            case .top: -1 - bounds.maxY
+            case .bottom: 1 - bounds.minY
+            }
+            for index in placed.indices {
+                placed[index].rect.origin.y += shift
             }
         }
         return placed
