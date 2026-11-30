@@ -23,13 +23,14 @@ def main():
         env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_RENDER_DRIVER='software',
                    SWIFT_BACKTRACE='enable=no', LLVM_PROFILE_FILE=str(root / 'coverage.profraw'))
 
-        def check(label, options, error=None):
+        def check(label, options, error=None, message=None):
             nonlocal passed
             result = subprocess.run([str(viewer), *map(str, options)], env=env, cwd=root,
                                     capture_output=True, text=True, timeout=30)
             output = result.stdout + result.stderr
             valid = (result.returncode != 0 and error in output) if error else (
-                result.returncode == 0 and 'Rendered 3 frames.' in result.stdout)
+                result.returncode == 0 and 'Rendered 3 frames.' in result.stdout
+                and (message is None or message in result.stdout))
             if not valid:
                 raise RuntimeError(f'{label}: exit {result.returncode}\n{output}')
             passed += 1
@@ -88,7 +89,8 @@ def main():
             plistlib.dump(reference_archive, stream, fmt=plistlib.FMT_BINARY)
         check('explicit reference extension', scene_options(scene) + mappings)
         target.unlink()
-        check('missing reference', scene_options(scene), 'missingReference')
+        check('missing reference', scene_options(scene),
+              message='Scene ReferenceTarget.sks not found; leaving its reference node empty.')
         shutil.copyfile(scene, target)
         check('cyclic reference', scene_options(scene), 'Cyclic reference node')
 
@@ -107,7 +109,8 @@ def main():
             plistlib.dump(atlas_archive, stream, fmt=plistlib.FMT_BINARY)
         for extension in ['atlas', 'atlasc']:
             check(extension, scene_options(scene) + ['--atlas', fixtures / ('SpriteKit/sample.' + extension)])
-        check('missing atlas', scene_options(scene), 'supply --atlas')
+        check('missing atlas', scene_options(scene),
+              message='Atlas sample not found; drawing placeholders. Supply it with --atlas.')
         check('missing atlas argument', scene_options(scene) + ['--atlas'], '--atlas requires')
         check('duplicate atlas name', scene_options(scene) + [
             '--atlas', fixtures / 'SpriteKit/sample.atlas', '--atlas', fixtures / 'SpriteKit/sample.atlasc'],
@@ -117,7 +120,7 @@ def main():
         with scene.open('wb') as stream:
             plistlib.dump(atlas_archive, stream, fmt=plistlib.FMT_BINARY)
         check('missing atlas entry', scene_options(scene) + ['--atlas', fixtures / 'SpriteKit/sample.atlas'],
-              'sample/missing')
+              message='Image missing not found in atlas sample; drawing a placeholder.')
 
         # A scene in a project subfolder finds images in a parent asset catalog.
         project = root / 'Project'
@@ -130,7 +133,8 @@ def main():
         catalog_scene = levels / 'scene.sks'
         with catalog_scene.open('wb') as stream:
             plistlib.dump(atlas_archive, stream, fmt=plistlib.FMT_BINARY)
-        check('image missing without catalog', scene_options(catalog_scene), 'missingTexture("hero.png")')
+        check('image missing without catalog', scene_options(catalog_scene),
+              message='Image hero.png not found; drawing a placeholder.')
         shutil.copytree(fixtures / 'AssetCatalogs/Sample.xcassets', project / 'Assets.xcassets')
         check('asset catalog image', scene_options(catalog_scene))
 
