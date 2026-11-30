@@ -14,7 +14,8 @@ def main():
     parser.add_argument('viewer', type=Path, help='Path to the built sprite-viewer executable')
     args = parser.parse_args()
     viewer = args.viewer.resolve(strict=True)
-    fixtures = Path(__file__).resolve().parents[1] / 'Tests/SpriteFormatsTests/Fixtures'
+    repository = Path(__file__).resolve().parents[1]
+    fixtures = repository / 'Tests/SpriteFormatsTests/Fixtures'
     archives = fixtures / 'SceneArchives'
     passed = 0
     with tempfile.TemporaryDirectory(prefix='sprite-viewer-smoke-') as directory:
@@ -142,6 +143,28 @@ def main():
         check('tile set archive in parent folder', scene_options(tile_scene))
         check('explicit tile sets skip discovery', scene_options(tile_scene) + [
             '--tilesets', archives / 'tilesets.sks'])
+
+        # Label fonts are found by PostScript name in the project, else the built-in font is used.
+        with (archives / 'scene.sks').open('rb') as stream:
+            label_archive = plistlib.load(stream)
+        label_archive['$objects'] = ['SmokeTest-Regular' if value == 'Menlo' else value
+                                     for value in label_archive['$objects']]
+        label_scene = levels / 'label.sks'
+        with label_scene.open('wb') as stream:
+            plistlib.dump(label_archive, stream, fmt=plistlib.FMT_BINARY)
+        output = check('unknown label font', scene_options(label_scene))
+        if 'Font SmokeTest-Regular not found; using the built-in bitmap font.' not in output:
+            raise RuntimeError(f'Unknown fonts must fall back to the built-in font\n{output}')
+        label_archive['$objects'] = ['Inter-Regular' if value == 'SmokeTest-Regular' else value
+                                     for value in label_archive['$objects']]
+        with label_scene.open('wb') as stream:
+            plistlib.dump(label_archive, stream, fmt=plistlib.FMT_BINARY)
+        (project / 'Fonts').mkdir()
+        shutil.copyfile(repository / 'Tests/SpriteTextTests/Fixtures/Inter-Regular-ASCII.ttf',
+                        project / 'Fonts/Inter-Regular-ASCII.ttf')
+        output = check('label font in project', scene_options(label_scene))
+        if 'not found' in output:
+            raise RuntimeError(f'The project font must be used\n{output}')
     print(f'{passed} viewer smoke checks passed.')
 
 
