@@ -277,6 +277,10 @@ be chained with child paths. `*` matches zero or more characters in a name; a lo
 `*` also matches unnamed nodes. Brackets match one character using sets (`[abc]`,
 `[a,b]`) or ascending ranges (`[0-9]`). Negated/escaped sets, keyed dispatch, and waiting for keyed actions are unsupported.
 
+Set `SPRITE_TRACE_ACTIONS` in the environment to write every action a node is given to
+standard error, e.g. `sprite: hero runs sequence [move 2.0s, wait 0.5s, block] as patrol`.
+`Action` is `CustomStringConvertible`, so the same summary is available from `print(action)`.
+
 Actions start from their archived descriptions. Reversed relative movement, Z rotation,
 resizing, two-axis scaling, and relative speed changes use the reversed deltas or reciprocal factors stored
 by SpriteKit. The fixture SDK resets reversed speed-action duration to zero; playback
