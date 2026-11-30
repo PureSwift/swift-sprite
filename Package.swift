@@ -40,7 +40,7 @@ let package = Package(
         ),
     ],
     dependencies: [
-        .package(url: "https://github.com/PureSwift/swift-png.git", from: "0.2.0"),
+        .package(url: "https://github.com/PureSwift/swift-png.git", from: "0.2.1"),
         .package(url: "https://github.com/PureSwift/SDL.git", from: "3.3.0"),
     ],
     targets: [
