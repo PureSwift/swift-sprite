@@ -108,6 +108,31 @@ def main():
             plistlib.dump(atlas_archive, stream, fmt=plistlib.FMT_BINARY)
         check('missing atlas entry', scene_options(scene) + ['--atlas', fixtures / 'SpriteKit/sample.atlas'],
               'sample/missing')
+
+        # A scene in a project subfolder finds images in a parent asset catalog.
+        project = root / 'Project'
+        levels = project / 'Levels'
+        levels.mkdir(parents=True)
+        for texture in textures:
+            texture.pop('_originalAtlasName', None)
+            texture.pop('_subTextureName', None)
+            objects[texture['_imgName'].data] = 'hero.png'
+        catalog_scene = levels / 'scene.sks'
+        with catalog_scene.open('wb') as stream:
+            plistlib.dump(atlas_archive, stream, fmt=plistlib.FMT_BINARY)
+        check('image missing without catalog', scene_options(catalog_scene), 'missingTexture("hero.png")')
+        shutil.copytree(fixtures / 'AssetCatalogs/Sample.xcassets', project / 'Assets.xcassets')
+        check('asset catalog image', scene_options(catalog_scene))
+
+        # Named tile sets are found in parent folders unless --tilesets is given.
+        tile_scene = levels / 'map.sks'
+        shutil.copyfile(archives / 'tiles-external.sks', tile_scene)
+        shutil.copytree(fixtures / 'SpriteKit', project / 'SpriteKit')  # Tile images: ../SpriteKit/...
+        check('tile set missing without archive', scene_options(tile_scene), 'missingTileSet')
+        shutil.copyfile(archives / 'tilesets.sks', project / 'TileSets.sks')
+        check('tile set archive in parent folder', scene_options(tile_scene))
+        check('explicit tile sets skip discovery', scene_options(tile_scene) + [
+            '--tilesets', archives / 'tilesets.sks'])
     print(f'{passed} viewer smoke checks passed.')
 
 
