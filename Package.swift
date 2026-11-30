@@ -31,6 +31,10 @@ let package = Package(
             targets: ["SpriteFormats"]
         ),
         .library(
+            name: "SpriteText",
+            targets: ["SpriteText"]
+        ),
+        .library(
             name: "SpriteSDL",
             targets: ["SpriteSDL"]
         ),
@@ -42,6 +46,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/PureSwift/swift-png.git", from: "0.2.1"),
         .package(url: "https://github.com/PureSwift/SDL.git", from: "3.3.0"),
+        .package(url: "https://github.com/PureSwift/swift-freetype.git", from: "0.1.1"),
     ],
     targets: [
         // Pure Swift: 2D math, textures, atlases, quad batching and render backend protocol.
@@ -80,6 +85,12 @@ let package = Package(
             ],
             swiftSettings: swiftSettings
         ),
+        // TrueType and OpenType label fonts rasterized with FreeType, and font lookup by name.
+        .target(
+            name: "SpriteText",
+            dependencies: ["SpriteCore", "SpriteGraph", .product(name: "FreeTypeSwift", package: "swift-freetype")],
+            swiftSettings: swiftSettings
+        ),
         // SDL3 windowing, input and batch renderer backend.
         .target(
             name: "SpriteSDL",
@@ -88,7 +99,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "sprite-viewer",
-            dependencies: ["SpriteCore", "SpriteGraph", "SpritePhysics", "SpriteSDL", "SpriteFormats",
+            dependencies: ["SpriteCore", "SpriteGraph", "SpritePhysics", "SpriteSDL", "SpriteFormats", "SpriteText",
                 .product(name: "SDL3Swift", package: "SDL")],
             path: "Tools/sprite-viewer",
             swiftSettings: swiftSettings
@@ -114,6 +125,14 @@ let package = Package(
         .testTarget(
             name: "SpriteGraphTests",
             dependencies: ["SpriteGraph"],
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "SpriteTextTests",
+            dependencies: ["SpriteText", "SpriteGraph"],
+            resources: [
+                .copy("Fixtures"),
+            ],
             swiftSettings: swiftSettings
         ),
         .testTarget(
