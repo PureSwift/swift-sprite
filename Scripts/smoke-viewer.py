@@ -59,6 +59,15 @@ def main():
         if 'Clipped shape extent: 60x40' not in shapes:
             raise RuntimeError(f'Crop node must clip the shape to its mask\n{shapes}')
 
+        screenshot = root / 'shapes.png'
+        check('screenshot', ['--shapes', '--frames', '3', '--screenshot', screenshot])
+        with screenshot.open('rb') as stream:
+            header = stream.read(24)
+        if header[:8] != b'\x89PNG\r\n\x1a\n' or header[16:24] != (960).to_bytes(4, 'big') + (640).to_bytes(4, 'big'):
+            raise RuntimeError('Screenshot must be a 960x640 PNG')
+        check('screenshot requires frames', ['--shapes', '--screenshot', screenshot], '--screenshot requires')
+        check('screenshot requires path', ['--shapes', '--frames', '3', '--screenshot'], '--screenshot requires')
+
         scene = root / 'scene.sks'
         target = root / 'ReferenceTarget.sks'
         shutil.copyfile(archives / 'references.sks', scene)
