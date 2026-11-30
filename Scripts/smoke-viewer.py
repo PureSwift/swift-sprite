@@ -7,6 +7,25 @@ import plistlib
 import shutil
 import subprocess
 import tempfile
+import zlib
+
+
+def png_pixel(path, x, y):
+    """An RGBA pixel of an unfiltered 8-bit RGBA PNG, as sprite-viewer writes them."""
+    data = path.read_bytes()
+    offset, width, compressed = 8, 0, b''
+    while offset < len(data):
+        length = int.from_bytes(data[offset:offset + 4], 'big')
+        kind, chunk = data[offset + 4:offset + 8], data[offset + 8:offset + 8 + length]
+        if kind == b'IHDR':
+            width = int.from_bytes(chunk[:4], 'big')
+        elif kind == b'IDAT':
+            compressed += chunk
+        offset += 12 + length
+    row = zlib.decompress(compressed)[y * (width * 4 + 1):(y + 1) * (width * 4 + 1)]
+    if row[0] != 0:
+        raise RuntimeError('Screenshot rows must be unfiltered')
+    return tuple(row[1 + x * 4:5 + x * 4])
 
 
 def main():
@@ -67,6 +86,14 @@ def main():
             header = stream.read(24)
         if header[:8] != b'\x89PNG\r\n\x1a\n' or header[16:24] != (960).to_bytes(4, 'big') + (640).to_bytes(4, 'big'):
             raise RuntimeError('Screenshot must be a 960x640 PNG')
+        # The software renderer has no custom blend modes, so screen blending is drawn in passes.
+        # An opaque (200, 100, 50) texel screened over the (38, 38, 38) background is
+        # S + D(1 - S): (208, 123, 80), lighter than alpha blending and darker than addition.
+        screen = root / 'screen.png'
+        check('screen blend', scene_options(archives / 'screen-blend.sks') + ['--screenshot', screen])
+        pixel = png_pixel(screen, 100, 600)
+        if any(abs(value - expected) > 2 for value, expected in zip(pixel, (208, 123, 80, 255))):
+            raise RuntimeError(f'Screen blending drew {pixel} instead of (208, 123, 80, 255)')
         check('screenshot requires frames', ['--shapes', '--screenshot', screenshot], '--screenshot requires')
         check('screenshot requires path', ['--shapes', '--frames', '3', '--screenshot'], '--screenshot requires')
 

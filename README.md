@@ -521,8 +521,8 @@ sound once and preserves archived action waits without loading audio files. With
 `--mute`, sound actions still fail with a missing-sound error.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
-and completed frames for successful loads, and treats timeouts as failures. Its 51
-checks cover custom classes, references, muted sound actions, screenshots, source/compiled atlases,
+and completed frames for successful loads, and treats timeouts as failures. Its 52
+checks cover custom classes, references, muted sound actions, screenshots, screen blending, source/compiled atlases,
 asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
@@ -551,9 +551,9 @@ and archive integrity; it does not claim that every tutorial scene is supported 
 the engine.
 
 Loaded with `--mute --frames 3`, all 297 tutorial scenes (excluding action and tile set
-libraries) render, 7 of them only with a GPU renderer: SDL's software renderer rejects
-their custom blend mode. Another 7 are loose scene files whose images and referenced
-scenes exist only outside their project; they draw placeholders, as SpriteKit does.
+libraries) render with both the GPU and software renderers. 7 are loose scene files whose
+images and referenced scenes exist only outside their project; they draw placeholders, as
+SpriteKit does.
 
 ### Comparing with SpriteKit
 
@@ -626,6 +626,9 @@ swift test
 SpriteKit screen blend modes. The SDL backend uses a custom blend mode with
 premultiplied textures and vertex colors to preserve source transparency. It retains
 CPU texture pixels and lazily caches a premultiplied GPU copy when a texture is first
-used for screen blending; texture updates invalidate that copy. Renderers without
-support for the custom blend factors throw an SDL error. The Metal path has been
-checked locally; the software backend is not guaranteed to support this mode.
+used for screen blending; texture updates invalidate that copy. Renderers without custom
+blend modes, such as SDL's software renderer, draw each screen-blended triangle in four
+passes with modes every renderer supports: a multiply pass per color channel darkens the
+destination by one minus the source, then an additive pass adds the source. This matches
+the GPU renderer to within a step per channel, at four draws per triangle; it uses three
+more cached copies of each texture, one per channel.

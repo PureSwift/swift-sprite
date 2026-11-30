@@ -13,6 +13,18 @@ import SDL3Swift
         #expect(pixels.pixels[0] == 255)
     }
 
+    @Test func screenChannelTexturesInvertOneChannel() {
+        // Opaque (200, 100, 50), half-transparent white, and clear.
+        let pixels = PixelBuffer(width: 3, height: 1,
+            pixels: [200, 100, 50, 255, 255, 255, 255, 128, 10, 20, 30, 0])
+        #expect(SDLRenderBackend.screenChannel(0, of: pixels).pixels ==
+            [55, 255, 255, 255, 0, 128, 128, 128, 0, 0, 0, 0])
+        #expect(SDLRenderBackend.screenChannel(1, of: pixels).pixels ==
+            [255, 155, 255, 255, 128, 0, 128, 128, 0, 0, 0, 0])
+        #expect(SDLRenderBackend.screenChannel(2, of: pixels).pixels ==
+            [255, 255, 205, 255, 128, 128, 0, 128, 0, 0, 0, 0])
+    }
+
     private func convert(_ event: SDLEvent) -> InputEvent? {
         InputEvent(event, drawableSize: [800, 600], windowToRender: { $0 * 2 })
     }
