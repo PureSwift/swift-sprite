@@ -18,6 +18,10 @@ import SpriteCore
 ///
 /// Every color type and bit depth, palettes, `tRNS` transparency and Adam7
 /// interlacing are normalized to 8-bit RGBA by the decoder's read transforms.
+///
+/// Images tagged with another color space (an ICC profile such as Generic RGB, or
+/// `cHRM`/`gAMA` values) are converted to sRGB, the space renderers draw in, as
+/// SpriteKit does. Untagged and sRGB images keep their decoded bytes.
 public enum PNGDecoder {
 
     public enum Error: Swift.Error, Equatable, Sendable {
@@ -34,11 +38,13 @@ public enum PNGDecoder {
         data.starts(with: signature)
     }
 
-    public static func decode(_ data: [UInt8]) throws(Error) -> PixelBuffer {
+    /// - Parameter convertsToSRGB: Whether to convert color-tagged images to sRGB.
+    ///   Pass `false` for the stored samples, such as data textures.
+    public static func decode(_ data: [UInt8], convertsToSRGB: Bool = true) throws(Error) -> PixelBuffer {
         guard isPNG(data) else { throw .invalidSignature }
         let source = Source(data)
         let result = withExtendedLifetime(source) {
-            Result { () throws(Diagnostic) in try read(from: source) }
+            Result { () throws(Diagnostic) in try read(from: source, convertsToSRGB: convertsToSRGB) }
         }
         // A short read is zero-filled to keep the decoder running; report it as truncation.
         if source.overrun { throw .truncated }
@@ -50,7 +56,7 @@ public enum PNGDecoder {
         }
     }
 
-    private static func read(from source: Source) throws(Diagnostic) -> PixelBuffer {
+    private static func read(from source: Source, convertsToSRGB: Bool) throws(Diagnostic) -> PixelBuffer {
         let host = Host(
             owner: Unmanaged.passUnretained(source).toOpaque(),
             allocate: { _, size in malloc(Int(size)) },
@@ -91,6 +97,10 @@ public enum PNGDecoder {
             var rows: [UnsafeMutablePointer<UInt8>?] = (0 ..< height).map { buffer.baseAddress! + $0 * rowBytes }
             try rows.withUnsafeMutableBufferPointer { rows throws(Diagnostic) in
                 try context.readImage(rows: rows.baseAddress!)
+            }
+            // Rows hold straight-alpha RGBA8, as the conversion expects.
+            if convertsToSRGB, let conversion = ColorConversion.toSRGB(from: info) {
+                conversion.convert(rgba8: buffer)
             }
         }
         try context.readEnd(into: nil)

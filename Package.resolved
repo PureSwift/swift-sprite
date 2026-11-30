@@ -1,5 +1,5 @@
 {
-  "originHash" : "dbfaaa447db8625eafd1bb05c9b6e69827d6d67ebf7230ce8fe4cddf90ef3a56",
+  "originHash" : "392f87272726cbb2cc1aab02ff3e17fc301fabcd63b70f59830d2832eff11488",
   "pins" : [
     {
       "identity" : "sdl",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/swift-png.git",
       "state" : {
-        "revision" : "bf2645804d8e9455afa14e01644d376cb7da24bf",
-        "version" : "0.2.0"
+        "revision" : "f058804f6c0ecb9acd2f310feff0448700b284f8",
+        "version" : "0.2.1"
       }
     },
     {
