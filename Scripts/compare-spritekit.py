@@ -76,6 +76,36 @@ def make_bundle(scene, tool, output):
     return executable
 
 
+def with_original_classes(scene, output):
+    """The archive, with app-defined classes renamed to the SpriteKit class the Scene Editor recorded
+    in `_originalClass`, as the viewer loads them. Returns the scene itself when nothing changes."""
+    with scene.open('rb') as stream:
+        archive = plistlib.load(stream)
+    objects = archive.get('$objects', [])
+
+    def value(item):
+        return objects[item.data] if isinstance(item, plistlib.UID) else item
+
+    renamed = False
+    for entry in objects:
+        if not (isinstance(entry, dict) and isinstance(entry.get('$class'), plistlib.UID)):
+            continue
+        original, descriptor = value(entry.get('_originalClass')), value(entry['$class'])
+        name = descriptor.get('$classname', '')
+        if isinstance(original, str) and original.startswith('SK') and not original.startswith('SKEditor') \
+                and not name.startswith('SK'):
+            descriptor['$classname'], descriptor['$classes'] = original, [original, 'NSObject']
+            renamed = True
+    if not renamed:
+        return scene
+    digest = hashlib.sha256(str(scene).encode()).hexdigest()[:16]
+    prepared = output / 'archives' / digest / scene.name
+    prepared.parent.mkdir(parents=True, exist_ok=True)
+    with prepared.open('wb') as stream:
+        plistlib.dump(archive, stream, fmt=plistlib.FMT_BINARY)
+    return prepared
+
+
 def last_line(result):
     lines = [line for line in (result.stdout + result.stderr).splitlines() if line.strip()]
     return lines[-1][:200] if lines else f'exit {result.returncode}'
@@ -119,7 +149,8 @@ def main():
         except RuntimeError as error:
             rows.append((None, None, scene, str(error)))
             continue
-        spritekit = subprocess.run([str(executable), 'render', str(scene), str(reference), str(args.frames)],
+        spritekit = subprocess.run([str(executable), 'render', str(with_original_classes(scene, output)),
+                                    str(reference), str(args.frames)],
                                    capture_output=True, text=True, timeout=60)
         if spritekit.returncode != 0:
             rows.append((None, None, scene, 'SpriteKit: ' + last_line(spritekit)))
