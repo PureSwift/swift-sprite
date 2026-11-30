@@ -218,9 +218,13 @@ Mappings restore the selected standard node layout and report each substitution 
 `diagnostics`. They do not execute custom code or restore custom fields. The caller
 must choose the correct layout, since editor archives can omit superclass metadata.
 Built-in classes cannot be remapped. Pass mappings separately when decoding referenced
-archives in a reference resolver. Unmapped classes remain unsupported.
+archives in a reference resolver. An unmapped class loads as the SpriteKit class the Scene
+Editor recorded in the node's `_originalClass` field, also reported in `diagnostics`;
+without one it remains unsupported.
 
-Constraints, effects, lighting,
+Reach constraints (joint angle limits for inverse kinematics) are skipped, since the engine
+has no reach actions; limits other than SpriteKit's unrestricted defaults are reported in
+`diagnostics`. Other constraints, effects, lighting,
 attributed labels, embedded image data, and rotated/trimmed textures are unsupported.
 User data is omitted with entries in `diagnostics`.
 Circle, rectangle, convex counterclockwise polygon, and compound physics bodies are restored with
@@ -432,7 +436,8 @@ are rejected. Uploads are cached per atlas and filtering mode and shared with re
 scenes. Compiled atlas rotation and trim padding are restored by the atlas decoder;
 unsupported rotation or trimming encoded directly on an archived texture still fails.
 Missing atlases and texture entries produce explicit errors.
-For custom classes, repeat `--class CustomName=SKNodeClass` as needed:
+For custom classes the archive doesn't map to a SpriteKit class, repeat
+`--class CustomName=SKNodeClass` as needed:
 
 ```sh
 swift run sprite-viewer --sks Tests/SpriteFormatsTests/Fixtures/SceneArchives/custom-classes.sks --class FixtureGameScene=SKScene --class FixtureGameSprite=SKSpriteNode
@@ -505,11 +510,10 @@ requests, and manual dispatches, including cache hits. This checks asset retriev
 and archive integrity; it does not claim that every tutorial scene is supported by
 the engine.
 
-Loaded with `--mute --frames 3`, 287 of the 297 tutorial scenes (excluding action and tile
+Loaded with `--mute --frames 3`, 290 of the 297 tutorial scenes (excluding action and tile
 set libraries) render, 7 of them only with a GPU renderer: SDL's software renderer
-rejects their custom blend mode. Of the rest, 7 reference loose images that exist only
-outside their project, 2 use sprite inverse kinematics constraints
-(`SKSpriteNode._reachConstraints`), and 1 needs a `--class GameScene=SKScene` mapping.
+rejects their custom blend mode. The other 7 reference loose images that exist only
+outside their project.
 
 ### Comparing with SpriteKit
 
@@ -533,7 +537,8 @@ with a difference image.
 
 The reference matches the viewer's assumptions so differences point at the engine:
 - Nodes with a Scene Editor custom class decode as their SpriteKit class, as in the viewer,
-  instead of being dropped because the app's class isn't present.
+  instead of being dropped because the app's class isn't present. Nodes archived as an app
+  class are renamed to their `_originalClass` first.
 - A resize-fill scene is rendered at one pixel per point. Without a view, `SKRenderer` would
   use the display's backing scale.
 - SpriteKit's first update has no previous time and advances the scene by up to a second, so
@@ -541,12 +546,12 @@ The reference matches the viewer's assumptions so differences point at the engin
 - Archives whose root isn't a scene (emitters, sprites) are shown in a 960x640 scene.
 
 Physics, particles, and the viewer's substitute bitmap font make some differences expected.
-Across the 297 tutorial scenes, 287 compare and 281 of those have under 1% of pixels
-differing; 271 have a mean difference under 1. The remaining differences:
+Across the 297 tutorial scenes, 290 compare and 284 of those have under 1% of pixels
+differing; 274 have a mean difference under 1. The remaining differences:
 - 2 scenes render text with the viewer's substitute bitmap font.
 - CatNap levels differ by a pixel or two where physics bodies have settled differently.
 
-The 10 not compared fail to load in the viewer (see above). `actool` occasionally rejects
+The 7 not compared fail to load in the viewer (see above). `actool` occasionally rejects
 the DropCharge asset catalog's app icon set; those 2 scenes then can't be compared.
 
 ### Batch renderer

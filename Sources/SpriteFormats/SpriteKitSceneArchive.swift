@@ -105,7 +105,10 @@ public struct SpriteKitSceneArchive: Sendable {
             }
             let fields = try graph.dictionary(.uid(id))
             let archivedClass = try graph.className(fields)
-            guard let nodeClass = NodeClass(rawValue: archivedClass) ?? customNodeClasses[archivedClass] else {
+            // Without a mapping, an app-defined class loads as the SpriteKit class the Scene Editor
+            // recorded in `_originalClass`, as SpriteKit itself would with the custom class missing.
+            let originalClass = try graph.string(fields["_originalClass"]).flatMap(NodeClass.init(rawValue:))
+            guard let nodeClass = NodeClass(rawValue: archivedClass) ?? customNodeClasses[archivedClass] ?? originalClass else {
                 throw SceneArchiveError.unsupported("Node class \(archivedClass) at object \(id)")
             }
             let className = nodeClass.rawValue
@@ -115,7 +118,16 @@ public struct SpriteKitSceneArchive: Sendable {
             if className == "SKScene", id != graph.rootID {
                 throw SceneArchiveError.invalid("A scene cannot be a child node")
             }
-            for key in ["_constraints", "_reachConstraints",
+            if try !graph.isNull(fields["_reachConstraints"]) {
+                // Joint limits for inverse-kinematics reach actions, which the engine doesn't run.
+                let reach = try graph.dictionary(fields["_reachConstraints"])
+                let lower = try graph.number(reach["_lowerAngleLimit"], default: 0)
+                let upper = try graph.number(reach["_upperAngleLimit"], default: 2 * .pi)
+                if lower != 0 || abs(upper - 2 * .pi) > 1e-5 {
+                    diagnostics.append("Object \(id): reach constraints are not imported.")
+                }
+            }
+            for key in ["_constraints",
                         "_shader", "_filter", "_normalTexture", "_warpGeometry", "_attributedText"] {
                 guard try graph.isEmpty(fields[key]) else {
                     throw SceneArchiveError.unsupported("\(className).\(key)")
