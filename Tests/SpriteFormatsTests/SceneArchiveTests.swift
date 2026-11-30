@@ -189,6 +189,34 @@ import SpriteGraph
         }
     }
 
+    @MainActor @Test func loadsUnmappedClassesAsTheirOriginalClass() throws {
+        // The Scene Editor records the SpriteKit class an app-defined class stands in for.
+        let data = try minimal(["_originalClass": ["CF$UID": 3], "_name": "custom"], className: "GameNode",
+            extra: ["SKSpriteNode"])
+        let archive = try SpriteKitSceneArchive.decode(data)
+        #expect(try archive.makeNode() is Sprite)
+        #expect(archive.diagnostics.contains { $0.contains("GameNode imported as SKSpriteNode") })
+        // An explicit mapping still wins.
+        let mapped = try SpriteKitSceneArchive.decode(data, customNodeClasses: ["GameNode": .node])
+        #expect(try !(mapped.makeNode() is Sprite))
+        let unknown = try minimal(["_originalClass": ["CF$UID": 3]], className: "GameNode", extra: ["AppNode"])
+        #expect(throws: SceneArchiveError.unsupported("Node class GameNode at object 1")) {
+            try SpriteKitSceneArchive.decode(unknown)
+        }
+    }
+
+    @Test func acceptsReachConstraints() throws {
+        func archive(upper: Double) throws -> SpriteKitSceneArchive {
+            try SpriteKitSceneArchive.decode(minimal(["_reachConstraints": ["CF$UID": 3]], extra: [
+                ["_lowerAngleLimit": 0.0, "_upperAngleLimit": upper, "$class": ["CF$UID": 4]],
+                ["$classname": "SKReachConstraints", "$classes": ["SKReachConstraints", "NSObject"]],
+            ]))
+        }
+        // SpriteKit's defaults leave joints unrestricted; other limits only affect reach actions.
+        #expect(try archive(upper: 2 * .pi).diagnostics.isEmpty)
+        #expect(try archive(upper: 1).diagnostics == ["Object 1: reach constraints are not imported."])
+    }
+
     @Test func rejectsMalformedFields() throws {
         let cases: [[String: Any]] = [
         ["_children": [["CF$UID": 1]]],
