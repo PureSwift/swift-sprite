@@ -22,6 +22,7 @@ import SpriteCore
 import SpriteGraph
 import SpritePhysics
 import SpriteSDL
+import SpriteText
 
 /// Generates a checkerboard tile with the given colors.
 func checkerboard(size: Int, cell: Int, _ a: Color, _ b: Color) -> PixelBuffer {
@@ -451,6 +452,7 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
     // are found in the scene's folder or up to three parent folders, nearest first.
     let findTileSets = !CommandLine.arguments.contains("--tilesets")
     var catalogs: [AssetCatalog] = []
+    var resourceFolders: [URL] = []
     var folder = url.deletingLastPathComponent()
     for _ in 0..<4 {
         let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -464,10 +466,37 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
                 }
             }
         }
+        resourceFolders.append(folder)
         folder = folder.deletingLastPathComponent()
     }
-    // Preview uses the built-in bitmap font; applications can supply their own font mapping.
-    let font = try BitmapFont.debug(backend: backend)
+    // Label fonts come from font files in those folders (or a Fonts folder in them), then the
+    // system's fonts, rasterized at the largest size each is used at. Unknown fonts fall back
+    // to the built-in bitmap font.
+    var labelFontSizes = archive.labelFonts
+    var fontCatalog: FontCatalog?
+    var labelFonts: [String: BitmapFont] = [:]
+    var debugFont: BitmapFont?
+    func labelFont(named name: String) throws -> BitmapFont {
+        if let font = labelFonts[name] { return font }
+        if fontCatalog == nil {
+            // Scene folders are searched without descending, except into a Fonts folder.
+            let projectFonts = try FontCatalog(directories: resourceFolders.flatMap {
+                [$0, $0.appendingPathComponent("Fonts")]
+            }, recursive: false)
+            fontCatalog = FontCatalog([projectFonts, try FontCatalog(directories: FontCatalog.systemDirectories)])
+        }
+        let font: BitmapFont
+        if let face = fontCatalog?.face(named: name) {
+            font = try BitmapFont.rasterized(path: face.path, faceIndex: face.index,
+                pixelSize: labelFontSizes[name] ?? 32, backend: backend)
+        } else {
+            if debugFont == nil { debugFont = try BitmapFont.debug(backend: backend) }
+            print("Font \(name.isEmpty ? "(unnamed)" : name) not found; using the built-in bitmap font.")
+            font = debugFont!
+        }
+        labelFonts[name] = font
+        return font
+    }
     let root = try archive.makeNode(textureResolver: { reference in
         if let atlasName = reference.atlasName {
             let atlasURL = URL(fileURLWithPath: atlasName)
@@ -501,7 +530,7 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
             }
         }
         throw SceneArchiveError.missingTexture(reference.imageName)
-    }, fontResolver: { _ in font }, tileSetResolver: { tileSets[$0] }, referenceResolver: { name in
+    }, fontResolver: { try labelFont(named: $0) }, tileSetResolver: { tileSets[$0] }, referenceResolver: { name in
         // All named resources share the root archive's directory, like a resource bundle.
         var referenceURL = URL(fileURLWithPath: name, relativeTo: url.deletingLastPathComponent())
         if referenceURL.pathExtension.isEmpty { referenceURL.appendPathExtension("sks") }
@@ -509,6 +538,7 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
         let referenced = try SpriteKitSceneArchive.decode(Data(contentsOf: referenceURL),
             customNodeClasses: nodeClassMappings)
         for diagnostic in referenced.diagnostics { print("\(name): \(diagnostic)") }
+        labelFontSizes.merge(referenced.labelFonts, uniquingKeysWith: max)
         return referenced
     }, soundResolver: { name in
         guard muteSounds else { return nil }

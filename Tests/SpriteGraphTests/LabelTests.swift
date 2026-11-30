@@ -56,6 +56,35 @@ import SpriteCore
         #expect(approx(topRight.minX, -24))
     }
 
+    @Test func alignsToGlyphBoundsLikeSpriteKit() throws {
+        // Glyphs are 3×5 with a 4 px advance; at size 10 they draw 6×10 with 8 px advances.
+        let label = Label(text: "AB\nC", font: font, fontSize: 10)
+        label.alignsToGlyphBounds = true
+        label.horizontalAlignmentMode = .left
+        label.verticalAlignmentMode = .baseline
+        // Each line's glyphs start a pixel right of the origin; the first baseline is a pixel up.
+        #expect(label.layout.map(\.rect.minX) == [1, 9, 1])
+        #expect(approx(label.layout[0].rect.minY, 1))
+
+        label.horizontalAlignmentMode = .right
+        #expect(label.layout.map(\.rect.maxX) == [-1 - 8, -1, -1])
+
+        label.horizontalAlignmentMode = .center
+        label.verticalAlignmentMode = .center
+        let centered = try #require(label.localBounds)
+        #expect(approx(centered.midX, 0) && approx(centered.midY, 0))
+        // The second line is centered on its own glyphs, not the first line's advances.
+        #expect(approx(label.layout[2].rect.midX, 0))
+
+        label.verticalAlignmentMode = .top
+        #expect(approx(try #require(label.localBounds).maxY, -1))
+        label.verticalAlignmentMode = .bottom
+        #expect(approx(try #require(label.localBounds).minY, 1))
+
+        label.alignsToGlyphBounds = false
+        #expect(approx(try #require(label.localBounds).minY, 4))
+    }
+
     @Test func wrapsAndLimitsLines() {
         let label = Label(text: "AAA BBB CCC\nDDD", font: font)
         label.horizontalAlignmentMode = .left

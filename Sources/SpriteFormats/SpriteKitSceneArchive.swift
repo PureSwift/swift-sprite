@@ -83,6 +83,15 @@ public struct SpriteKitSceneArchive: Sendable {
     /// Direct external references; nested archives may declare further names.
     public var referenceNames: [String] { Set(records.compactMap(\.referenceName)).sorted() }
 
+    /// The largest font size each label font is used at, by font name, for labels with text.
+    /// Font resolvers can rasterize at this size so glyphs aren't magnified.
+    public var labelFonts: [String: Float] {
+        records.reduce(into: [:]) { fonts, record in
+            guard record.className == "SKLabelNode", !record.text.isEmpty else { return }
+            fonts[record.fontName] = max(fonts[record.fontName] ?? 0, record.fontSize)
+        }
+    }
+
     public static func decode(at url: URL, customNodeClasses: [String: NodeClass] = [:]) async throws -> SpriteKitSceneArchive {
         try await Task.detached { try decode(Data(contentsOf: url), customNodeClasses: customNodeClasses) }.value
     }
@@ -340,6 +349,7 @@ public struct SpriteKitSceneArchive: Sendable {
                     label.blendMode = record.blend
                     label.horizontalAlignmentMode = record.horizontal
                     label.verticalAlignmentMode = record.vertical
+                    label.alignsToGlyphBounds = true
                     label.numberOfLines = record.lineCount
                     label.preferredMaxLayoutWidth = record.layoutWidth
                     node = label
