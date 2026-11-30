@@ -12,6 +12,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), and composable value-type `Action`s. |
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape`, `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
+| `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype), and `FontCatalog` finds faces by PostScript or family name in font folders. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+). |
 | `sprite-viewer` | SDL3 demo and inspector for scenes and the batch renderer. |
 
@@ -22,6 +23,9 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 - Box2D 3.x for `SpritePhysics` (and `SpriteGraph`)
   - macOS: `brew install box2d`
   - Linux: build Box2D 3.x from source (distribution packages are still 2.4)
+- FreeType for `SpriteText` and `sprite-viewer`
+  - macOS: `brew install freetype`
+  - Linux: `apt install libfreetype6-dev`
 - SDL3 for `SpriteSDL` and `sprite-viewer`
   - macOS: `brew install sdl3`
   - Linux: `apt install libsdl3-dev`
@@ -51,6 +55,33 @@ scene.children[1].run(.repeatForever(.sequence([
 
 try scene.present(on: backend, deltaTime: .milliseconds(16))
 ```
+
+### Fonts
+
+`SpriteText` rasterizes TrueType and OpenType fonts (including `.ttc` collections) into
+`BitmapFont` atlases for `Label`. Rasterize at the size labels draw at: `fontSize` scales
+the atlas, so larger sizes magnify it.
+
+```swift
+import SpriteText
+
+let catalog = try FontCatalog(directories: FontCatalog.systemDirectories)
+if let face = catalog.face(named: "HelveticaNeue-Bold") {
+    let font = try BitmapFont.rasterized(path: face.path, faceIndex: face.index, pixelSize: 48, backend: backend)
+    scene.addChild(Label(text: "Score: 0", font: font, fontSize: 48))
+}
+```
+
+Glyphs are drawn without hinting and placed with unrounded advances, as Core Text lays out
+text, and cover printable ASCII and Latin-1 by default. Kerning comes from the legacy `kern`
+table only; `GPOS` kerning and complex scripts, which need a shaper, are not applied.
+`FontCatalog` looks up PostScript names first, then family names (preferring the regular
+face), ignoring case, spaces and hyphens.
+
+A label's `alignsToGlyphBounds` aligns its drawn glyphs instead of its advances and line
+metrics, as `SKLabelNode` does: each line's glyphs start or end a pixel from the origin or
+are centered on it, and the same applies vertically for center, top and bottom alignment.
+Scene archive labels use it.
 
 ### Physics & particles
 
@@ -422,7 +453,10 @@ serialization without using private UID APIs or instantiating archived classes.
 swift run sprite-viewer --sks Tests/SpriteFormatsTests/Fixtures/SceneArchives/scene.sks
 ```
 
-The viewer loads loose PNGs relative to the archive and substitutes its built-in bitmap font.
+The viewer loads loose PNGs relative to the archive. Label fonts are font files in the
+scene's folder, its three parent folders or a `Fonts` folder in any of them, then the
+system's fonts, each rasterized at the largest size it is used at. A font that isn't found
+is replaced by the built-in bitmap font, with a message.
 Images that aren't loose files come from `.xcassets` catalogs in the scene's folder or up
 to three parent folders, nearest first, matching the layout of an Xcode project.
 For named atlas textures, supply source or compiled atlas directories explicitly:
@@ -481,9 +515,9 @@ sound once and preserves archived action waits without loading audio files. With
 `--mute`, sound actions still fail with a missing-sound error.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
-and completed frames for successful loads, and treats timeouts as failures. Its 49
+and completed frames for successful loads, and treats timeouts as failures. Its 51
 checks cover custom classes, references, muted sound actions, screenshots, source/compiled atlases,
-asset catalogs and tile sets in parent folders, physics fixtures,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.
@@ -545,11 +579,12 @@ The reference matches the viewer's assumptions so differences point at the engin
   the clock starts with the scene and physics stopped.
 - Archives whose root isn't a scene (emitters, sprites) are shown in a 960x640 scene.
 
-Physics, particles, and the viewer's substitute bitmap font make some differences expected.
-Across the 297 tutorial scenes, 290 compare and 284 of those have under 1% of pixels
-differing; 274 have a mean difference under 1. The remaining differences:
-- 2 scenes render text with the viewer's substitute bitmap font.
-- CatNap levels differ by a pixel or two where physics bodies have settled differently.
+Physics, particles, and text rasterization (FreeType's glyphs are slightly lighter than
+Core Text's) make some differences expected.
+Across the 297 tutorial scenes, 290 compare and 286 of those have under 1% of pixels
+differing; 276 have a mean difference under 1. The rest are CatNap levels, which differ by
+a pixel or two where physics bodies have settled differently. Label scenes draw their
+fonts at the same positions as SpriteKit, within a pixel.
 
 The 7 not compared fail to load in the viewer (see above). `actool` occasionally rejects
 the DropCharge asset catalog's app icon set; those 2 scenes then can't be compared.
