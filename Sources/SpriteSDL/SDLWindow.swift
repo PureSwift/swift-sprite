@@ -12,14 +12,21 @@ public final class SDLWindow {
         return ownedRenderer
     }
 
-    public init(title: String, width: Int, height: Int, resizable: Bool = true, vsync: Bool = true) throws {
+    /// - Parameters:
+    ///   - highPixelDensity: Renders at the display's full pixel density (2x on Retina displays);
+    ///     otherwise the drawable matches the window size in points.
+    ///   - hidden: Creates the window without showing it, for offscreen rendering and screenshots.
+    public init(title: String, width: Int, height: Int, resizable: Bool = true, vsync: Bool = true,
+                highPixelDensity: Bool = true, hidden: Bool = false) throws {
         guard width > 0, height > 0, Int32(exactly: width) != nil, Int32(exactly: height) != nil else {
             throw SDLError("SDLWindow", message: "Invalid window dimensions")
         }
         try SDL.initialize(subSystem: .video)
         do {
-            var options: BitMaskOptionSet<SDL3Swift.SDLWindow.Option> = [.highPixelDensity]
+            var options: BitMaskOptionSet<SDL3Swift.SDLWindow.Option> = []
+            if highPixelDensity { options.insert(.highPixelDensity) }
             if resizable { options.insert(.resizable) }
+            if hidden { options.insert(.hidden) }
             let window = try SDL3Swift.SDLWindow(title: title, width: width, height: height, options: options)
             ownedWindow = window
             ownedRenderer = try SDLRenderer(window: window)

@@ -365,6 +365,15 @@ if let index = frameOptions.first {
     }
     frameLimit = count
 }
+let screenshotOptions = arguments.indices.filter { arguments[$0] == "--screenshot" }
+var screenshotURL: URL?
+if let index = screenshotOptions.first {
+    guard screenshotOptions.count == 1, frameLimit != nil, arguments.indices.contains(index + 1),
+          !arguments[index + 1].hasPrefix("--") else {
+        throw SceneArchiveError.invalid("--screenshot requires --frames and one output .png path")
+    }
+    screenshotURL = URL(fileURLWithPath: arguments[index + 1])
+}
 let nodeClassMappings = try customNodeClasses(arguments: arguments)
 var atlasDirectories: [String: URL] = [:]
 for index in arguments.indices where arguments[index] == "--atlas" {
@@ -389,8 +398,11 @@ for name in atlasDirectories.keys.sorted() {
     }
 }
 var uploadedAtlases: [ViewerAtlasKey: [TextureAtlas]] = [:]
-let window = try SpriteSDL.SDLWindow(title: "sprite-viewer", width: 960, height: 640)
+// Screenshots render offscreen at one pixel per point, so output size doesn't depend on the display.
+let window = try SpriteSDL.SDLWindow(title: "sprite-viewer", width: 960, height: 640,
+    highPixelDensity: screenshotURL == nil, hidden: screenshotURL != nil)
 let backend = SDLRenderBackend(window: window)
+backend.capturesFrames = screenshotURL != nil
 
 let atlas = try TextureAtlas.make(
     images: [
@@ -560,6 +572,13 @@ while running {
     if scene.isPaused { scene.didFinishUpdate() }
     renderedFrames += 1
     if renderedFrames == frameLimit {
+        if let screenshotURL {
+            guard let frame = backend.capturedFrame else {
+                throw SceneArchiveError.invalid("The renderer did not capture a frame")
+            }
+            try Data(frame.pngData()).write(to: screenshotURL)
+            print("Saved screenshot: \(screenshotURL.path)")
+        }
         print("Rendered \(renderedFrames) frames.")
         running = false
     }

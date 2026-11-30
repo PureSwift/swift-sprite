@@ -15,6 +15,13 @@ public final class SDLRenderBackend: SpriteRenderBackend {
     private var vertexBuffer: [SDLRenderer.Vertex] = []
     private var indexBuffer: [Int32] = []
 
+    /// When set, each rendered frame is read back into ``capturedFrame`` before it is presented.
+    /// Reading pixels back is slow; enable it only for screenshots.
+    public var capturesFrames = false
+
+    /// The most recent frame read back while ``capturesFrames`` is set, as RGBA8 from the render target.
+    public private(set) var capturedFrame: PixelBuffer?
+
     public init(window: SDLWindow) {
         self.window = window
     }
@@ -106,7 +113,24 @@ public final class SDLRenderBackend: SpriteRenderBackend {
             indexBuffer.append(contentsOf: frame.indices[batch.indexRange].map { Int32(bitPattern: $0) })
             try renderer.drawGeometry(texture: texture, vertices: vertices, indices: indexBuffer)
         }
+        if capturesFrames {
+            capturedFrame = try Self.pixels(of: renderer.readPixels().converted(to: .rgba32))
+        }
         renderer.present()
+    }
+
+    private static func pixels(of surface: SDLSurface) throws -> PixelBuffer? {
+        let width = surface.width, height = surface.height, pitch = surface.pitch
+        return try surface.withUnsafeMutableBytes { base in
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            pixels.withUnsafeMutableBytes { destination in
+                for row in 0 ..< height {
+                    destination.baseAddress!.advanced(by: row * width * 4)
+                        .copyMemory(from: base.advanced(by: row * pitch), byteCount: width * 4)
+                }
+            }
+            return PixelBuffer(width: width, height: height, pixels: pixels)
+        }
     }
 
     static var screenBlendMode: SDLCustomBlendMode {

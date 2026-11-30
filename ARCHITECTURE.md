@@ -76,8 +76,10 @@ swift-sprite/
 │   ├── SpritePhysics/        # Idiomatic Swift wrapper over Box2D v3: bodies, shapes, joints, contacts, raycasts & OptionSet masks
 │   ├── SpriteFormats/        # Codecs: PNG (swift-png), .atlas/.atlasc, .xcassets image sets, Tiled (.tmx / .tsx), Aseprite (.json), .sks archives
 │   └── SpriteSDL/            # SDL3 windowing, touch/gamepad/mouse input, OpenGL/GLES/Vulkan 2D batch renderer
+├── Scripts/
+│   └── compare-spritekit.py  # macOS: renders scenes with sprite-viewer and SpriteKit, ranks differences
 ├── Tools/
-│   └── sprite-viewer/        # Cross-platform SDL3 2D scene, atlas & particle inspector
+│   └── sprite-viewer/        # Cross-platform SDL3 2D scene, atlas & particle inspector (and screenshots)
 └── Tests/
     ├── SpriteCoreTests/
     ├── SpriteGraphTests/
