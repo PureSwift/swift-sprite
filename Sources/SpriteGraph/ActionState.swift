@@ -146,6 +146,13 @@ extension Action {
                 sprite.texture = texture
                 if resize { sprite.size = texture.size }
             }
+        case let .warp(grids, times, restore):
+            let seconds = seconds
+            return interpolating(from: { ($0 as? any Warpable)?.warpGeometry }) { node, start, t in
+                guard let warpable = node as? any Warpable else { return }
+                warpable.warpGeometry = Self.warp(from: start, through: grids, times: times, restore: restore,
+                    at: Double(t) * seconds, finished: t >= 1)
+            }
         case let .hide(hidden):
             return instant { $0.isHidden = hidden }
         case .wait:
@@ -166,6 +173,24 @@ extension Action {
         case let .repeat(action, count):
             return RepeatState(action, count: count)
         }
+    }
+
+    /// The grid `time` seconds into a warp animation that started from `start`.
+    static func warp(from start: WarpGeometryGrid?, through grids: [WarpGeometryGrid], times: [Double], restore: Bool,
+                     at time: Double, finished: Bool) -> WarpGeometryGrid? {
+        if finished { return restore ? start : grids.last }
+        var previous = start
+        var previousTime = 0.0
+        for (grid, end) in zip(grids, times) {
+            if time < end {
+                guard let previous else { return grid }
+                let fraction = Float((time - previousTime) / (end - previousTime))
+                return previous.interpolated(to: grid, fraction: fraction) ?? grid
+            }
+            previous = grid
+            previousTime = end
+        }
+        return grids.last
     }
 
     /// State applying `step` (the change in progress since the last frame) each frame.

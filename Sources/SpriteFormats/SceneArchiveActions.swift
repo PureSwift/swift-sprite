@@ -371,6 +371,22 @@ struct ArchiveActionDecoder {
             }
             deferred = animation
             action = animation.timingAction
+        case "SKAnimateWarp":
+            let values = try graph.array(fields["_grids"])
+            guard !values.isEmpty, values.count <= 4096, values.count <= budget else {
+                throw SceneArchiveError.invalid("Invalid warp animation grid count")
+            }
+            budget -= values.count
+            let grids = try values.map { try graph.warpGrid($0) }
+            let times = try graph.array(fields["_times"]).map { value -> Double in
+                guard case let .number(time) = try graph.resolve(value) else { throw SceneArchiveError.invalid("Invalid warp time") }
+                return time
+            }
+            guard let animation = Action.animate(withWarps: grids, times: times, restore: try flag("_restore")),
+                  abs((times.last ?? 0) - Double(seconds)) < max(0.00001, Double(seconds) * 0.00001) else {
+                throw SceneArchiveError.invalid("Invalid warp animation times")
+            }
+            action = animation
         case "SKSequence", "SKGroup":
             let values = try graph.array(fields["_actions"])
             var children: [ArchiveAction] = []

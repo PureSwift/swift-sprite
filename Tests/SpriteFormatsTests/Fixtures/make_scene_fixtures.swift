@@ -1370,3 +1370,121 @@ func writeNodeShaderFixtures() throws {
     try archive(shaded, "scene-shader")
 }
 try writeNodeShaderFixtures()
+
+// Warped sprites: a checker bent by a 2x2 grid at SpriteKit's default subdivision, a 3x3 grid
+// drawn without subdivision, an untextured sprite, and a grid moving with a warp action.
+func writeWarpFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Warp")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bitmapFormat: .alphaNonpremultiplied, bytesPerRow: 256, bitsPerPixel: 32)!
+    for y in 0 ..< 64 {
+        for x in 0 ..< 64 {
+            // Eight by eight squares, light and dark, tinted red to the right and green downward.
+            let light = (x / 8 + y / 8) % 2 == 0
+            let offset = (y * 64 + x) * 4
+            image.bitmapData![offset] = UInt8(light ? 120 + x * 2 : x * 2)
+            image.bitmapData![offset + 1] = UInt8(light ? 120 + y * 2 : y * 2)
+            image.bitmapData![offset + 2] = light ? 220 : 60
+            image.bitmapData![offset + 3] = 255
+        }
+    }
+    try image.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("checker.png"))
+    func grid(_ columns: Int, _ rows: Int, _ move: (inout [vector_float2]) -> Void) -> SKWarpGeometryGrid {
+        let source = (0 ... rows).flatMap { row in
+            (0 ... columns).map { column in vector_float2(Float(column) / Float(columns), Float(row) / Float(rows)) }
+        }
+        var destination = source
+        move(&destination)
+        return SKWarpGeometryGrid(columns: columns, rows: rows, sourcePositions: source, destinationPositions: destination)
+    }
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.2, alpha: 1)
+    func sprite(_ name: String, _ texture: Bool, at position: CGPoint, size: CGSize) -> SKSpriteNode {
+        let sprite = texture ? SKSpriteNode(texture: SKTexture(imageNamed: "checker"), size: size)
+            : SKSpriteNode(color: NSColor(srgbRed: 0.9, green: 0.5, blue: 0.2, alpha: 1), size: size)
+        sprite.name = name
+        sprite.position = position
+        scene.addChild(sprite)
+        return sprite
+    }
+    let bent = sprite("bent", true, at: CGPoint(x: 200, y: 420), size: CGSize(width: 256, height: 256))
+    bent.warpGeometry = grid(2, 2) { $0[4] = vector_float2(0.7, 0.6) }
+    let twisted = sprite("twisted", true, at: CGPoint(x: 600, y: 440), size: CGSize(width: 300, height: 200))
+    twisted.warpGeometry = grid(3, 3) { points in
+        points[5] = vector_float2(0.2, 0.45)
+        points[10] = vector_float2(0.8, 0.55)
+        points[15] = vector_float2(1.1, 1.05)
+    }
+    twisted.subdivisionLevels = 0
+    twisted.zRotation = 0.2
+    let plain = sprite("plain", false, at: CGPoint(x: 220, y: 130), size: CGSize(width: 200, height: 120))
+    plain.warpGeometry = grid(1, 1) { $0[3] = vector_float2(1.3, 1.4); $0[0] = vector_float2(-0.2, 0.1) }
+    let moving = sprite("moving", true, at: CGPoint(x: 700, y: 150), size: CGSize(width: 160, height: 160))
+    moving.warpGeometry = grid(2, 1) { _ in }
+    moving.run(SKAction.warp(to: grid(2, 1) { $0[1] = vector_float2(0.5, 0.4); $0[4] = vector_float2(0.5, 1.3) },
+        duration: 0.1)!, withKey: "bend")
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("warp." + suffix))
+    }
+}
+try writeWarpFixture()
+
+// Effect node filters: each column's effect node holds a checker and a half-transparent square,
+// drawn through a different Core Image filter.
+func writeFilterFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Filters")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bitmapFormat: .alphaNonpremultiplied, bytesPerRow: 128, bitsPerPixel: 32)!
+    for y in 0 ..< 32 {
+        for x in 0 ..< 32 {
+            let light = (x / 8 + y / 8) % 2 == 0
+            let offset = (y * 32 + x) * 4
+            image.bitmapData![offset] = light ? 240 : 40
+            image.bitmapData![offset + 1] = light ? 200 : UInt8(60 + x * 4)
+            image.bitmapData![offset + 2] = light ? UInt8(100 + y * 4) : 90
+            image.bitmapData![offset + 3] = 255
+        }
+    }
+    try image.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("tiles.png"))
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.15, alpha: 1)
+    let filters: [(String, CIFilter)] = [
+        ("blur", CIFilter(name: "CIGaussianBlur", parameters: ["inputRadius": 6])!),
+        ("wide-blur", CIFilter(name: "CIGaussianBlur", parameters: ["inputRadius": 20])!),
+        ("controls", CIFilter(name: "CIColorControls", parameters: ["inputSaturation": 0.3, "inputBrightness": 0.1,
+            "inputContrast": 1.3])!),
+        ("invert", CIFilter(name: "CIColorInvert")!),
+        ("exposure", CIFilter(name: "CIExposureAdjust", parameters: ["inputEV": 0.7])!),
+        ("gamma", CIFilter(name: "CIGammaAdjust", parameters: ["inputPower": 1.8])!),
+        ("matrix", CIFilter(name: "CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0.2, y: 0.8, z: 0, w: 0),
+            "inputGVector": CIVector(x: 0, y: 0.5, z: 0.5, w: 0), "inputBiasVector": CIVector(x: 0.1, y: 0, z: 0.05, w: 0)])!),
+        ("faded", CIFilter(name: "CIGaussianBlur", parameters: ["inputRadius": 4])!),
+    ]
+    for (index, (name, filter)) in filters.enumerated() {
+        let effect = SKEffectNode()
+        effect.name = name
+        effect.filter = filter
+        effect.position = CGPoint(x: 120 + CGFloat(index % 4) * 240, y: 480 - CGFloat(index / 4) * 320)
+        if name == "faded" { effect.alpha = 0.6 }
+        let tiles = SKSpriteNode(texture: SKTexture(imageNamed: "tiles"), size: CGSize(width: 140, height: 140))
+        effect.addChild(tiles)
+        let square = SKSpriteNode(color: NSColor(srgbRed: 0.2, green: 0.5, blue: 1, alpha: 0.5), size: CGSize(width: 70, height: 70))
+        square.position = CGPoint(x: 40, y: -40)
+        effect.addChild(square)
+        scene.addChild(effect)
+    }
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("filters." + suffix))
+    }
+}
+try writeFilterFixture()

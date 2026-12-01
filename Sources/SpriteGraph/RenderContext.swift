@@ -78,6 +78,35 @@ public struct RenderContext {
         ))
     }
 
+    /// Submits a warped image: `grid`'s destinations span `rect` in the current node's
+    /// coordinate space, and its sources span `texture`.
+    public mutating func submit(
+        texture: Texture = .none,
+        warp grid: WarpGeometryGrid,
+        subdivisionLevels: Int,
+        rect: Rect,
+        color: Color = .white,
+        blendMode: BlendMode = .alpha,
+        shader: SpriteShader = .standard
+    ) {
+        var tint = color
+        tint.alpha *= alpha
+        guard tint.alpha > 0, rect.width != 0, rect.height != 0 else { return }
+        let uv = texture.uvRect
+        let triangles = grid.triangles(subdivisionLevels: subdivisionLevels)
+        batcher.submit(SpriteMesh(
+            texture: texture,
+            positions: triangles.map { transform.transform(point: rect.origin + $0.destination * rect.size) },
+            // Grid positions run up; texture coordinates run down.
+            texCoords: triangles.map { Vector2(uv.minX + $0.source.x * uv.width, uv.maxY - $0.source.y * uv.height) },
+            color: tint,
+            zPosition: zPosition,
+            blendMode: blendMode,
+            shader: shader,
+            clip: clip
+        ))
+    }
+
     /// Submits a convex polygon whose `points` are in the current node's coordinate space.
     public mutating func submit(polygon points: [Vector2], color: Color, blendMode: BlendMode = .alpha) {
         var tint = color
