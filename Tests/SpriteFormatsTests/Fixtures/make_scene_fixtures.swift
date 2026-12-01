@@ -1116,3 +1116,80 @@ func writeShaderFixture() throws {
     }
 }
 try writeShaderFixture()
+
+/// Shaders on an effect node's image, on emitter particles, and on a whole scene.
+func writeNodeShaderFixtures() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Shaders")
+    func content(in parent: SKNode) {
+        let stripes = SKSpriteNode(texture: SKTexture(imageNamed: "stripes"), size: CGSize(width: 240, height: 160))
+        stripes.name = "stripes"
+        stripes.position = CGPoint(x: 200, y: 450)
+        parent.addChild(stripes)
+        let block = SKSpriteNode(color: NSColor(srgbRed: 0.9, green: 0.2, blue: 0.4, alpha: 1), size: CGSize(width: 120, height: 120))
+        block.name = "block"
+        block.position = CGPoint(x: 330, y: 380)
+        block.alpha = 0.7
+        parent.addChild(block)
+    }
+    func archive(_ scene: SKScene, _ name: String) throws {
+        let plist = try tilePlist(scene)
+        for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+            try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+                .write(to: folder.appendingPathComponent(name + "." + suffix))
+        }
+    }
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.2, alpha: 1)
+    // The image flipped upside down with its colors turned, fading across.
+    let effect = SKEffectNode()
+    effect.name = "flipped"
+    effect.alpha = 0.8
+    effect.shader = SKShader(source: """
+        void main() {
+            vec4 color = texture2D(u_texture, vec2(v_tex_coord.x, 1.0 - v_tex_coord.y));
+            gl_FragColor = vec4(color.gbr, color.a) * (0.4 + 0.6 * v_tex_coord.x) * v_color_mix.a;
+        }
+        """)
+    scene.addChild(effect)
+    content(in: effect)
+    // One still particle, shaded by its texture coordinate and color.
+    let emitter = SKEmitterNode()
+    emitter.name = "sparks"
+    emitter.position = CGPoint(x: 700, y: 400)
+    emitter.particleTexture = SKTexture(imageNamed: "stripes")
+    emitter.particleSize = CGSize(width: 200, height: 160)
+    emitter.particleBirthRate = 600
+    emitter.numParticlesToEmit = 1
+    emitter.particleLifetime = 100
+    emitter.particleColor = NSColor(srgbRed: 0.3, green: 0.8, blue: 1, alpha: 1)
+    emitter.particleColorBlendFactor = 0.5
+    emitter.particleAlpha = 0.6
+    emitter.shader = SKShader(source: """
+        void main() {
+            vec4 color = SKDefaultShading();
+            gl_FragColor = vec4(color.rgb * vec3(v_tex_coord, 1.0), color.a);
+        }
+        """)
+    try archive(scene, "effect-shader")
+    // SKRenderer doesn't emit particles, so the emitter is only decoded, not compared.
+    let emitterScene = SKScene(size: CGSize(width: 960, height: 640))
+    emitterScene.addChild(emitter)
+    try archive(emitterScene, "emitter-shader")
+
+    // A whole scene drawn darker toward its edges and tinted by height.
+    let shaded = SKScene(size: CGSize(width: 960, height: 640))
+    shaded.anchorPoint = .zero
+    shaded.backgroundColor = NSColor(srgbRed: 0.2, green: 0.3, blue: 0.5, alpha: 1)
+    shaded.shouldEnableEffects = true
+    shaded.shader = SKShader(source: """
+        void main() {
+            vec4 color = texture2D(u_texture, v_tex_coord);
+            float edge = 1.0 - 0.8 * length(v_tex_coord - vec2(0.5));
+            gl_FragColor = vec4(color.rgb * edge * vec3(1.0, 0.7 + 0.3 * v_tex_coord.y, 1.0), color.a);
+        }
+        """)
+    content(in: shaded)
+    try archive(shaded, "scene-shader")
+}
+try writeNodeShaderFixtures()
