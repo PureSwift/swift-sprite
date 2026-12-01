@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install rendering and physics libraries
-        run: brew install sdl3 sdl3_mixer box2d freetype pkgconf
+        run: brew install sdl3 sdl3_mixer box2d freetype harfbuzz pkgconf
       - name: Build viewer
         run: swift build --product sprite-viewer
       - name: Run Swift test suite
