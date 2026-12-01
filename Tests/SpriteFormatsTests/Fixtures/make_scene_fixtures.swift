@@ -1488,3 +1488,91 @@ func writeFilterFixture() throws {
     }
 }
 try writeFilterFixture()
+
+// Physics that archives keep: joints of each kind, bodies under scaled parents, an edge chain
+// SpriteKit flattened from a curve, and a concave polygon SpriteKit split into convex pieces.
+func physicsArchiveScene() -> SKScene {
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.physicsWorld.gravity = CGVector(dx: 0, dy: -9.8)
+    scene.physicsBody = SKPhysicsBody(edgeLoopFrom: CGRect(x: 0, y: 0, width: 960, height: 640))
+    func body(_ name: String, _ body: SKPhysicsBody, at point: CGPoint, parent: SKNode? = nil, dynamic: Bool = true) -> SKPhysicsBody {
+        let node = SKNode()
+        node.name = name
+        node.position = point
+        body.isDynamic = dynamic
+        node.physicsBody = body
+        (parent ?? scene).addChild(node)
+        return body
+    }
+    // A pendulum swinging from a fixed hub, held within limits.
+    let hub = body("hub", SKPhysicsBody(circleOfRadius: 6), at: CGPoint(x: 100, y: 560), dynamic: false)
+    let bob = body("pendulum", SKPhysicsBody(rectangleOf: CGSize(width: 80, height: 12)), at: CGPoint(x: 140, y: 560))
+    let pin = SKPhysicsJointPin.joint(withBodyA: hub, bodyB: bob, anchor: CGPoint(x: 100, y: 560))
+    pin.shouldEnableLimits = true
+    pin.lowerAngleLimit = -1
+    pin.upperAngleLimit = 0.4
+    scene.physicsWorld.add(pin)
+    // Two boxes welded into an L, falling.
+    let left = body("weld-a", SKPhysicsBody(rectangleOf: CGSize(width: 40, height: 20)), at: CGPoint(x: 260, y: 520))
+    let right = body("weld-b", SKPhysicsBody(rectangleOf: CGSize(width: 20, height: 40)), at: CGPoint(x: 290, y: 530))
+    scene.physicsWorld.add(SKPhysicsJointFixed.joint(withBodyA: left, bodyB: right, anchor: CGPoint(x: 280, y: 520)))
+    // A box bouncing on a spring under a fixed hook.
+    let hook = body("hook", SKPhysicsBody(circleOfRadius: 6), at: CGPoint(x: 400, y: 600), dynamic: false)
+    let weight = body("spring", SKPhysicsBody(rectangleOf: CGSize(width: 30, height: 30)), at: CGPoint(x: 400, y: 500))
+    let spring = SKPhysicsJointSpring.joint(withBodyA: hook, bodyB: weight, anchorA: CGPoint(x: 400, y: 600),
+        anchorB: CGPoint(x: 400, y: 500))
+    spring.frequency = 1.5
+    spring.damping = 0.2
+    scene.physicsWorld.add(spring)
+    // A slider on a tilted rail, stopped by its limits.
+    let rail = body("rail", SKPhysicsBody(circleOfRadius: 6), at: CGPoint(x: 560, y: 560), dynamic: false)
+    let slider = body("slider", SKPhysicsBody(rectangleOf: CGSize(width: 24, height: 24)), at: CGPoint(x: 560, y: 560))
+    let slide = SKPhysicsJointSliding.joint(withBodyA: rail, bodyB: slider, anchor: CGPoint(x: 560, y: 560),
+        axis: CGVector(dx: 1, dy: 0.5))
+    slide.shouldEnableLimits = true
+    slide.lowerDistanceLimit = -60
+    slide.upperDistanceLimit = 30
+    scene.physicsWorld.add(slide)
+    // A ball on a rope, starting with slack.
+    let post = body("post", SKPhysicsBody(circleOfRadius: 6), at: CGPoint(x: 720, y: 600), dynamic: false)
+    let ball = body("rope", SKPhysicsBody(circleOfRadius: 10), at: CGPoint(x: 760, y: 590))
+    let rope = SKPhysicsJointLimit.joint(withBodyA: post, bodyB: ball, anchorA: CGPoint(x: 720, y: 600),
+        anchorB: CGPoint(x: 760, y: 590))
+    rope.maxLength = 120
+    scene.physicsWorld.add(rope)
+    // Bodies under scaled parents, which scale them.
+    let large = SKNode()
+    large.position = CGPoint(x: 100, y: 300)
+    large.setScale(2)
+    scene.addChild(large)
+    _ = body("scaled-circle", SKPhysicsBody(circleOfRadius: 10), at: .zero, parent: large)
+    let squashed = SKNode()
+    squashed.position = CGPoint(x: 220, y: 300)
+    squashed.xScale = 2
+    squashed.yScale = 0.5
+    scene.addChild(squashed)
+    _ = body("squashed-box", SKPhysicsBody(rectangleOf: CGSize(width: 20, height: 40)), at: .zero, parent: squashed)
+    _ = body("squashed-circle", SKPhysicsBody(circleOfRadius: 10), at: CGPoint(x: -40, y: 60), parent: squashed)
+    // A ball rolling in a bowl made from a curve.
+    let bowl = CGMutablePath()
+    bowl.move(to: CGPoint(x: -120, y: 120))
+    bowl.addQuadCurve(to: CGPoint(x: 120, y: 120), control: CGPoint(x: 0, y: -120))
+    _ = body("bowl", SKPhysicsBody(edgeChainFrom: bowl), at: CGPoint(x: 560, y: 120), dynamic: false)
+    _ = body("roller", SKPhysicsBody(circleOfRadius: 8), at: CGPoint(x: 470, y: 220))
+    // A concave block.
+    let notch = CGMutablePath()
+    notch.move(to: CGPoint(x: -30, y: -20))
+    notch.addLine(to: CGPoint(x: 30, y: -20))
+    notch.addLine(to: CGPoint(x: 30, y: 20))
+    notch.addLine(to: CGPoint(x: 0, y: -5))
+    notch.addLine(to: CGPoint(x: -30, y: 20))
+    notch.closeSubpath()
+    _ = body("notched", SKPhysicsBody(polygonFrom: notch), at: CGPoint(x: 800, y: 300))
+    return scene
+}
+let physicsArchive = try tilePlist(physicsArchiveScene())
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: physicsArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("archived-physics." + suffix))
+}
