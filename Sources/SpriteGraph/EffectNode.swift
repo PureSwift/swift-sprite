@@ -42,6 +42,7 @@ open class EffectNode: Node {
         inner.clip = context.clip
         inner.layers = context.layers
         inner.lights = context.lights
+        inner.time = context.time
         inner.transform = world
         inner.alpha = 1
         inner.zPosition = 0
