@@ -64,6 +64,8 @@ public struct Action: Sendable {
         case run(Block)
         case custom(CustomBlock)
         case removeFromParent
+        case audio(AudioControl)
+        case audioProperty(AudioProperty, Float, relative: Bool)
         case sequence([Action])
         case group([Action])
         case `repeat`(Action, count: Int?)
@@ -337,6 +339,39 @@ public extension Action {
         Action(.run(block), seconds: 0)
     }
 
+    /// Starts or resumes an ``AudioNode``, like `SKAction.play()`.
+    static func play() -> Action { Action(.audio(.play), seconds: 0) }
+
+    /// Pauses an ``AudioNode``, like `SKAction.pause()`.
+    static func pause() -> Action { Action(.audio(.pause), seconds: 0) }
+
+    /// Stops an ``AudioNode``, like `SKAction.stop()`.
+    static func stop() -> Action { Action(.audio(.stop), seconds: 0) }
+
+    static func changeVolume(to volume: Float, duration: Duration) -> Action {
+        Action(.audioProperty(.volume, volume, relative: false), duration: duration)
+    }
+
+    static func changeVolume(by delta: Float, duration: Duration) -> Action {
+        Action(.audioProperty(.volume, delta, relative: true), duration: duration)
+    }
+
+    static func stereoPan(to pan: Float, duration: Duration) -> Action {
+        Action(.audioProperty(.stereoPan, pan, relative: false), duration: duration)
+    }
+
+    static func stereoPan(by delta: Float, duration: Duration) -> Action {
+        Action(.audioProperty(.stereoPan, delta, relative: true), duration: duration)
+    }
+
+    static func changePlaybackRate(to rate: Float, duration: Duration) -> Action {
+        Action(.audioProperty(.playbackRate, rate, relative: false), duration: duration)
+    }
+
+    static func changePlaybackRate(by delta: Float, duration: Duration) -> Action {
+        Action(.audioProperty(.playbackRate, delta, relative: true), duration: duration)
+    }
+
     static func customAction(duration: Duration, _ block: @escaping CustomBlock) -> Action {
         Action(.custom(block), duration: duration)
     }
@@ -371,5 +406,33 @@ public extension Action {
 
     static func repeatForever(_ action: Action) -> Action {
         Action(.repeat(action, count: nil), seconds: .infinity)
+    }
+}
+
+enum AudioControl: Sendable {
+    case play
+    case pause
+    case stop
+}
+
+enum AudioProperty: Sendable {
+    case volume
+    case stereoPan
+    case playbackRate
+
+    @MainActor func value(of node: AudioNode) -> Float {
+        switch self {
+        case .volume: node.volume
+        case .stereoPan: node.stereoPan
+        case .playbackRate: node.playbackRate
+        }
+    }
+
+    @MainActor func set(_ value: Float, on node: AudioNode) {
+        switch self {
+        case .volume: node.volume = max(0, value)
+        case .stereoPan: node.stereoPan = max(-1, min(1, value))
+        case .playbackRate: node.playbackRate = max(0, value)
+        }
     }
 }
