@@ -20,20 +20,24 @@ final class LitSpriteShader {
     private static let spirvFormat: UInt32 = 1 << 1
     private static let metalFormat: UInt32 = 1 << 4
 
-    /// `nil` unless the renderer is SDL's GPU renderer and it accepts the shader.
-    init?(renderer: OpaquePointer) {
-        guard let name = SDL_GetRendererName(renderer), String(cString: name) == "gpu",
-              let device = OpaquePointer(SDL_GetPointerProperty(SDL_GetRendererProperties(renderer),
-                  SDL_PROP_RENDERER_GPU_DEVICE_POINTER, nil)) else { return nil }
+    /// The GPU device of SDL's GPU renderer, or `nil` for other renderers.
+    static func gpuDevice(of renderer: OpaquePointer) -> OpaquePointer? {
+        guard let name = SDL_GetRendererName(renderer), String(cString: name) == "gpu" else { return nil }
+        return OpaquePointer(SDL_GetPointerProperty(SDL_GetRendererProperties(renderer),
+            SDL_PROP_RENDERER_GPU_DEVICE_POINTER, nil))
+    }
+
+    /// A fragment shader from SPIR-V or Metal source, whichever the device takes, with one
+    /// uniform buffer.
+    static func makeFragmentShader(device: OpaquePointer, spirv: [UInt8], metal: String, samplers: UInt32) -> OpaquePointer? {
         let formats = SDL_GetGPUShaderFormats(device)
         var info = SDL_GPUShaderCreateInfo()
         info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT
-        info.num_samplers = 2
+        info.num_samplers = samplers
         info.num_uniform_buffers = 1
-        let made: OpaquePointer?
-        if formats & Self.spirvFormat != 0 {
-            info.format = Self.spirvFormat
-            made = Self.spirv.withUnsafeBufferPointer { code in
+        if formats & spirvFormat != 0 {
+            info.format = spirvFormat
+            return spirv.withUnsafeBufferPointer { code in
                 info.code = code.baseAddress
                 info.code_size = code.count
                 return "main".withCString { entry in
@@ -41,9 +45,9 @@ final class LitSpriteShader {
                     return SDL_CreateGPUShader(device, &info)
                 }
             }
-        } else if formats & Self.metalFormat != 0 {
-            info.format = Self.metalFormat
-            made = Self.metal.withCString { source in
+        } else if formats & metalFormat != 0 {
+            info.format = metalFormat
+            return metal.withCString { source in
                 info.code = UnsafeRawPointer(source).assumingMemoryBound(to: UInt8.self)
                 info.code_size = SDL_strlen(source)
                 return "main0".withCString { entry in
@@ -51,10 +55,16 @@ final class LitSpriteShader {
                     return SDL_CreateGPUShader(device, &info)
                 }
             }
-        } else {
-            made = nil
         }
-        guard let shader = made else { return nil }
+        return nil
+    }
+
+    /// `nil` unless the renderer is SDL's GPU renderer and it accepts the shader.
+    init?(renderer: OpaquePointer) {
+        guard let device = Self.gpuDevice(of: renderer),
+              let shader = Self.makeFragmentShader(device: device, spirv: Self.spirv, metal: Self.metal, samplers: 2) else {
+            return nil
+        }
         var samplerInfo = SDL_GPUSamplerCreateInfo()
         samplerInfo.min_filter = SDL_GPU_FILTER_LINEAR
         samplerInfo.mag_filter = SDL_GPU_FILTER_LINEAR
