@@ -9,12 +9,13 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | Module | Description |
 | --- | --- |
 | `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
-| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), `LightNode`s for lit sprites, composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, and `EffectNode`s that flatten their children. |
+| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), `LightNode`s for lit sprites, composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, `VideoNode`s, and `EffectNode`s that flatten their children. |
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype) and shapes text with [swift-harfbuzz](https://github.com/PureSwift/swift-harfbuzz), and `FontCatalog` finds faces by PostScript or family name in font folders. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+), with lit sprites drawn by a fragment shader on SDL's GPU renderer, and custom shaders and lighting on its OpenGL renderer. |
 | `SpriteAudio` | Sound playback through SDL_mixer: `AudioPlayer` decodes WAV, AIFF, MP3, Ogg Vorbis and FLAC files and mixes overlapping plays, and `SceneAudioPlayer` plays a scene's audio nodes. |
+| `SpriteVideo` | Video decoding with [FFmpeg](https://ffmpeg.org): `VideoDecoder` reads a video file's frames in RGBA, and `SceneVideoPlayer` shows a scene's video nodes in textures of a render backend. |
 | `sprite-viewer` | SDL3 demo and inspector for scenes and the batch renderer. |
 
 ## Requirements
@@ -39,6 +40,9 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
   - Linux: SDL3_mixer requires SDL 3.4, and Debian 13 and current Ubuntu ship SDL 3.2 without
     SDL3_mixer, so build [SDL](https://github.com/libsdl-org/SDL) 3.4 and
     [SDL_mixer](https://github.com/libsdl-org/SDL_mixer) 3.2 from source with CMake
+- FFmpeg 7 or later for `SpriteVideo` and `sprite-viewer`
+  - macOS: `brew install ffmpeg`
+  - Linux: `apt install libavformat-dev libavcodec-dev libswscale-dev libavutil-dev`
 
 ## Usage
 
@@ -733,7 +737,7 @@ swift run sprite-viewer --sks Tests/SpriteFormatsTests/Fixtures/SceneArchives/cu
 ```
 
 Supported targets are `SKScene`, `SKNode`, `SKSpriteNode`, `SKCameraNode`,
-`SKLabelNode`, `SKEmitterNode`, `SKTileMapNode`, `SKReferenceNode`, and `SKAudioNode`.
+`SKLabelNode`, `SKEmitterNode`, `SKTileMapNode`, `SKReferenceNode`, `SKAudioNode`, and `SKVideoNode`.
 Mappings require `--sks`; duplicate names, built-in name overrides, and unknown targets
 are rejected before opening a window. The viewer prints substitution diagnostics;
 custom gameplay behavior is not restored.
@@ -746,6 +750,39 @@ reference name. A missing referenced scene leaves its reference node empty, with
 message, as in SpriteKit. Cycles and excessive expansion fail explicitly.
 The fixture generator is `Tests/SpriteFormatsTests/Fixtures/make_scene_fixtures.swift`
 (macOS only); tests consume the checked-in archives and require no SpriteKit runtime.
+
+### Video
+
+A `VideoNode` shows a video, like `SKVideoNode`. `SpriteVideo` decodes the video with FFmpeg
+into a texture of the render backend:
+
+```swift
+import SpriteVideo
+
+let intro = VideoNode(fileNamed: "intro.mp4")
+scene.addChild(intro)
+intro.play()
+
+scene.videoOutput = SceneVideoPlayer(backend: backend) { name in videosFolder.appendingPathComponent(name).path }
+```
+
+At the end of each frame the scene gives each video node the frame for its `currentTime`. As
+measured from SpriteKit, a node shows its video's first frame before it plays, and takes the
+video's size (after its pixel aspect ratio) unless it was given a size. It holds the last frame
+once the video ends, and `play()` then starts it again. Setting `currentTime` seeks. Untagged
+video converts to RGB as BT.601 video range, which gives SpriteKit's colors exactly. Tagged
+video converts by its tags.
+
+The differences from SpriteKit:
+- Playback time advances with the scene's updates, following the node's inherited pause and
+  speed, rather than with the wall clock. `SKRenderer` doesn't show a playing video's frames,
+  so SpriteKit's playback timing could not be measured.
+- The video's sound doesn't play.
+- Rotation metadata is ignored.
+
+Archived `SKVideoNode`s keep their file name and size. SpriteKit doesn't archive a video
+node's anchor point and reads it back as zero, and so does the reader. Nodes made from a
+video URL are unsupported.
 
 ### Viewer smoke checks
 
@@ -771,15 +808,16 @@ The viewer plays archived sound actions. Like a resource bundle's, sound files a
 the scene's folder, up to three parent folders and the folders directly inside them (such as
 a `Sounds` folder), adding an extension SDL_mixer decodes when the name has none. A sound
 that isn't found or can't be decoded, or a missing audio device, is reported once and stays
-silent. Audio nodes are found and played the same way. Use `--mute` with `--sks` to skip
+silent. Audio nodes are found and played the same way, and video nodes are found by their
+exact file name. Use `--mute` with `--sks` to skip
 audio: it reports each muted sound and audio node once and preserves archived action waits
 without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 59 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 61 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
-(played, missing and muted), screenshots, screen blending, source/compiled atlases,
+(played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
 asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
