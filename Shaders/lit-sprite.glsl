@@ -16,6 +16,8 @@ uniform vec4 lit_lights[16];
 uniform vec4 lit_normal_mapping;
 // Rotation cosine and sine, light count, and 1 with a normal map.
 uniform vec4 lit_parameters;
+// xy: how much a pixel across and down counts toward a light's distance.
+uniform vec4 lit_distance_scale;
 // The pixel row of gl_FragCoord, counting down from the top: x + y * gl_FragCoord.y.
 uniform vec2 sprite_fragment_row;
 
@@ -41,7 +43,8 @@ void main() {
         if (index >= count) { break; }
         vec4 placement = lit_lights[2 * index];
         // Pixel rows run down; the surface's y runs up.
-        vec3 toLight = vec3(placement.x - pixel.x, pixel.y - placement.y, lit_ambient.a);
+        vec3 toLight = vec3((placement.x - pixel.x) * lit_distance_scale.x,
+                           (pixel.y - placement.y) * lit_distance_scale.y, lit_ambient.a);
         float distance = length(toLight);
         vec3 direction = toLight / distance;
         float ratio = placement.z / distance;
