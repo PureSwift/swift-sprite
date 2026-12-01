@@ -97,6 +97,7 @@ def main():
             check(name, scene_options(archives / (name + '.sks')))
 
         check('warped sprites', scene_options(fixtures / 'Warp/warp.sks'))
+        check('shape nodes', scene_options(fixtures / 'Shapes/shapes.sks'))
         # Filters need SDL's GPU or OpenGL renderer; the software renderer draws images unfiltered.
         check('filters without shaders', scene_options(fixtures / 'Filters/filters.sks'))
 
