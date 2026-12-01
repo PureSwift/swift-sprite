@@ -9,8 +9,8 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | Module | Description |
 | --- | --- |
 | `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
-| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), `LightNode`s for lit sprites, composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, `VideoNode`s, and `EffectNode`s that flatten their children. |
-| `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
+| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), `LightNode`s for lit sprites, composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, `VideoNode`s, `FieldNode`s, and `EffectNode`s that flatten their children. |
+| `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, pin / fixed / distance / spring joints, and force fields. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype) and shapes text with [swift-harfbuzz](https://github.com/PureSwift/swift-harfbuzz), and `FontCatalog` finds faces by PostScript or family name in font folders. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+), with lit sprites drawn by a fragment shader on SDL's GPU renderer, and custom shaders and lighting on its OpenGL renderer. |
@@ -143,6 +143,56 @@ as SpriteKit does. Of 40 tutorial sprites, 35 trace within 3% of SpriteKit's are
 within 5%. The other two are a 57x10 sprite and an image whose SpriteKit pieces overlap, adding
 up to more than the image's area. Tracing a 2048x1536 image takes under a second.
 
+### Force fields
+
+A `FieldNode` pushes physics bodies around it, like `SKFieldNode`:
+
+```swift
+let well = FieldNode.radialGravity()
+well.strength = 3
+well.region = .circle(radius: 200)
+well.position = [400, 300]
+scene.addChild(well)
+
+let wind = FieldNode.linearGravity(vector: [2, 0])
+wind.categoryBitMask = PhysicsCategory(bit: 1)
+scene.addChild(wind)
+leaf.physicsBody?.fieldBitMask = PhysicsCategory(bit: 1)
+```
+
+The kinds match SpriteKit's fields:
+- linear gravity, radial gravity and velocity
+- drag, vortex, noise and turbulence
+- spring, electric and magnetic, which act on a body's `charge`
+- custom fields, which compute their own force
+
+Every kind's strength is in SpriteKit's units, so archived fields push bodies as they do in
+SpriteKit. The laws below were measured from SpriteKit, which counts 150 points as a meter:
+- Linear and radial gravity accelerate every mass alike.
+- Drag is a force of the strength times the square of the speed.
+- A vortex's force is the strength divided by the body's mass.
+- A spring's force grows with distance, since its default falloff is −1.
+- A velocity field sets a body's velocity and ignores strength and falloff.
+
+Every kind divides its force by the distance in meters raised to the `falloff`, and never
+counts a distance below `minimumRadius`.
+
+Each field acts where its `region` contains a body's center, in the node's own coordinates.
+Turning or scaling the node turns or scales its field. A body is moved by fields whose
+`categoryBitMask` shares a bit with the body's `fieldBitMask`. A body inside an exclusive
+field's region is moved by that field alone. Static bodies don't move, and paused or hidden
+field nodes still act, as in SpriteKit.
+
+How closely this matches SpriteKit:
+- Each kind's first frame matches SpriteKit's change in velocity to within 2%.
+- In a fixture with one body per field, the bodies are within 1.5 points of SpriteKit's after
+  a second. The spring and magnetic bodies are the exceptions, within 7 points, because they
+  swing around and the two engines' integrators drift apart.
+- Noise and turbulence use this engine's own smooth noise, at the strength measured from
+  SpriteKit, so they can't match its exact pushes.
+- SpriteKit's vortex does nothing below a mass-dependent strength; this engine always pushes.
+- Fields don't act on particles.
+
 ### Lights
 
 A `LightNode` lights sprites whose `lightingBitMask` shares a bit with its `categoryBitMask`, like
@@ -273,8 +323,8 @@ Overlapping children fade together instead of showing through each other, and th
 own blending happens against the transparent image, as in SpriteKit. Frames list these images
 as `SpriteFrame.layers`, innermost first; the SDL backend renders each into a render target the
 size of the window and copies the children's pixels onto the frame with premultiplied blending.
-`shouldEnableEffects = false` draws the node like a plain node. Core Image filters and shaders
-aren't supported, and `shouldRasterize` has no effect: the image is redrawn every frame. On
+`shouldEnableEffects = false` draws the node like a plain node. Core Image filters aren't
+supported (custom shaders are; see Custom shaders), and `shouldRasterize` has no effect: the image is redrawn every frame. On
 SDL's software renderer, children with additive blending inside an effect node add color
 without opacity, and a screen-blended effect node is approximated by addition. A fixture with
 each case matches SpriteKit to a mean channel difference of 0.02.
@@ -497,9 +547,12 @@ removing the body cleans up its internal anchor. Pinning does not physically cou
 the body to a dynamic parent; use an explicit `PinJoint` for that behavior.
 
 Texture bodies load as the convex polygons SpriteKit traced, which archives store instead of
-the image. Curved paths, nonconvex volume polygons, archived joints, charged bodies, and
-physics bodies under scaled nodes are currently rejected. Field masks and internal collision skin radii are not imported;
-field nodes are unsupported and the engine uses its own collision geometry. Physics
+the image. Curved paths, nonconvex volume polygons, archived joints, and
+physics bodies under scaled nodes are currently rejected. Internal collision skin radii are not imported,
+and the engine uses its own collision geometry. Bodies keep their charge and field mask, and
+field nodes are restored with their kind, settings and region. SpriteKit archives a region
+as at most two shapes and one operation, so the reader rejects anything else. A velocity
+field made from a texture is archived without its texture. Physics
 fixtures cover binary/XML decoding and simulation without requiring SpriteKit at test time.
 
 Archived actions support relative/absolute movement (including single-axis movement),
@@ -737,7 +790,8 @@ swift run sprite-viewer --sks Tests/SpriteFormatsTests/Fixtures/SceneArchives/cu
 ```
 
 Supported targets are `SKScene`, `SKNode`, `SKSpriteNode`, `SKCameraNode`,
-`SKLabelNode`, `SKEmitterNode`, `SKTileMapNode`, `SKReferenceNode`, `SKAudioNode`, and `SKVideoNode`.
+`SKLabelNode`, `SKEmitterNode`, `SKTileMapNode`, `SKReferenceNode`, `SKAudioNode`, `SKVideoNode`, and
+each `SKFieldNode` class.
 Mappings require `--sks`; duplicate names, built-in name overrides, and unknown targets
 are rejected before opening a window. The viewer prints substitution diagnostics;
 custom gameplay behavior is not restored.
@@ -823,10 +877,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 61 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 62 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics fixtures,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics and field fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.
