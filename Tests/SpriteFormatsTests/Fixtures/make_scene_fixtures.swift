@@ -1026,6 +1026,72 @@ func writeLitEffectFixture() throws {
 }
 try writeLitEffectFixture()
 
+/// Two lights' shadows from square, concave and untextured casters, over lit and unlit sprites.
+func writeShadowFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Lighting")
+    // An L: the left quarter and bottom quarter opaque, the rest transparent.
+    let corner = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bitmapFormat: .alphaNonpremultiplied, bytesPerRow: 256, bitsPerPixel: 32)!
+    for y in 0 ..< 64 {
+        for x in 0 ..< 64 {
+            let opaque: UInt8 = x < 16 || y >= 48 ? 255 : 0
+            for channel in 0 ..< 3 { corner.bitmapData![(y * 64 + x) * 4 + channel] = opaque == 0 ? 0 : 90 }
+            corner.bitmapData![(y * 64 + x) * 4 + 3] = opaque
+        }
+    }
+    try corner.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("corner.png"))
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.1, alpha: 1)
+    func sprite(_ name: String, _ image: String?, color: NSColor = .white, at position: CGPoint, size: CGSize,
+                z: CGFloat, lit: UInt32 = 0, casts: UInt32 = 0) {
+        let sprite = image.map { SKSpriteNode(texture: SKTexture(imageNamed: $0), size: size) }
+            ?? SKSpriteNode(color: color, size: size)
+        if image != nil, color != .white {
+            sprite.color = color
+            sprite.colorBlendFactor = 1
+        }
+        sprite.name = name
+        sprite.position = position
+        sprite.zPosition = z
+        sprite.lightingBitMask = lit
+        sprite.shadowCastBitMask = casts
+        scene.addChild(sprite)
+    }
+    sprite("ground", "white", at: CGPoint(x: 480, y: 320), size: CGSize(width: 940, height: 620), z: 0, lit: 3)
+    sprite("panel", nil, color: NSColor(white: 0.6, alpha: 1), at: CGPoint(x: 820, y: 150), size: CGSize(width: 200, height: 120),
+           z: 0.5)
+    sprite("block", "white", color: NSColor(srgbRed: 1, green: 0.6, blue: 0.2, alpha: 1), at: CGPoint(x: 420, y: 330),
+           size: CGSize(width: 70, height: 70), z: 1, casts: 1)
+    sprite("corner", "corner", at: CGPoint(x: 200, y: 260), size: CGSize(width: 90, height: 90), z: 1, casts: 3)
+    sprite("post", nil, color: NSColor(srgbRed: 0.3, green: 0.8, blue: 0.4, alpha: 1), at: CGPoint(x: 620, y: 330),
+           size: CGSize(width: 30, height: 120), z: 1, casts: 2)
+    sprite("above", nil, color: NSColor(srgbRed: 0.3, green: 0.4, blue: 1, alpha: 1), at: CGPoint(x: 560, y: 200),
+           size: CGSize(width: 120, height: 60), z: 5)
+    let lamp = SKLightNode()
+    lamp.name = "lamp"
+    lamp.position = CGPoint(x: 300, y: 420)
+    lamp.falloff = 0.8
+    lamp.ambientColor = NSColor(white: 0.2, alpha: 1)
+    lamp.categoryBitMask = 1
+    scene.addChild(lamp)
+    let red = SKLightNode()
+    red.name = "red"
+    red.position = CGPoint(x: 720, y: 500)
+    red.falloff = 0.5
+    red.lightColor = NSColor(srgbRed: 0.6, green: 0.6, blue: 1, alpha: 1)
+    red.shadowColor = NSColor(srgbRed: 0.8, green: 0, blue: 0, alpha: 0.6)
+    red.categoryBitMask = 2
+    scene.addChild(red)
+    let archive = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: archive, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("shadows." + suffix))
+    }
+}
+try writeShadowFixture()
+
 func writeShaderFixture() throws {
     let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Shaders")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
