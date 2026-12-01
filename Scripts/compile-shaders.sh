@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 spirv=$(mktemp)
 trap 'rm -f "$spirv"' EXIT
 # Shader file name and the Swift type that embeds it.
-for pair in lit-sprite:LitSpriteShader shadow:ShadowShader; do
+for pair in lit-sprite:LitSpriteShader shadow:ShadowShader filter:FilterShader; do
     name=${pair%%:*}
     type=${pair##*:}
     glslangValidator -V "Shaders/$name.frag" -o "$spirv" > /dev/null
