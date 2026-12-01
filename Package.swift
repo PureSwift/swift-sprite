@@ -42,6 +42,10 @@ let package = Package(
             name: "SpriteAudio",
             targets: ["SpriteAudio"]
         ),
+        .library(
+            name: "SpriteVideo",
+            targets: ["SpriteVideo"]
+        ),
         .executable(
             name: "sprite-viewer",
             targets: ["sprite-viewer"]
@@ -110,16 +114,39 @@ let package = Package(
                 .product(name: "CSDL3Mixer", package: "SDL")],
             swiftSettings: swiftSettings
         ),
+        // System module map for FFmpeg's decoding libraries.
+        .systemLibrary(
+            name: "CFFmpeg",
+            pkgConfig: "libavformat",
+            providers: [
+                .brew(["ffmpeg"]),
+                .apt(["libavformat-dev", "libavcodec-dev", "libswscale-dev", "libavutil-dev"]),
+            ]
+        ),
+        // Video node playback decoded with FFmpeg.
+        .target(
+            name: "SpriteVideo",
+            dependencies: ["SpriteCore", "SpriteGraph", "CFFmpeg"],
+            swiftSettings: swiftSettings
+        ),
         .executableTarget(
             name: "sprite-viewer",
             dependencies: ["SpriteCore", "SpriteGraph", "SpritePhysics", "SpriteSDL", "SpriteFormats", "SpriteText",
-                "SpriteAudio", .product(name: "SDL3Swift", package: "SDL")],
+                "SpriteAudio", "SpriteVideo", .product(name: "SDL3Swift", package: "SDL")],
             path: "Tools/sprite-viewer",
             swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "SpriteAudioTests",
             dependencies: ["SpriteAudio", "SpriteGraph"],
+            resources: [
+                .copy("Fixtures"),
+            ],
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "SpriteVideoTests",
+            dependencies: ["SpriteVideo", "SpriteGraph", "SpriteCore"],
             resources: [
                 .copy("Fixtures"),
             ],
