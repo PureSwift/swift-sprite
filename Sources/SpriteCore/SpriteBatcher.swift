@@ -39,6 +39,11 @@ public enum SpriteShader: Hashable, Sendable {
     ///
     /// Backends without programmable shading draw nothing.
     case shadow(ShadowCasting)
+    /// Filters an offscreen layer as it is drawn, as SpriteKit draws an effect node with a Core
+    /// Image filter.
+    ///
+    /// Backends without programmable shading draw the layer unfiltered.
+    case filter(ImageFilter)
 }
 
 /// A light's shadows, as ``SpriteShader/shadow(_:)`` draws them: a pixel is in shadow when an
