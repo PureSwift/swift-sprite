@@ -7,15 +7,16 @@ private let archivePointsPerMeter: Float = 150
 struct ArchivePhysicsWorld: Sendable {
     let gravity: Vector2
     let speed: Float
+    let joints: [ArchiveJoint]
 
     init(_ value: PropertyValue, graph: KeyedArchive) throws {
         let fields = try graph.dictionary(value)
         guard try graph.className(fields) == "PKPhysicsWorld" else {
             throw SceneArchiveError.unsupported("Physics world class")
         }
-        guard try graph.isEmpty(fields["_joints"]) else {
-            throw SceneArchiveError.unsupported("Archived physics joints")
-        }
+        let values = try graph.isNull(fields["_joints"]) ? [] : try graph.array(fields["_joints"])
+        guard values.count <= 10_000 else { throw SceneArchiveError.invalid("Too many physics joints") }
+        joints = try values.compactMap { try ArchiveJoint($0, graph: graph) }
         gravity = try graph.vector(fields["gravity"], default: [0, -9.8]) * archivePointsPerMeter
         speed = try graph.number(fields["speedMultiplier"], default: 1)
         guard gravity.x.isFinite, gravity.y.isFinite, speed >= 0 else {
@@ -76,8 +77,10 @@ struct ArchivePhysicsBody: Sendable {
             shape = .edge(from: start, to: end)
         case 5, 6:
             let closed = try graph.number(fields["_shapeType"], default: -1) == 6
-            var points = try Self.path(fields["_path"], graph: graph)
-            if closed, points.first == points.last { points.removeLast() }
+            // SpriteKit flattens curves into points that can repeat; repeats make no edge.
+            var points: [Vector2] = []
+            for point in try Self.path(fields["_path"], graph: graph) where point != points.last { points.append(point) }
+            if closed, points.count > 1, points.first == points.last { points.removeLast() }
             try Self.validateEdges(points, closed: closed)
             shape = closed ? .edgeLoop(points) : .edgeChain(points)
         case 7:
@@ -109,8 +112,9 @@ struct ArchivePhysicsBody: Sendable {
         contact = try Self.mask(fields["intersectionTestBitMask"], default: 0, graph: graph)
     }
 
-    func makeBody() -> PhysicsBody {
-        let body = PhysicsBody(shape: shape)
+    /// The body, its shape scaled as SpriteKit scales it by the node's ancestors.
+    func makeBody(scale: Vector2 = .one) -> PhysicsBody {
+        let body = PhysicsBody(shape: scale == .one ? shape : shape.scaled(by: scale))
         body.density = density
         body.friction = friction
         body.restitution = restitution
@@ -255,5 +259,104 @@ struct ArchivePhysicsBody: Sendable {
             }
         }
         return points
+    }
+}
+
+/// An archived joint between two bodies, which it names by their archive references. Anchors
+/// are in scene coordinates.
+struct ArchiveJoint: Sendable {
+
+    enum Kind: Sendable {
+        case pin(anchor: Vector2, limits: ClosedRange<Float>?, frictionTorque: Float)
+        case fixed(anchor: Vector2)
+        case spring(anchorA: Vector2, anchorB: Vector2, frequency: Float, damping: Float)
+        case sliding(anchor: Vector2, axis: Vector2, limits: ClosedRange<Float>?)
+        case limit(anchorA: Vector2, anchorB: Vector2, maxLength: Float)
+    }
+
+    let bodyA: Int
+    let bodyB: Int
+    let kind: Kind
+
+    /// `nil` for a joint SpriteKit made itself, such as a pinned body's, which the body restores.
+    init?(_ value: PropertyValue, graph: KeyedArchive) throws {
+        let fields = try graph.dictionary(value)
+        if try graph.boolean(fields["_implicit"], default: false) { return nil }
+        bodyA = try graph.reference(fields["_bodyA"], field: "_bodyA")
+        bodyB = try graph.reference(fields["_bodyB"], field: "_bodyB")
+        guard bodyA != bodyB else { throw SceneArchiveError.invalid("Joint connects a body to itself") }
+        func point(_ key: String) throws -> Vector2 {
+            guard let value = fields[key], try !graph.isNull(value) else { throw SceneArchiveError.invalid("Missing joint \(key)") }
+            let point = try graph.vector(value, default: .zero)
+            guard point.x.isFinite, point.y.isFinite, abs(point.x) <= 1_000_000, abs(point.y) <= 1_000_000 else {
+                throw SceneArchiveError.invalid("Invalid joint \(key)")
+            }
+            return point
+        }
+        func number(_ key: String, _ fallback: Float) throws -> Float {
+            let value = try graph.number(fields[key], default: fallback)
+            guard value.isFinite else { throw SceneArchiveError.invalid("Invalid joint \(key)") }
+            return value
+        }
+        func limits(_ lower: String, _ upper: String) throws -> ClosedRange<Float>? {
+            guard try graph.boolean(fields["enableLimits"], default: false) else { return nil }
+            let low = try number(lower, 0), high = try number(upper, 0)
+            return min(low, high) ... max(low, high)
+        }
+        switch try graph.className(fields) {
+        case "PKPhysicsJointRevolute":
+            let friction = try number("frictionTorque", 0)
+            guard friction >= 0 else { throw SceneArchiveError.invalid("Invalid joint friction") }
+            kind = .pin(anchor: try point("_anchor"), limits: try limits("lowerAngleLimit", "upperAngleLimit"),
+                frictionTorque: friction)
+        case "PKPhysicsJointWeld":
+            kind = .fixed(anchor: try point("_anchor"))
+        case "PKPhysicsJointDistance":
+            let frequency = try number("frequency", 0), damping = try number("damping", 0)
+            guard frequency >= 0, damping >= 0 else { throw SceneArchiveError.invalid("Invalid spring joint") }
+            kind = .spring(anchorA: try point("_anchorA"), anchorB: try point("_anchorB"), frequency: frequency, damping: damping)
+        case "PKPhysicsJointPrismatic":
+            let axis = try point("_axis")
+            guard axis != .zero else { throw SceneArchiveError.invalid("Sliding joint without an axis") }
+            kind = .sliding(anchor: try point("_anchor"), axis: axis, limits: try limits("lowerDistanceLimit", "upperDistanceLimit"))
+        case "PKPhysicsJointRope":
+            let length = try number("maxLength", 0)
+            guard length >= 0 else { throw SceneArchiveError.invalid("Invalid limit joint length") }
+            kind = .limit(anchorA: try point("_anchorA"), anchorB: try point("_anchorB"), maxLength: length)
+        case let name:
+            throw SceneArchiveError.unsupported("Physics joint class \(name)")
+        }
+    }
+
+    /// The joint between the bodies, which must already be where the archive placed them.
+    func makeJoint(bodyA a: PhysicsBody, bodyB b: PhysicsBody) -> PhysicsJoint {
+        switch kind {
+        case let .pin(anchor, limits, frictionTorque):
+            let joint = PinJoint(bodyA: a, bodyB: b, anchor: anchor)
+            joint.frictionTorque = frictionTorque
+            if let limits {
+                joint.shouldEnableLimits = true
+                joint.lowerAngleLimit = limits.lowerBound
+                joint.upperAngleLimit = limits.upperBound
+            }
+            return joint
+        case let .fixed(anchor):
+            return FixedJoint(bodyA: a, bodyB: b, anchor: anchor)
+        case let .spring(anchorA, anchorB, frequency, damping):
+            let joint = SpringJoint(bodyA: a, bodyB: b, anchorA: anchorA, anchorB: anchorB)
+            joint.frequency = frequency
+            joint.damping = damping
+            return joint
+        case let .sliding(anchor, axis, limits):
+            let joint = SlidingJoint(bodyA: a, bodyB: b, anchor: anchor, axis: axis)
+            if let limits {
+                joint.shouldEnableLimits = true
+                joint.lowerDistanceLimit = limits.lowerBound
+                joint.upperDistanceLimit = limits.upperBound
+            }
+            return joint
+        case let .limit(anchorA, anchorB, maxLength):
+            return DistanceJoint.rope(bodyA: a, bodyB: b, anchorA: anchorA, anchorB: anchorB, maxLength: maxLength)
+        }
     }
 }
