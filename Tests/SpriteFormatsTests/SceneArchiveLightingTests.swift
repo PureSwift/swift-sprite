@@ -32,6 +32,23 @@ import SpriteGraph
         #expect(counts.sorted() == [1, 1, 2, 2])
     }
 
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func lightsSpritesInsideEffectNodes(format: String) throws {
+        let archive = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("Lighting/lit-effects." + format)))
+        let scene = try #require(archive.makeNode(textureResolver: { _ in
+            Texture(id: TextureID(rawValue: 1), textureSize: [64, 64])
+        }) as? Scene)
+        #expect(scene.children.compactMap { $0 as? EffectNode }.map(\.name) == ["single", "widened", "moved"])
+        let frame = scene.makeFrame(viewportSize: [960, 640])
+        func lit(_ frame: SpriteFrame) -> [Lighting] {
+            frame.batches.compactMap { if case let .lit(lighting) = $0.shader { lighting } else { nil } }
+        }
+        // One lit sprite on screen and one in each effect node's image, all reached by both lights.
+        #expect(lit(frame).map(\.lights.count) == [2])
+        #expect(frame.layers.map { lit($0.frame).count } == [1, 1, 1])
+        #expect(lit(frame.layers[2].frame).first?.normalTexture != nil)
+    }
+
     @Test func reportsThatShadowsAreNotDrawn() throws {
         let fixture = try Data(contentsOf: Fixtures.url("Lighting/lighting.sks"))
         var plist = try #require(try PropertyListSerialization.propertyList(from: fixture, format: nil) as? [String: Any])
