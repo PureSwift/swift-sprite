@@ -34,6 +34,31 @@ public enum SpriteShader: Hashable, Sendable {
     ///
     /// Backends that can't run it fall back to ``standard``.
     case custom(CustomShading)
+    /// Shades the pixels a light can't reach for the casters in the batch's texture, an
+    /// offscreen layer whose alpha marks them, as SpriteKit draws a light's shadows.
+    ///
+    /// Backends without programmable shading draw nothing.
+    case shadow(ShadowCasting)
+}
+
+/// A light's shadows, as ``SpriteShader/shadow(_:)`` draws them: a pixel is in shadow when an
+/// opaque pixel of a caster lies between it and the light, and it is mixed with the shadow
+/// color by that color's alpha.
+public struct ShadowCasting: Hashable, Sendable {
+
+    /// Render target pixels, y down.
+    public var lightPosition: Vector2
+
+    public var color: Color
+
+    /// The render target pixels the casters cover; rays are tested only within them.
+    public var casterBounds: Rect
+
+    public init(lightPosition: Vector2, color: Color, casterBounds: Rect) {
+        self.lightPosition = lightPosition
+        self.color = color
+        self.casterBounds = casterBounds
+    }
 }
 
 /// Point lights shining on a lit sprite, in render target pixels, as ``SpriteShader/lit(_:)``
@@ -84,6 +109,11 @@ public struct Lighting: Hashable, Sendable {
 
     /// The sprite's rotation on screen, counterclockwise in radians, which turns its normals.
     public var rotation: Float
+
+    /// How much a pixel across and a pixel down count toward a light's distance, compared to
+    /// a light's height: `(1, 1)` unless SpriteKit's lighting would stretch distances, as it
+    /// does when an effect node of another shape drew last.
+    public var distanceScale: Vector2 = .one
 
     public init(ambient: Color, lights: [Light], height: Float, normalTexture: Texture? = nil,
                 textureRect: Rect = .unit, rotation: Float = 0) {
@@ -202,6 +232,13 @@ public struct DrawBatch: Equatable, Sendable {
 
     /// Range into ``SpriteFrame/indices``.
     public var indexRange: Range<Int>
+
+    public init(texture: TextureID, blendMode: BlendMode, shader: SpriteShader = .standard, indexRange: Range<Int>) {
+        self.texture = texture
+        self.blendMode = blendMode
+        self.shader = shader
+        self.indexRange = indexRange
+    }
 }
 
 /// Geometry for one frame, ready for submission to a ``SpriteRenderBackend``.

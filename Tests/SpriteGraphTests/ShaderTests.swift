@@ -89,4 +89,61 @@ import SpriteCore
         #expect(CustomShading(program: program, uniforms: [.float(2)]).uniforms == [.float(2), .texture(.none)])
         #expect(ShaderValueType.matrix2.glslName == "mat2" && ShaderValueType.texture.glslName == "sampler2D")
     }
+
+    @Test func effectNodesAndEmittersDrawWithShaders() throws {
+        let scene = Scene(size: [200, 100])
+        let shader = Shader(source: "void main() { gl_FragColor = SKDefaultShading() * a_level; }",
+            attributes: [ShaderProgram.Declaration(name: "a_level", type: .float)])
+        let effect = EffectNode()
+        effect.alpha = 0.5
+        effect.shader = shader
+        effect.setValue(.float(0.25), forAttribute: "a_level")
+        effect.addChild(Sprite(color: .red, size: [20, 20]))
+        scene.addChild(effect)
+        let emitter = ParticleEmitter()
+        emitter.particleBirthRate = 600
+        emitter.numParticlesToEmit = 2
+        emitter.particleLifetime = 10
+        emitter.shader = shader
+        emitter.setValue(.float(0.75), forAttribute: "a_level")
+        scene.addChild(emitter)
+        scene.advance(by: .milliseconds(100))
+
+        let frame = scene.makeFrame(viewportSize: [200, 100])
+        // The effect node's image, with its alpha premultiplied, then both particles in one batch.
+        let image = try #require(frame.batches.first { $0.texture.layerIndex == 0 })
+        #expect(shading(SpriteFrame(batches: [image])).first?.attributes == [.float(0.25)])
+        let first = frame.vertices[Int(frame.indices[image.indexRange.lowerBound])]
+        #expect(first.color == Color(red: 0.5, green: 0.5, blue: 0.5, alpha: 0.5))
+        let particles = frame.batches.filter { $0.texture.layerIndex == nil }
+        #expect(particles.count == 1 && particles[0].indexRange.count == 12)
+        #expect(shading(SpriteFrame(batches: particles)).first?.attributes == [.float(0.75)])
+    }
+
+    @Test func shadedScenesDrawAsOneImage() throws {
+        let scene = Scene(size: [200, 100])
+        scene.backgroundColor = Color(red: 0.2, green: 0.3, blue: 0.4, alpha: 0.5)
+        scene.addChild(Sprite(color: .red, size: [20, 20]))
+        scene.shader = Shader(source: "void main() { gl_FragColor = texture2D(u_texture, v_tex_coord); }")
+        // Without effects enabled, as SpriteKit scenes start, the shader isn't used.
+        #expect(shading(scene.makeFrame(viewportSize: [200, 100])).isEmpty)
+
+        scene.shouldEnableEffects = true
+        let frame = scene.makeFrame(viewportSize: [200, 100])
+        #expect(frame.layers.count == 1 && frame.batches.count == 1 && frame.batches[0].texture == .layer(0))
+        #expect(shading(frame).count == 1)
+        #expect(frame.vertices.map(\.position) == [[0, 0], [200, 0], [200, 100], [0, 100]])
+        #expect(frame.vertices.map(\.texCoord) == [[0, 0], [1, 0], [1, 1], [0, 1]])
+        // The image starts with the opaque background, under the sprite.
+        let image = frame.layers[0].frame
+        #expect(image.indices.count == 12)
+        #expect(image.vertices.first?.color == Color(red: 0.2, green: 0.3, blue: 0.4, alpha: 1))
+    }
+}
+
+private extension SpriteFrame {
+    init(batches: [DrawBatch]) {
+        self.init()
+        self.batches = batches
+    }
 }

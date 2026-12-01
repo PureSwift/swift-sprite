@@ -9,12 +9,13 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | Module | Description |
 | --- | --- |
 | `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
-| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), `LightNode`s for lit sprites, composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, and `EffectNode`s that flatten their children. |
+| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), `LightNode`s for lit sprites, composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, `VideoNode`s, and `EffectNode`s that flatten their children. |
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype) and shapes text with [swift-harfbuzz](https://github.com/PureSwift/swift-harfbuzz), and `FontCatalog` finds faces by PostScript or family name in font folders. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+), with lit sprites drawn by a fragment shader on SDL's GPU renderer, and custom shaders and lighting on its OpenGL renderer. |
 | `SpriteAudio` | Sound playback through SDL_mixer: `AudioPlayer` decodes WAV, AIFF, MP3, Ogg Vorbis and FLAC files and mixes overlapping plays, and `SceneAudioPlayer` plays a scene's audio nodes. |
+| `SpriteVideo` | Video decoding with [FFmpeg](https://ffmpeg.org): `VideoDecoder` reads a video file's frames in RGBA, `VideoSoundDecoder` its sound, and `SceneVideoPlayer` shows a scene's video nodes in textures of a render backend and plays their sound through `SpriteAudio`. |
 | `sprite-viewer` | SDL3 demo and inspector for scenes and the batch renderer. |
 
 ## Requirements
@@ -34,11 +35,14 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
   - macOS: `brew install sdl3`
   - Linux: build [SDL](https://github.com/libsdl-org/SDL) 3.4 from source with CMake where the
     distribution ships an older SDL3 (Debian 13 and current Ubuntu ship 3.2)
-- SDL3_mixer for `SpriteAudio` and `sprite-viewer`
+- SDL3_mixer for `SpriteAudio`, `SpriteVideo` and `sprite-viewer`
   - macOS: `brew install sdl3_mixer`
   - Linux: SDL3_mixer requires SDL 3.4, and Debian 13 and current Ubuntu ship SDL 3.2 without
     SDL3_mixer, so build [SDL](https://github.com/libsdl-org/SDL) 3.4 and
     [SDL_mixer](https://github.com/libsdl-org/SDL_mixer) 3.2 from source with CMake
+- FFmpeg 7 or later for `SpriteVideo` and `sprite-viewer`
+  - macOS: `brew install ffmpeg`
+  - Linux: `apt install libavformat-dev libavcodec-dev libswscale-dev libswresample-dev libavutil-dev`
 
 ## Usage
 
@@ -163,7 +167,32 @@ keeps a light at full strength out to 0.495 / `f` of that side, beyond which it 
 square of the distance. These constants, the highlight's strength and sharpness, and the
 behavior of sprites no enabled light reaches (they draw unlit) were measured from SpriteKit;
 a fixture with falloff, ambient light, normal maps, a rotated sprite and several lights matches
-it to a mean channel difference of 0.70. Up to 8 lights reach a sprite. Shadows aren't drawn.
+it to a mean channel difference of 0.70. Up to 8 lights reach a sprite.
+
+Sprites whose `shadowCastBitMask` shares a bit with a light's `categoryBitMask` cast its
+shadows. As measured from SpriteKit, a pixel is in shadow when an opaque pixel of a caster lies
+between it and the light, however far, and is mixed with the light's `shadowColor` by its alpha
+(half-transparent black by default). Shadows from one light don't darken twice where they
+overlap, while each light's shadows darken again. They shade everything at a z position of `0`
+or below, background included, and nothing above, wherever the casters are; a sprite's
+`shadowedBitMask` doesn't change this, as in SpriteKit. Casters inside effect nodes don't cast
+shadows. Each light's casters are drawn opaque into an offscreen layer, and a fragment shader on
+the GPU or OpenGL renderer walks from each pixel toward the light through the casters' bounds;
+other renderers draw no shadows. A fixture with two lights, one with a colored shadow, square,
+concave and untextured casters, and lit, unlit and raised sprites matches SpriteKit to a mean
+channel difference of 1.47 on macOS and 1.39 on Linux; SpriteKit's shadow edges sit up to a few
+pixels from the exact ones, far from their casters, and so differ along the edges. Inside a
+translucent caster, SpriteKit shades from part way across it, which isn't reproduced.
+
+Inside an effect node, SpriteKit lights sprites in the image the node draws, which covers just
+its children: a light keeps its place as a fraction of the screen and shines at that fraction
+of the image, from a height, and with a falloff, scaled to the image's shorter side. It also
+measures distances by the shape of the last effect node drawn in the frame, counting parents
+before children and skipping hidden ones, even one with nothing lit: after a square effect
+node on a 3:2 screen, horizontal distances count two thirds as much everywhere. Both are
+reproduced; a fixture with lit sprites on screen and in three effect nodes, one with a normal
+map and one widened by another child, matches SpriteKit to a mean channel difference of 0.45 on
+the GPU and OpenGL renderers.
 
 Lighting needs a fragment shader, which SDL runs on its GPU renderer from SDL 3.4; the shader
 ships for Metal and Vulkan (SPIR-V), so Direct3D 12 draws lit sprites unlit. `SDLRenderBackend` windows use that renderer when SDL offers it,
@@ -171,9 +200,9 @@ unless `SDL_RENDER_DRIVER` chooses another or the window prefers another with
 `preferredRenderDriver`. SDL's OpenGL renderer lights sprites too, with the same shader in
 GLSL 1.20 (see [Custom shaders](#custom-shaders)), and matches SpriteKit as closely; elsewhere,
 as with the software renderer, lit sprites draw unlit. On macOS the tutorial scenes compare with SpriteKit on the GPU renderer as
-they did on SDL's Metal renderer, within 0.13 of each scene's mean difference. The shader's source is in `Shaders/`, in GLSL for SPIR-V and in Metal;
-`Scripts/compile-shaders.sh` compiles and embeds them (it needs `glslangValidator`,
-`brew install glslang`).
+they did on SDL's Metal renderer, within 0.13 of each scene's mean difference. The lighting and shadow shaders' sources are in `Shaders/`, in GLSL for SPIR-V, in Metal
+and in GLSL for OpenGL; `Scripts/compile-shaders.sh` compiles and embeds them (it needs
+`glslangValidator`, `brew install glslang`).
 
 ### Custom shaders
 
@@ -213,7 +242,19 @@ textured and untextured sprites, float and matrix uniforms, a texture uniform, a
 additive blending and a shader that fails to compile matches SpriteKit to a mean channel
 difference of 0.08 on macOS and on Linux. `SKRenderer`, which the comparison renders with,
 always gives `u_time` as zero; in an `SKView` it counts seconds from when the scene is
-presented. Shape, effect node, emitter and scene shaders aren't supported yet.
+presented.
+
+Emitters, effect nodes and scenes take a `shader` too, with `setValue(_:forAttribute:)`.
+Particles read it as sprites do. An effect node's shader draws its flattened image:
+`u_texture` is the image, premultiplied, `v_tex_coord` runs from 0 to 1 across it with y up,
+and `v_color_mix` is the node's alpha in every channel. A scene's shader, used when its
+`shouldEnableEffects` is set as in SpriteKit, draws the whole rendered scene, background
+included, with `v_tex_coord` across the screen. The OpenGL renderer copies the part of the
+offscreen image the shader reads into a texture of its own. Fixtures with an effect node
+shader and a scene shader match SpriteKit to 0.05 and 0.08 on macOS and Linux. `SKRenderer`
+emits no particles unless an emitter is advanced in code, so emitter shaders were checked by
+probing SpriteKit's inputs to them rather than by comparing fixtures. Shape node shaders aren't
+supported, and scene archives don't keep them.
 
 ### Effect nodes
 
@@ -413,14 +454,15 @@ Reach constraints (joint angle limits for inverse kinematics) are skipped, since
 has no reach actions; limits other than SpriteKit's unrestricted defaults are reported in
 `diagnostics`. Position, distance, orientation and rotation constraints are restored, including
 their reference nodes and targets in the archive. Effect nodes are restored with their blend
-mode and whether effects are enabled; a scene with effects enabled but no filter draws as usual.
-Light nodes and sprites' lighting masks and normal maps are restored; shadow masks are
-reported in `diagnostics`, as shadows aren't drawn. Sprite shaders are restored with their
+mode, whether effects are enabled, and their shader; a scene with effects enabled draws through
+its shader, if it has one, and otherwise as usual.
+Light nodes, with their shadow colors, and sprites' lighting and shadow masks and normal maps
+are restored. Sprite shaders are restored with their
 uniforms, attributes and each sprite's attribute values, sharing one `Shader` where the archive
-does; a shader archived by file name is read through `makeNode`'s `shaderResolver`, and
+does, and so are emitter, effect node and scene shaders; a shader archived by file name is read through `makeNode`'s `shaderResolver`, and
 `sprite-viewer` finds `.fsh` files in the scene's resource folders. As SpriteKit decodes `vec4`
-uniforms as zero, so does the loader, noting each in `diagnostics`. Filters, other nodes'
-shaders, attributed labels,
+uniforms as zero, so does the loader, noting each in `diagnostics`. Filters, attributed
+labels,
 embedded image data, and rotated/trimmed
 textures are unsupported.
 User data is omitted with entries in `diagnostics`.
@@ -695,7 +737,7 @@ swift run sprite-viewer --sks Tests/SpriteFormatsTests/Fixtures/SceneArchives/cu
 ```
 
 Supported targets are `SKScene`, `SKNode`, `SKSpriteNode`, `SKCameraNode`,
-`SKLabelNode`, `SKEmitterNode`, `SKTileMapNode`, `SKReferenceNode`, and `SKAudioNode`.
+`SKLabelNode`, `SKEmitterNode`, `SKTileMapNode`, `SKReferenceNode`, `SKAudioNode`, and `SKVideoNode`.
 Mappings require `--sks`; duplicate names, built-in name overrides, and unknown targets
 are rejected before opening a window. The viewer prints substitution diagnostics;
 custom gameplay behavior is not restored.
@@ -708,6 +750,46 @@ reference name. A missing referenced scene leaves its reference node empty, with
 message, as in SpriteKit. Cycles and excessive expansion fail explicitly.
 The fixture generator is `Tests/SpriteFormatsTests/Fixtures/make_scene_fixtures.swift`
 (macOS only); tests consume the checked-in archives and require no SpriteKit runtime.
+
+### Video
+
+A `VideoNode` shows a video, like `SKVideoNode`. `SpriteVideo` decodes the video with FFmpeg
+into a texture of the render backend, and plays its sound through an `AudioPlayer`:
+
+```swift
+import SpriteVideo
+
+let intro = VideoNode(fileNamed: "intro.mp4")
+scene.addChild(intro)
+intro.play()
+
+scene.videoOutput = SceneVideoPlayer(backend: backend, audio: try AudioPlayer()) { name in
+    videosFolder.appendingPathComponent(name).path
+}
+```
+
+At the end of each frame the scene gives each video node the frame for its `currentTime`. As
+measured from SpriteKit, a node shows its video's first frame before it plays, and takes the
+video's size (after its pixel aspect ratio) unless it was given a size. It holds the last frame
+once the video ends, and `play()` then starts it again. Setting `currentTime` seeks. Untagged
+video converts to RGB as BT.601 video range, which gives SpriteKit's colors exactly. Tagged
+video converts by its tags.
+
+Each video's sound plays on its own SDL_mixer track while the node plays, at the node's
+inherited speed. It pauses when the node or an ancestor pauses. The track is topped up each
+frame with a quarter second of sound. When the sound drifts more than 0.15 seconds from the
+node's time, as after a seek, it starts again at the node's time. Without an `AudioPlayer`,
+videos are silent.
+
+The differences from SpriteKit:
+- Playback time advances with the scene's updates, following the node's inherited pause and
+  speed, rather than with the wall clock. `SKRenderer` doesn't show a playing video's frames,
+  so SpriteKit's playback timing could not be measured.
+- Rotation metadata is ignored.
+
+Archived `SKVideoNode`s keep their file name and size. SpriteKit doesn't archive a video
+node's anchor point and reads it back as zero, and so does the reader. Nodes made from a
+video URL are unsupported.
 
 ### Viewer smoke checks
 
@@ -733,15 +815,17 @@ The viewer plays archived sound actions. Like a resource bundle's, sound files a
 the scene's folder, up to three parent folders and the folders directly inside them (such as
 a `Sounds` folder), adding an extension SDL_mixer decodes when the name has none. A sound
 that isn't found or can't be decoded, or a missing audio device, is reported once and stays
-silent. Audio nodes are found and played the same way. Use `--mute` with `--sks` to skip
+silent. Audio nodes are found and played the same way, and video nodes are found by their
+exact file name; `--mute` silences them too. Archived video nodes don't play on their own,
+as in SpriteKit, so the viewer shows their first frame. Use `--mute` with `--sks` to skip
 audio: it reports each muted sound and audio node once and preserves archived action waits
 without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 59 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 61 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
-(played, missing and muted), screenshots, screen blending, source/compiled atlases,
+(played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
 asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
@@ -815,8 +899,13 @@ Of the 297 tutorial scenes, 292 have a mean difference under 1 and 286 have unde
 pixels differing. CatNap's physics levels match within a mean difference of 0.45, and over
 120 frames bodies stay within a few points of SpriteKit's. One exception: a block resting on a
 tilted seesaw, at the edge of sliding, slides faster than in SpriteKit, whatever the number of
-solver substeps. PestControl's animated tiles keep the same timing but switch about a frame
-earlier than SpriteKit's, which also switches once on its second frame. Two loose CatNap levels
+solver substeps. Animated tiles switch frames when SpriteKit does,
+as measured: an animation shows its first frame for one update and its second from the next,
+then changes once a whole `timePerFrame` has passed since the last change, so each frame lasts
+a whole number of updates. SpriteKit sometimes holds a frame one update longer, as it measures
+time in single precision, and draws frames an animation swaps in from a compiled atlas a pixel
+off, so PestControl's bugs still differ while their later frames show; over 40 frames its mean
+difference averages 2.81, down from 3.86. Two loose CatNap levels
 stretch the missing-image placeholder across the whole scene, which magnifies small offsets.
 Label scenes draw their fonts at the same positions as SpriteKit, within a pixel.
 

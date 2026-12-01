@@ -22,6 +22,20 @@ open class ParticleEmitter: Node {
 
     public var particleTexture: Texture?
 
+    /// A custom fragment shader each particle draws with, reading it as a sprite would.
+    public var shader: Shader?
+
+    /// This node's values for its ``shader``'s attributes, by name.
+    public var attributeValues: [String: ShaderValue] = [:]
+
+    public func setValue(_ value: ShaderValue, forAttribute name: String) {
+        attributeValues[name] = value
+    }
+
+    public func value(forAttribute name: String) -> ShaderValue? {
+        attributeValues[name]
+    }
+
     /// Particle size before scaling; defaults to the texture size (or 8×8 without a texture).
     public var particleSize: Vector2?
 
@@ -225,6 +239,7 @@ open class ParticleEmitter: Node {
             context.transform.inverse.map { $0 * target.worldMatrix }
         } ?? .identity
 
+        let custom = shader.map { SpriteShader.custom($0.shading(attributeValues: attributeValues, time: context.time)) }
         let emitterZ = context.zPosition
         context.zPosition = emitterZ + particleZPosition
         defer { context.zPosition = emitterZ }
@@ -242,7 +257,8 @@ open class ParticleEmitter: Node {
                 size: size,
                 offset: base * transform.matrix,
                 color: color,
-                blendMode: particleBlendMode
+                blendMode: particleBlendMode,
+                shader: custom ?? .standard
             )
         }
     }

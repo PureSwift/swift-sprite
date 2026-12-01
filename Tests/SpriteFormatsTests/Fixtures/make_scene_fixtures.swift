@@ -852,6 +852,28 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
         .write(to: directory.appendingPathComponent("audio-nodes." + suffix))
 }
 
+// Video nodes: one at the video's own size, and one given a size and an anchor point, which
+// SpriteKit doesn't archive.
+func videoScene() -> SKScene {
+    let scene = SKScene(size: CGSize(width: 400, height: 400))
+    let intro = SKVideoNode(fileNamed: "counter.mp4")
+    intro.name = "intro"
+    intro.position = CGPoint(x: 100, y: 200)
+    scene.addChild(intro)
+    let panel = SKVideoNode(fileNamed: "counter.mp4")
+    panel.name = "panel"
+    panel.size = CGSize(width: 20, height: 30)
+    panel.anchorPoint = CGPoint(x: 0.25, y: 0.75)
+    panel.position = CGPoint(x: 300, y: 100)
+    scene.addChild(panel)
+    return scene
+}
+let videoArchive = try tilePlist(videoScene())
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: videoArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("video-nodes." + suffix))
+}
+
 // Effect nodes without filters: each column pairs a red and a blue square that overlap, in a
 // plain node or an effect node with different opacity and blend modes, over a green background.
 func effectScene() -> SKScene {
@@ -974,6 +996,124 @@ func writeLightingFixture() throws {
 }
 try writeLightingFixture()
 
+/// Lit sprites inside effect nodes, which SpriteKit lights in the image an effect node draws.
+func writeLitEffectFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Lighting")
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.1, alpha: 1)
+    func sprite(_ name: String, in parent: SKNode, at position: CGPoint, size: CGSize, normal: String? = nil,
+                mask: UInt32 = 1) {
+        let sprite = SKSpriteNode(texture: SKTexture(imageNamed: "white"), size: size)
+        sprite.name = name
+        sprite.position = CGPoint(x: position.x - parent.position.x, y: position.y - parent.position.y)
+        sprite.lightingBitMask = mask
+        sprite.normalTexture = normal.map { SKTexture(imageNamed: $0) }
+        parent.addChild(sprite)
+    }
+    // A plain lit sprite, then effect nodes holding one sprite, a sprite with a far marker that
+    // widens the image, and a normal-mapped sprite in a moved, faded effect node.
+    sprite("plain", in: scene, at: CGPoint(x: 180, y: 480), size: CGSize(width: 300, height: 220))
+    let single = SKEffectNode()
+    single.name = "single"
+    scene.addChild(single)
+    sprite("inside", in: single, at: CGPoint(x: 520, y: 480), size: CGSize(width: 300, height: 220))
+    let widened = SKEffectNode()
+    widened.name = "widened"
+    scene.addChild(widened)
+    sprite("widened sprite", in: widened, at: CGPoint(x: 220, y: 170), size: CGSize(width: 340, height: 240))
+    let marker = SKSpriteNode(color: NSColor(srgbRed: 0.9, green: 0.3, blue: 0.2, alpha: 1), size: CGSize(width: 12, height: 12))
+    marker.name = "marker"
+    marker.position = CGPoint(x: 470, y: 30)
+    widened.addChild(marker)
+    let moved = SKEffectNode()
+    moved.name = "moved"
+    moved.position = CGPoint(x: 700, y: 200)
+    moved.alpha = 0.9
+    scene.addChild(moved)
+    sprite("ridged", in: moved, at: CGPoint(x: 760, y: 220), size: CGSize(width: 320, height: 260), normal: "ridges")
+    for (name, position, falloff) in [("left", CGPoint(x: 330, y: 400), CGFloat(1)), ("right", CGPoint(x: 700, y: 260), 0.5)] {
+        let light = SKLightNode()
+        light.name = name
+        light.position = position
+        light.falloff = falloff
+        light.ambientColor = NSColor(white: 0.1, alpha: 1)
+        scene.addChild(light)
+    }
+    let archive = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: archive, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("lit-effects." + suffix))
+    }
+}
+try writeLitEffectFixture()
+
+/// Two lights' shadows from square, concave and untextured casters, over lit and unlit sprites.
+func writeShadowFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Lighting")
+    // An L: the left quarter and bottom quarter opaque, the rest transparent.
+    let corner = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bitmapFormat: .alphaNonpremultiplied, bytesPerRow: 256, bitsPerPixel: 32)!
+    for y in 0 ..< 64 {
+        for x in 0 ..< 64 {
+            let opaque: UInt8 = x < 16 || y >= 48 ? 255 : 0
+            for channel in 0 ..< 3 { corner.bitmapData![(y * 64 + x) * 4 + channel] = opaque == 0 ? 0 : 90 }
+            corner.bitmapData![(y * 64 + x) * 4 + 3] = opaque
+        }
+    }
+    try corner.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("corner.png"))
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.1, alpha: 1)
+    func sprite(_ name: String, _ image: String?, color: NSColor = .white, at position: CGPoint, size: CGSize,
+                z: CGFloat, lit: UInt32 = 0, casts: UInt32 = 0) {
+        let sprite = image.map { SKSpriteNode(texture: SKTexture(imageNamed: $0), size: size) }
+            ?? SKSpriteNode(color: color, size: size)
+        if image != nil, color != .white {
+            sprite.color = color
+            sprite.colorBlendFactor = 1
+        }
+        sprite.name = name
+        sprite.position = position
+        sprite.zPosition = z
+        sprite.lightingBitMask = lit
+        sprite.shadowCastBitMask = casts
+        scene.addChild(sprite)
+    }
+    sprite("ground", "white", at: CGPoint(x: 480, y: 320), size: CGSize(width: 940, height: 620), z: 0, lit: 3)
+    sprite("panel", nil, color: NSColor(white: 0.6, alpha: 1), at: CGPoint(x: 820, y: 150), size: CGSize(width: 200, height: 120),
+           z: 0.5)
+    sprite("block", "white", color: NSColor(srgbRed: 1, green: 0.6, blue: 0.2, alpha: 1), at: CGPoint(x: 420, y: 330),
+           size: CGSize(width: 70, height: 70), z: 1, casts: 1)
+    sprite("corner", "corner", at: CGPoint(x: 200, y: 260), size: CGSize(width: 90, height: 90), z: 1, casts: 3)
+    sprite("post", nil, color: NSColor(srgbRed: 0.3, green: 0.8, blue: 0.4, alpha: 1), at: CGPoint(x: 620, y: 330),
+           size: CGSize(width: 30, height: 120), z: 1, casts: 2)
+    sprite("above", nil, color: NSColor(srgbRed: 0.3, green: 0.4, blue: 1, alpha: 1), at: CGPoint(x: 560, y: 200),
+           size: CGSize(width: 120, height: 60), z: 5)
+    let lamp = SKLightNode()
+    lamp.name = "lamp"
+    lamp.position = CGPoint(x: 300, y: 420)
+    lamp.falloff = 0.8
+    lamp.ambientColor = NSColor(white: 0.2, alpha: 1)
+    lamp.categoryBitMask = 1
+    scene.addChild(lamp)
+    let red = SKLightNode()
+    red.name = "red"
+    red.position = CGPoint(x: 720, y: 500)
+    red.falloff = 0.5
+    red.lightColor = NSColor(srgbRed: 0.6, green: 0.6, blue: 1, alpha: 1)
+    red.shadowColor = NSColor(srgbRed: 0.8, green: 0, blue: 0, alpha: 0.6)
+    red.categoryBitMask = 2
+    scene.addChild(red)
+    let archive = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: archive, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("shadows." + suffix))
+    }
+}
+try writeShadowFixture()
+
 func writeShaderFixture() throws {
     let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Shaders")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1064,3 +1204,80 @@ func writeShaderFixture() throws {
     }
 }
 try writeShaderFixture()
+
+/// Shaders on an effect node's image, on emitter particles, and on a whole scene.
+func writeNodeShaderFixtures() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Shaders")
+    func content(in parent: SKNode) {
+        let stripes = SKSpriteNode(texture: SKTexture(imageNamed: "stripes"), size: CGSize(width: 240, height: 160))
+        stripes.name = "stripes"
+        stripes.position = CGPoint(x: 200, y: 450)
+        parent.addChild(stripes)
+        let block = SKSpriteNode(color: NSColor(srgbRed: 0.9, green: 0.2, blue: 0.4, alpha: 1), size: CGSize(width: 120, height: 120))
+        block.name = "block"
+        block.position = CGPoint(x: 330, y: 380)
+        block.alpha = 0.7
+        parent.addChild(block)
+    }
+    func archive(_ scene: SKScene, _ name: String) throws {
+        let plist = try tilePlist(scene)
+        for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+            try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+                .write(to: folder.appendingPathComponent(name + "." + suffix))
+        }
+    }
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.2, alpha: 1)
+    // The image flipped upside down with its colors turned, fading across.
+    let effect = SKEffectNode()
+    effect.name = "flipped"
+    effect.alpha = 0.8
+    effect.shader = SKShader(source: """
+        void main() {
+            vec4 color = texture2D(u_texture, vec2(v_tex_coord.x, 1.0 - v_tex_coord.y));
+            gl_FragColor = vec4(color.gbr, color.a) * (0.4 + 0.6 * v_tex_coord.x) * v_color_mix.a;
+        }
+        """)
+    scene.addChild(effect)
+    content(in: effect)
+    // One still particle, shaded by its texture coordinate and color.
+    let emitter = SKEmitterNode()
+    emitter.name = "sparks"
+    emitter.position = CGPoint(x: 700, y: 400)
+    emitter.particleTexture = SKTexture(imageNamed: "stripes")
+    emitter.particleSize = CGSize(width: 200, height: 160)
+    emitter.particleBirthRate = 600
+    emitter.numParticlesToEmit = 1
+    emitter.particleLifetime = 100
+    emitter.particleColor = NSColor(srgbRed: 0.3, green: 0.8, blue: 1, alpha: 1)
+    emitter.particleColorBlendFactor = 0.5
+    emitter.particleAlpha = 0.6
+    emitter.shader = SKShader(source: """
+        void main() {
+            vec4 color = SKDefaultShading();
+            gl_FragColor = vec4(color.rgb * vec3(v_tex_coord, 1.0), color.a);
+        }
+        """)
+    try archive(scene, "effect-shader")
+    // SKRenderer doesn't emit particles, so the emitter is only decoded, not compared.
+    let emitterScene = SKScene(size: CGSize(width: 960, height: 640))
+    emitterScene.addChild(emitter)
+    try archive(emitterScene, "emitter-shader")
+
+    // A whole scene drawn darker toward its edges and tinted by height.
+    let shaded = SKScene(size: CGSize(width: 960, height: 640))
+    shaded.anchorPoint = .zero
+    shaded.backgroundColor = NSColor(srgbRed: 0.2, green: 0.3, blue: 0.5, alpha: 1)
+    shaded.shouldEnableEffects = true
+    shaded.shader = SKShader(source: """
+        void main() {
+            vec4 color = texture2D(u_texture, v_tex_coord);
+            float edge = 1.0 - 0.8 * length(v_tex_coord - vec2(0.5));
+            gl_FragColor = vec4(color.rgb * edge * vec3(1.0, 0.7 + 0.3 * v_tex_coord.y, 1.0), color.a);
+        }
+        """)
+    content(in: shaded)
+    try archive(shaded, "scene-shader")
+}
+try writeNodeShaderFixtures()

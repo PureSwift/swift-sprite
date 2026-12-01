@@ -38,6 +38,30 @@ import SpriteGraph
         #expect(try sprite("bands").shader?.source.hasPrefix("precision mediump float;") == true)
     }
 
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresEffectNodeSceneAndEmitterShaders(format: String) throws {
+        func load(_ name: String) throws -> Node {
+            let archive = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("Shaders/\(name).\(format)")))
+            #expect(archive.usesShaders)
+            return try archive.makeNode(textureResolver: { _ in Texture(id: TextureID(rawValue: 1), textureSize: [64, 64]) })
+        }
+        let effectScene = try #require(try load("effect-shader") as? Scene)
+        let effect = try #require(effectScene.childNode(withName: "flipped") as? EffectNode)
+        #expect(effect.shader?.source.contains("1.0 - v_tex_coord.y") == true && effect.alpha == 0.8)
+        #expect(effectScene.shader == nil && !effectScene.shouldEnableEffects)
+
+        let emitter = try #require(try load("emitter-shader").childNode(withName: "sparks") as? ParticleEmitter)
+        #expect(emitter.shader?.source.contains("SKDefaultShading") == true)
+
+        let shaded = try #require(try load("scene-shader") as? Scene)
+        #expect(shaded.shouldEnableEffects && shaded.shader?.source.contains("length(v_tex_coord") == true)
+        #expect(shading(shaded.makeFrame(viewportSize: [960, 640])))
+    }
+
+    func shading(_ frame: SpriteFrame) -> Bool {
+        frame.batches.count == 1 && { if case .custom = frame.batches[0].shader { true } else { false } }()
+    }
+
     /// The fixture with each shader's source replaced by a file name, as `SKShader(fileNamed:)`
     /// archives a shader without the file in its bundle.
     func archiveNamingShaderFiles() throws -> Data {

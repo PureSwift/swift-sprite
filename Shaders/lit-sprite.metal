@@ -7,6 +7,7 @@ struct Lighting {
     float4 lights[16];
     float4 normalMapping;
     float4 parameters;
+    float4 distanceScale;
 };
 
 struct FragmentIn {
@@ -35,7 +36,8 @@ fragment float4 main0(FragmentIn in [[stage_in]], constant Lighting& lighting [[
     int count = int(parameters.z);
     for (int index = 0; index < count; index++) {
         float4 placement = lighting.lights[2 * index];
-        float3 toLight = float3(placement.x - in.position.x, in.position.y - placement.y, lighting.ambient.a);
+        float3 toLight = float3((placement.x - in.position.x) * lighting.distanceScale.x,
+                                (in.position.y - placement.y) * lighting.distanceScale.y, lighting.ambient.a);
         float distance = length(toLight);
         float3 direction = toLight / distance;
         float ratio = placement.z / distance;

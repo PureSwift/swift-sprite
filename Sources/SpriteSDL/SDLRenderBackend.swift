@@ -17,12 +17,17 @@ public final class SDLRenderBackend: SpriteRenderBackend {
     private var screenChannelTextures: [TextureID?: [SDLTexture]] = [:]
     // Render targets for a frame's offscreen layers, reused from frame to frame.
     private var layerTargets: [SDLTexture] = []
+    // The same targets, for drawing them with shaders.
+    private var layerTargetPointers: [UnsafeMutablePointer<SDL_Texture>] = []
     private var layerTargetSize: Vector2 = .zero
     // Renderers without custom blend modes add into layers without accumulating alpha.
     private var supportsLayerAddBlendMode = true
     // Lit sprites draw through SDL's GPU renderer; elsewhere they draw unlit.
     private var litSpriteShader: LitSpriteShader?
     private var checkedLitSpriteShader = false
+    // Shadows draw through SDL's GPU renderer, or OpenGL; elsewhere they aren't drawn.
+    private var shadowShader: ShadowShader?
+    private var checkedShadowShader = false
     // Custom shaders, and lighting too, run in SDL's OpenGL renderer.
     private var openGLShading: OpenGLShading?
     private var checkedOpenGLShading = false
@@ -47,7 +52,9 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         screenTextures.removeAll()
         screenChannelTextures.removeAll()
         layerTargets.removeAll()
+        layerTargetPointers.removeAll()
         litSpriteShader = nil
+        shadowShader = nil
         openGLShading = nil
         whiteTexture = nil
         textures.removeAll()
@@ -105,14 +112,19 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         let size = drawableSize
         if layerTargetSize != size {
             layerTargets.removeAll()
+            layerTargetPointers.removeAll()
             layerTargetSize = size
         }
         for (index, layer) in frame.layers.enumerated() {
             if index == layerTargets.count {
-                let target = try SDLTexture(renderer: renderer, format: .rgba32, access: .target,
-                    width: max(1, Int(size.x)), height: max(1, Int(size.y)))
+                guard let pointer = window.rawRenderer.flatMap({ SDL_CreateTexture($0, SDL_PIXELFORMAT_ABGR8888,
+                          SDL_TEXTUREACCESS_TARGET, Int32(max(1, size.x)), Int32(max(1, size.y))) }) else {
+                    throw SDLError("render", message: "Cannot create a layer render target")
+                }
+                let target = SDLTexture(unsafePointer: pointer)
                 try target.setScaleMode(.nearest)
                 layerTargets.append(target)
+                layerTargetPointers.append(pointer)
             }
             try renderer.setTarget(layerTargets[index])
             try renderer.setDrawColorFloat(red: 0, green: 0, blue: 0, alpha: 0)
@@ -146,6 +158,18 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         for batch in frame.batches where !batch.indexRange.isEmpty {
             let texture: SDLTexture?
             let vertices: [SDLRenderer.Vertex]
+            if case let .shadow(shadow) = batch.shader {
+                try drawShadows(batch, shadow, of: frame, intoLayer: intoLayer)
+                continue
+            }
+            // An effect node's or scene's image drawn with a shader.
+            if let layer = batch.texture.layerIndex, case .custom = batch.shader,
+               layerTargetPointers.indices.contains(layer), let shading = openGLShader(),
+               shading.drawImage(batch, of: frame, image: layerTargetPointers[layer], imageSize: layerTargetSize,
+                   size: intoLayer ? layerTargetSize : drawableSize, intoTexture: intoLayer,
+                   pixels: { self.texturePixels[$0] }, filtering: { self.textureFiltering[$0] ?? .linear }) {
+                continue
+            }
             if let layer = batch.texture.layerIndex {
                 // An offscreen layer, already premultiplied, as are the composite's vertex colors.
                 // Its quad is a pixel-aligned rectangle, copied rather than drawn as triangles so
@@ -240,6 +264,33 @@ public final class SDLRenderBackend: SpriteRenderBackend {
             try renderer.drawGeometry(texture: texture, vertices: vertices, indices: indexBuffer)
             if lit { litSpriteShader?.end() }
         }
+    }
+
+    /// Draws a light's shadows from the layer of casters the batch is textured with, if the
+    /// renderer runs shaders.
+    private func drawShadows(_ batch: DrawBatch, _ shadow: ShadowCasting, of frame: SpriteFrame, intoLayer: Bool) throws {
+        guard let layer = batch.texture.layerIndex, layerTargets.indices.contains(layer) else { return }
+        let size = intoLayer ? layerTargetSize : drawableSize
+        if let shading = openGLShader() {
+            _ = shading.drawShadows(batch, of: frame, casters: layerTargetPointers[layer], size: size, intoTexture: intoLayer)
+            return
+        }
+        if !checkedShadowShader {
+            checkedShadowShader = true
+            shadowShader = window.rawRenderer.flatMap(ShadowShader.init(renderer:))
+        }
+        guard let shader = shadowShader, shader.begin(shadow, size: size) else { return }
+        defer { shader.end() }
+        let casters = layerTargets[layer]
+        // Casters' edges are found between pixels, where coverage crosses a half.
+        try casters.setScaleMode(.linear)
+        defer { try? casters.setScaleMode(.nearest) }
+        try casters.setBlendMode([.alpha])
+        try casters.setColorModulation(red: UInt8(255), green: 255, blue: 255)
+        try casters.setAlphaModulation(UInt8(255))
+        indexBuffer.removeAll(keepingCapacity: true)
+        indexBuffer.append(contentsOf: frame.indices[batch.indexRange].map { Int32(bitPattern: $0) })
+        try window.renderer.drawGeometry(texture: casters, vertices: vertexBuffer, indices: indexBuffer)
     }
 
     /// The lit sprite shader, made the first time a lit sprite draws, if the renderer runs it.

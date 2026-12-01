@@ -35,6 +35,16 @@ public struct RenderContext {
     /// The scene's lights this frame, for lit sprites.
     var lights: [SceneLight] = []
 
+    /// The images effect nodes drew this frame: the layer, the size of the pixels it covers,
+    /// and the effect node's place in the tree, counting parents before their children.
+    var effectImages: [(layer: Int, size: Vector2, order: Int)] = []
+
+    /// Effect nodes visited so far this frame.
+    var effectCount = 0
+
+    /// Lights' shadows this frame.
+    var shadows: [SceneShadow] = []
+
     /// The scene's ``Scene/elapsedTime`` this frame, which custom shaders read as `u_time`.
     public internal(set) var time: Double = 0
 

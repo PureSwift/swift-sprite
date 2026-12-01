@@ -60,19 +60,26 @@ import SpriteCore
         scene.speed = 2
         parent.speed = 2
         map.speed = 0.5
+        // As in SpriteKit, the first update shows the first frame and the next changes it.
         scene.advance(by: .milliseconds(500))
-        #expect(displayed() == second.id)
+        #expect(displayed() == texture.id)
         for node in [scene as Node, parent, map] {
             node.isPaused = true
             scene.advance(by: .milliseconds(500))
-            #expect(displayed() == second.id)
+            #expect(displayed() == texture.id)
             node.isPaused = false
         }
         map.speed = 0
         scene.advance(by: .seconds(1))
-        #expect(displayed() == second.id)
+        #expect(displayed() == texture.id)
         map.speed = 0.5
-        scene.advance(by: .milliseconds(500))
+        scene.advance(by: .milliseconds(100))
+        #expect(displayed() == second.id)
+        // Then a frame lasts a second of the map's time: half a second of the scene's, at twice
+        // the speed, counted from the change.
+        scene.advance(by: .milliseconds(250))
+        #expect(displayed() == second.id)
+        scene.advance(by: .milliseconds(250))
         #expect(displayed() == texture.id)
     }
 
