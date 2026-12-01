@@ -1,6 +1,7 @@
 import Foundation
 import SpriteCore
 import SpriteGraph
+import SpritePhysics
 
 public enum SceneArchiveError: Error, Equatable, Sendable {
     case invalid(String)
@@ -104,7 +105,10 @@ public struct SpriteKitSceneArchive: Sendable {
         var shader: ArchiveShader?
         var attributeValues: [String: [Float]] = [:]
         var autoplayLooped = true
-        var scaledHierarchy = false
+        /// The product of the ancestors' scales, which SpriteKit scales the node's body by.
+        var ancestorScale = Vector2.one
+        /// The archive reference of the node's physics body, which joints name it by.
+        var physicsBodyID: Int?
     }
 
     private let rootID: Int
@@ -153,7 +157,7 @@ public struct SpriteKitSceneArchive: Sendable {
         var actionDecoder = ArchiveActionDecoder(graph: graph)
         var diagnostics: [String] = []
 
-        func visit(_ id: Int, depth: Int, scaledAncestor: Bool = false) throws {
+        func visit(_ id: Int, depth: Int, ancestorScale: Vector2 = .one) throws {
             guard depth < 128, seen.count < 100_000, seen.insert(id).inserted else {
                 throw SceneArchiveError.invalid("Cyclic, shared, or excessively deep node hierarchy")
             }
@@ -240,19 +244,18 @@ public struct SpriteKitSceneArchive: Sendable {
             record.attributeValues = attributeValues
             record.actions = try actionDecoder.actions(fields)
             if let body = fields["_PKPhysicsBody"], try !graph.isNull(body) {
-                guard seenBodies.insert(try graph.reference(body, field: "_PKPhysicsBody")).inserted else {
+                let bodyID = try graph.reference(body, field: "_PKPhysicsBody")
+                guard seenBodies.insert(bodyID).inserted else {
                     throw SceneArchiveError.invalid("Physics body shared by multiple nodes")
                 }
+                record.physicsBodyID = bodyID
                 record.physicsBody = try ArchivePhysicsBody(body, graph: graph)
             }
             record.name = try graph.string(fields["_name"])
             record.position = try graph.vector(fields["_position"], default: .zero)
             record.scale = try Vector2(graph.number(fields["_xScale"], default: 1), graph.number(fields["_yScale"], default: 1))
-            let scaled = scaledAncestor || record.scale != .one
-            record.scaledHierarchy = scaled
-            if record.physicsBody != nil, scaled {
-                throw SceneArchiveError.unsupported("Physics bodies under scaled nodes")
-            }
+            // SpriteKit scales a body by its node's ancestors, not by the node's own scale.
+            record.ancestorScale = ancestorScale
             record.rotation = try graph.number(fields["_zRotation"], default: 0)
             record.zPosition = try graph.number(fields["_zPosition"], default: 0)
             record.alpha = try graph.number(fields["_opacity"], default: 1)
@@ -385,7 +388,9 @@ public struct SpriteKitSceneArchive: Sendable {
                 record.textureRect = texture.rect
             }
             records.append(record)
-            for child in record.children { try visit(child, depth: depth + 1, scaledAncestor: scaled) }
+            for child in record.children {
+                try visit(child, depth: depth + 1, ancestorScale: ancestorScale * record.scale)
+            }
         }
         try visit(graph.rootID, depth: 0)
         for record in records {
@@ -431,7 +436,7 @@ public struct SpriteKitSceneArchive: Sendable {
         var references: [String: SpriteKitSceneArchive] = [:]
         var activeReferences = Set<String>()
         var remainingNodes = 100_000
-        func build(_ archive: SpriteKitSceneArchive, depth: Int, inheritedScale: Bool) throws -> Node {
+        func build(_ archive: SpriteKitSceneArchive, depth: Int, inheritedScale: Vector2) throws -> Node {
             guard depth < 32, archive.records.count <= remainingNodes else {
                 throw SceneArchiveError.invalid("Excessive reference expansion")
             }
@@ -442,9 +447,6 @@ public struct SpriteKitSceneArchive: Sendable {
             // Nodes that share a shader in the archive share one here.
             var shaders: [Int: Shader] = [:]
             for record in records {
-                if inheritedScale, record.physicsBody != nil {
-                    throw SceneArchiveError.unsupported("Physics bodies under scaled reference nodes")
-                }
                 var texture: Texture?
                 if let reference = record.texture { texture = try resolveTexture(reference, rect: record.textureRect) }
                 let node: Node
@@ -580,7 +582,7 @@ public struct SpriteKitSceneArchive: Sendable {
                 node.isHidden = record.hidden
                 node.isPaused = record.paused
                 node.speed = record.speed
-                node.physicsBody = record.physicsBody?.makeBody()
+                node.physicsBody = record.physicsBody?.makeBody(scale: inheritedScale * record.ancestorScale)
                 for action in record.actions {
                     let resolved = try action.action.makeAction(texture: { try resolveTexture($0.reference, rect: $0.rect) },
                         sound: { name in
@@ -621,12 +623,31 @@ public struct SpriteKitSceneArchive: Sendable {
                 }
                 guard let resolved = references[name] else { throw SceneArchiveError.missingReference(name) }
                 let child = try build(resolved, depth: depth + 1,
-                    inheritedScale: inheritedScale || record.scaledHierarchy)
+                    inheritedScale: inheritedScale * record.ancestorScale * record.scale)
                 parent.addChild(child)
+            }
+            // Joints connect bodies where the archive placed them, in the scene's coordinates.
+            if depth == 0, let scene = nodes[rootID] as? Scene,
+               let joints = records.first(where: { $0.id == rootID })?.physicsWorld?.joints, !joints.isEmpty {
+                var bodies: [Int: PhysicsBody] = [:]
+                for record in records {
+                    guard let id = record.physicsBodyID, let node = nodes[record.id], let body = node.physicsBody else { continue }
+                    let origin = scene.convert(.zero, from: node)
+                    let tip = scene.convert(Vector2(1, 0), from: node)
+                    body.position = origin
+                    body.rotation = atan2f(tip.y - origin.y, tip.x - origin.x)
+                    bodies[id] = body
+                }
+                for joint in joints {
+                    guard let a = bodies[joint.bodyA], let b = bodies[joint.bodyB] else {
+                        throw SceneArchiveError.invalid("Joint body missing from the scene")
+                    }
+                    scene.physicsWorld.add(joint.makeJoint(bodyA: a, bodyB: b))
+                }
             }
             guard let root = nodes[rootID] else { throw SceneArchiveError.invalid("Missing root") }
             return root
         }
-        return try build(self, depth: 0, inheritedScale: false)
+        return try build(self, depth: 0, inheritedScale: .one)
     }
 }
