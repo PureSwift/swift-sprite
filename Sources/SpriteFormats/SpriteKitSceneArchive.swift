@@ -164,9 +164,18 @@ public struct SpriteKitSceneArchive: Sendable {
                 }
             }
             let constraints = try graph.array(fields["_constraints"]).map { try ArchiveConstraint($0, graph: graph) }
-            // Sprites can draw with shaders; effect nodes, scenes and emitters can't yet.
-            if className != "SKSpriteNode", try !graph.isEmpty(fields["_shader"]) {
-                throw SceneArchiveError.unsupported("\(className)._shader")
+            // Sprites, emitters, effect nodes and scenes can draw with shaders.
+            var shader: ArchiveShader?
+            var attributeValues: [String: [Float]] = [:]
+            if try !graph.isEmpty(fields["_shader"]) {
+                guard ["SKSpriteNode", "SKEmitterNode", "SKEffectNode", "SKScene"].contains(className) else {
+                    throw SceneArchiveError.unsupported("\(className)._shader")
+                }
+                shader = try ArchiveShader(fields["_shader"]!, graph: graph)
+                for name in shader?.zeroedUniforms ?? [] {
+                    diagnostics.append("Object \(id): shader uniform \(name) is zero, as SpriteKit decodes vec4 uniforms.")
+                }
+                attributeValues = try ArchiveShader.attributeValues(fields["_attributeValues"], graph: graph)
             }
             for key in ["_filter", "_warpGeometry", "_attributedText"] {
                 guard try graph.isEmpty(fields[key]) else {
@@ -205,6 +214,8 @@ public struct SpriteKitSceneArchive: Sendable {
             var record = Record(id: id, className: className)
             record.constraints = constraints
             record.effectsEnabled = effectsEnabled
+            record.shader = shader
+            record.attributeValues = attributeValues
             record.actions = try actionDecoder.actions(fields)
             if let body = fields["_PKPhysicsBody"], try !graph.isNull(body) {
                 guard seenBodies.insert(try graph.reference(body, field: "_PKPhysicsBody")).inserted else {
@@ -269,13 +280,6 @@ public struct SpriteKitSceneArchive: Sendable {
                 record.light = try ArchiveLight(fields, graph: graph)
             case "SKSpriteNode":
                 record.lightingBitMask = try graph.bitMask(fields["_lightingBitMask"], default: 0)
-                if let shader = fields["_shader"], try !graph.isNull(shader) {
-                    record.shader = try ArchiveShader(shader, graph: graph)
-                    for name in record.shader?.zeroedUniforms ?? [] {
-                        diagnostics.append("Object \(id): shader uniform \(name) is zero, as SpriteKit decodes vec4 uniforms.")
-                    }
-                    record.attributeValues = try ArchiveShader.attributeValues(fields["_attributeValues"], graph: graph)
-                }
                 if try !graph.isNull(fields["_normalTexture"]) {
                     let normal = try ArchiveTexture(fields["_normalTexture"]!, graph: graph)
                     record.normalTexture = normal.reference
@@ -422,25 +426,6 @@ public struct SpriteKitSceneArchive: Sendable {
                     if let reference = record.normalTexture {
                         sprite.normalTexture = try resolveTexture(reference, rect: record.normalTextureRect)
                     }
-                    if let archived = record.shader {
-                        if shaders[archived.id] == nil {
-                            var source = archived.source
-                            if source == nil, let name = archived.fileName {
-                                if shaderSources[name] == nil {
-                                    guard let resolved = try shaderResolver(name) else {
-                                        throw SceneArchiveError.missingShader(name)
-                                    }
-                                    shaderSources[name] = resolved
-                                }
-                                source = shaderSources[name]
-                            }
-                            shaders[archived.id] = try archived.makeShader(source: source ?? "") {
-                                try resolveTexture($0.reference, rect: $0.rect)
-                            }
-                        }
-                        sprite.shader = shaders[archived.id]
-                        sprite.attributeValues = archived.attributeValues(record.attributeValues)
-                    }
                     node = sprite
                 case "SKLabelNode":
                     if fonts[record.fontName] == nil, !record.text.isEmpty {
@@ -491,6 +476,41 @@ public struct SpriteKitSceneArchive: Sendable {
                     audio.autoplayLooped = record.autoplayLooped
                     node = audio
                 default: node = Node()
+                }
+                if let archived = record.shader {
+                    if shaders[archived.id] == nil {
+                        var source = archived.source
+                        if source == nil, let name = archived.fileName {
+                            if shaderSources[name] == nil {
+                                guard let resolved = try shaderResolver(name) else {
+                                    throw SceneArchiveError.missingShader(name)
+                                }
+                                shaderSources[name] = resolved
+                            }
+                            source = shaderSources[name]
+                        }
+                        shaders[archived.id] = try archived.makeShader(source: source ?? "") {
+                            try resolveTexture($0.reference, rect: $0.rect)
+                        }
+                    }
+                    let shader = shaders[archived.id]
+                    let values = archived.attributeValues(record.attributeValues)
+                    switch node {
+                    case let sprite as Sprite:
+                        sprite.shader = shader
+                        sprite.attributeValues = values
+                    case let emitter as ParticleEmitter:
+                        emitter.shader = shader
+                        emitter.attributeValues = values
+                    case let effect as EffectNode:
+                        effect.shader = shader
+                        effect.attributeValues = values
+                    case let scene as Scene:
+                        scene.shader = shader
+                        scene.shouldEnableEffects = record.effectsEnabled
+                        scene.attributeValues = values
+                    default: break
+                    }
                 }
                 node.name = record.name
                 node.position = record.position
