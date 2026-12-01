@@ -13,7 +13,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype) and shapes text with [swift-harfbuzz](https://github.com/PureSwift/swift-harfbuzz), and `FontCatalog` finds faces by PostScript or family name in font folders. |
-| `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+), with lit sprites drawn by a fragment shader on SDL's GPU renderer. |
+| `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+), with lit sprites drawn by a fragment shader on SDL's GPU renderer, and custom shaders and lighting on its OpenGL renderer. |
 | `SpriteAudio` | Sound playback through SDL_mixer: `AudioPlayer` decodes WAV, AIFF, MP3, Ogg Vorbis and FLAC files and mixes overlapping plays, and `SceneAudioPlayer` plays a scene's audio nodes. |
 | `sprite-viewer` | SDL3 demo and inspector for scenes and the batch renderer. |
 
@@ -167,11 +167,53 @@ it to a mean channel difference of 0.70. Up to 8 lights reach a sprite. Shadows 
 
 Lighting needs a fragment shader, which SDL runs on its GPU renderer from SDL 3.4; the shader
 ships for Metal and Vulkan (SPIR-V), so Direct3D 12 draws lit sprites unlit. `SDLRenderBackend` windows use that renderer when SDL offers it,
-unless `SDL_RENDER_DRIVER` chooses another; elsewhere, as with the software renderer, lit
-sprites draw unlit. On macOS the tutorial scenes compare with SpriteKit on the GPU renderer as
+unless `SDL_RENDER_DRIVER` chooses another or the window prefers another with
+`preferredRenderDriver`. SDL's OpenGL renderer lights sprites too, with the same shader in
+GLSL 1.20 (see [Custom shaders](#custom-shaders)), and matches SpriteKit as closely; elsewhere,
+as with the software renderer, lit sprites draw unlit. On macOS the tutorial scenes compare with SpriteKit on the GPU renderer as
 they did on SDL's Metal renderer, within 0.13 of each scene's mean difference. The shader's source is in `Shaders/`, in GLSL for SPIR-V and in Metal;
 `Scripts/compile-shaders.sh` compiles and embeds them (it needs `glslangValidator`,
 `brew install glslang`).
+
+### Custom shaders
+
+A sprite's `shader` replaces its default shading with a fragment shader in SpriteKit's dialect
+of GLSL, like `SKShader`:
+
+```swift
+let ripple = Shader(source: """
+    void main() {
+        vec2 uv = v_tex_coord + vec2(sin(v_tex_coord.y * 30.0 + u_time * 4.0) * u_amount, 0.0);
+        gl_FragColor = texture2D(u_texture, uv) * v_color_mix * a_strength;
+    }
+    """, uniforms: [ShaderUniform(name: "u_amount", value: .float(0.01))],
+    attributes: [ShaderProgram.Declaration(name: "a_strength", type: .float)])
+water.shader = ripple
+water.setValue(.float(0.8), forAttribute: "a_strength")
+ripple.uniform(named: "u_amount")?.value = .float(0.02)
+```
+
+The source reads SpriteKit's inputs, measured from SpriteKit: `u_texture`, the sprite's texture
+with premultiplied color; `v_tex_coord`, its texture coordinate (within an atlas, the atlas's)
+with y running up; `v_color_mix`, the sprite's color mixed by its color blend factor, times its
+alpha, premultiplied; `u_time`, the scene's `elapsedTime` in seconds; and `SKDefaultShading()`,
+the color SpriteKit would draw. Uniforms (floats, vectors, matrices and textures) and
+per-sprite attributes are used by name without declaring them. `gl_FragColor` is premultiplied
+and blends with the sprite's blend mode as SpriteKit blends shader output. As in SpriteKit, a
+shader that doesn't compile, including one with a `precision` statement, draws the sprite with
+its default shading, and the compile error is printed. Sprites with the same shader and values
+batch together.
+
+Custom shaders run on SDL's OpenGL renderer, which sprites draw through around SDL's own
+drawing: SDL draws what it has queued and forgets its OpenGL state, the batch draws with its
+program, and SDL sets its state again. Windows choose it with
+`SDLWindow(..., preferredRenderDriver: "opengl")`; `sprite-viewer` does when an archive has
+shaders. Other renderers draw shaded sprites with their default shading. A fixture with
+textured and untextured sprites, float and matrix uniforms, a texture uniform, attributes,
+additive blending and a shader that fails to compile matches SpriteKit to a mean channel
+difference of 0.08 on macOS and on Linux. `SKRenderer`, which the comparison renders with,
+always gives `u_time` as zero; in an `SKView` it counts seconds from when the scene is
+presented. Shape, effect node, emitter and scene shaders aren't supported yet.
 
 ### Effect nodes
 
@@ -373,7 +415,12 @@ has no reach actions; limits other than SpriteKit's unrestricted defaults are re
 their reference nodes and targets in the archive. Effect nodes are restored with their blend
 mode and whether effects are enabled; a scene with effects enabled but no filter draws as usual.
 Light nodes and sprites' lighting masks and normal maps are restored; shadow masks are
-reported in `diagnostics`, as shadows aren't drawn. Filters, shaders, attributed labels,
+reported in `diagnostics`, as shadows aren't drawn. Sprite shaders are restored with their
+uniforms, attributes and each sprite's attribute values, sharing one `Shader` where the archive
+does; a shader archived by file name is read through `makeNode`'s `shaderResolver`, and
+`sprite-viewer` finds `.fsh` files in the scene's resource folders. As SpriteKit decodes `vec4`
+uniforms as zero, so does the loader, noting each in `diagnostics`. Filters, other nodes'
+shaders, attributed labels,
 embedded image data, and rotated/trimmed
 textures are unsupported.
 User data is omitted with entries in `diagnostics`.
@@ -692,8 +739,8 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 58 checks cover custom classes, references, effect nodes, lit sprites without
-shaders, sound actions and audio nodes
+audio driver, its 59 checks cover custom classes, references, effect nodes, lit and shaded sprites
+without shaders, sound actions and audio nodes
 (played, missing and muted), screenshots, screen blending, source/compiled atlases,
 asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
