@@ -114,6 +114,14 @@ def main():
         pixel = png_pixel(screen, 100, 600)
         if any(abs(value - expected) > 2 for value, expected in zip(pixel, (208, 123, 80, 255))):
             raise RuntimeError(f'Screen blending drew {pixel} instead of (208, 123, 80, 255)')
+        # Effect nodes flatten their children: in a half-transparent group the blue square hides
+        # the red one where they overlap, as in SpriteKit, instead of both showing through.
+        effects = root / 'effects.png'
+        check('effect nodes', scene_options(archives / 'effect-nodes.sks') + ['--screenshot', effects])
+        for label, point, expected in [('plain node', (80, 80), (64, 32, 127)), ('effect node', (240, 80), (0, 64, 127))]:
+            pixel = png_pixel(effects, *point)[:3]
+            if any(abs(value - target) > 2 for value, target in zip(pixel, expected)):
+                raise RuntimeError(f'{label} overlap drew {pixel} instead of {expected}')
         check('screenshot requires frames', ['--shapes', '--screenshot', screenshot], '--screenshot requires')
         check('screenshot requires path', ['--shapes', '--frames', '3', '--screenshot'], '--screenshot requires')
 

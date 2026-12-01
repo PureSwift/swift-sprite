@@ -142,9 +142,15 @@ open class Scene: Node {
         }
         context.batcher.sortMode = ignoresSiblingOrder ? .textureGrouped : .preserveOrder
         let view = viewTransform(viewportSize: viewport)
+        context.viewTransform = view
+        context.viewportSize = viewport
+        context.layers = []
         // The scene's own transform is the root; children are drawn relative to it.
         render(into: &context, parentTransform: .identity, parentAlpha: 1, parentZ: 0)
-        return context.batcher.makeFrame(viewTransform: view)
+        var frame = context.batcher.makeFrame(viewTransform: view)
+        frame.layers = context.layers
+        context.layers = []
+        return frame
     }
 
     /// Advances the scene, then renders and presents it through `backend`.

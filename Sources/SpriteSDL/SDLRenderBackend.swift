@@ -1,3 +1,4 @@
+import CSDL3
 import SDL3Swift
 import SpriteCore
 
@@ -14,6 +15,11 @@ public final class SDLRenderBackend: SpriteRenderBackend {
     // Renderers without custom blend modes (SDL's software renderer) draw screen in passes.
     private var supportsScreenBlendMode = true
     private var screenChannelTextures: [TextureID?: [SDLTexture]] = [:]
+    // Render targets for a frame's offscreen layers, reused from frame to frame.
+    private var layerTargets: [SDLTexture] = []
+    private var layerTargetSize: Vector2 = .zero
+    // Renderers without custom blend modes add into layers without accumulating alpha.
+    private var supportsLayerAddBlendMode = true
     private var nextTextureID: UInt32 = 1
     private var vertexBuffer: [SDLRenderer.Vertex] = []
     private var indexBuffer: [Int32] = []
@@ -22,7 +28,8 @@ public final class SDLRenderBackend: SpriteRenderBackend {
     /// Reading pixels back is slow; enable it only for screenshots.
     public var capturesFrames = false
 
-    /// The most recent frame read back while ``capturesFrames`` is set, as RGBA8 from the render target.
+    /// The most recent frame read back while ``capturesFrames`` is set, as opaque RGBA8 from the
+    /// render target, as the window shows it.
     public private(set) var capturedFrame: PixelBuffer?
 
     public init(window: SDLWindow) {
@@ -33,6 +40,7 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         // Textures must be destroyed before the window releases its renderer.
         screenTextures.removeAll()
         screenChannelTextures.removeAll()
+        layerTargets.removeAll()
         whiteTexture = nil
         textures.removeAll()
     }
@@ -81,9 +89,40 @@ public final class SDLRenderBackend: SpriteRenderBackend {
 
     public func render(_ frame: SpriteFrame, clearColor: Color) throws {
         let renderer = window.renderer
+        // Offscreen layers first, each into a transparent render target the size of the window.
+        let size = drawableSize
+        if layerTargetSize != size {
+            layerTargets.removeAll()
+            layerTargetSize = size
+        }
+        for (index, layer) in frame.layers.enumerated() {
+            if index == layerTargets.count {
+                let target = try SDLTexture(renderer: renderer, format: .rgba32, access: .target,
+                    width: max(1, Int(size.x)), height: max(1, Int(size.y)))
+                try target.setScaleMode(.nearest)
+                layerTargets.append(target)
+            }
+            try renderer.setTarget(layerTargets[index])
+            try renderer.setDrawColorFloat(red: 0, green: 0, blue: 0, alpha: 0)
+            try renderer.clear()
+            try draw(layer.frame, intoLayer: true)
+        }
+        if !frame.layers.isEmpty { try renderer.setTarget(nil) }
         try renderer.setDrawColorFloat(red: clearColor.red, green: clearColor.green,
             blue: clearColor.blue, alpha: clearColor.alpha)
         try renderer.clear()
+        try draw(frame, intoLayer: false)
+        if capturesFrames {
+            capturedFrame = try Self.pixels(of: renderer.readPixels().converted(to: .rgba32))
+        }
+        renderer.present()
+    }
+
+    /// Draws a frame's batches into the current render target. Layers hold premultiplied
+    /// color: drawing into one, additive blending also adds alpha so that what it adds shows,
+    /// and drawing one uses premultiplied blending.
+    private func draw(_ frame: SpriteFrame, intoLayer: Bool) throws {
+        let renderer = window.renderer
         vertexBuffer.removeAll(keepingCapacity: true)
         for vertex in frame.vertices {
             vertexBuffer.append(SDLRenderer.Vertex(x: vertex.position.x, y: vertex.position.y,
@@ -95,7 +134,46 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         for batch in frame.batches where !batch.indexRange.isEmpty {
             let texture: SDLTexture?
             let vertices: [SDLRenderer.Vertex]
-            if batch.blendMode == .screen {
+            if let layer = batch.texture.layerIndex {
+                // An offscreen layer, already premultiplied, as are the composite's vertex colors.
+                // Its quad is a pixel-aligned rectangle, copied rather than drawn as triangles so
+                // that renderers without premultiplied triangle blending (software) blend it too.
+                guard layerTargets.indices.contains(layer) else { continue }
+                let target = layerTargets[layer]
+                switch batch.blendMode {
+                case .screen:
+                    do {
+                        try layerTargets[layer].setBlendMode(Self.screenBlendMode)
+                    } catch {
+                        // Without custom blend modes, screen is approximated by addition.
+                        try layerTargets[layer].setBlendMode([.additivePremultiplied])
+                    }
+                case .alpha: try layerTargets[layer].setBlendMode([.alphaPremultiplied])
+                case .add: try layerTargets[layer].setBlendMode([.additivePremultiplied])
+                case .multiply: try layerTargets[layer].setBlendMode([.multiply])
+                case .replace: try layerTargets[layer].setBlendMode([])
+                }
+                let corners = frame.indices[batch.indexRange].map { frame.vertices[Int($0)] }
+                guard let first = corners.first else { continue }
+                var low = first, high = first
+                for corner in corners {
+                    low.position = Vector2(min(low.position.x, corner.position.x), min(low.position.y, corner.position.y))
+                    low.texCoord = Vector2(min(low.texCoord.x, corner.texCoord.x), min(low.texCoord.y, corner.texCoord.y))
+                    high.position = Vector2(max(high.position.x, corner.position.x), max(high.position.y, corner.position.y))
+                    high.texCoord = Vector2(max(high.texCoord.x, corner.texCoord.x), max(high.texCoord.y, corner.texCoord.y))
+                }
+                let size = layerTargetSize
+                let tint = first.color
+                func byte(_ value: Float) -> UInt8 { UInt8((max(0, min(1, value)) * 255).rounded()) }
+                try target.setColorModulation(red: byte(tint.red), green: byte(tint.green), blue: byte(tint.blue))
+                try target.setAlphaModulation(byte(tint.alpha))
+                try renderer.copy(target,
+                    source: SDL_FRect(x: low.texCoord.x * size.x, y: low.texCoord.y * size.y,
+                        w: (high.texCoord.x - low.texCoord.x) * size.x, h: (high.texCoord.y - low.texCoord.y) * size.y),
+                    destination: SDL_FRect(x: low.position.x, y: low.position.y,
+                        w: high.position.x - low.position.x, h: high.position.y - low.position.y))
+                continue
+            } else if batch.blendMode == .screen {
                 guard supportsScreenBlendMode else {
                     try drawScreenInPasses(batch, of: frame)
                     continue
@@ -120,19 +198,31 @@ public final class SDLRenderBackend: SpriteRenderBackend {
                 vertices = screenVertices ?? []
             } else {
                 texture = textures[batch.texture]
-                let blend = Self.blendMode(batch.blendMode)
-                if let texture { try texture.setBlendMode(blend) }
-                else { try renderer.setDrawBlendMode(blend) }
                 vertices = vertexBuffer
+                if intoLayer, batch.blendMode == .add, supportsLayerAddBlendMode {
+                    do {
+                        if let texture { try texture.setBlendMode(Self.layerAddBlendMode) }
+                        else { try renderer.setDrawBlendMode(Self.layerAddBlendMode) }
+                    } catch {
+                        supportsLayerAddBlendMode = false
+                    }
+                }
+                if !intoLayer || batch.blendMode != .add || !supportsLayerAddBlendMode {
+                    let blend = Self.blendMode(batch.blendMode)
+                    if let texture { try texture.setBlendMode(blend) }
+                    else { try renderer.setDrawBlendMode(blend) }
+                }
             }
             indexBuffer.removeAll(keepingCapacity: true)
             indexBuffer.append(contentsOf: frame.indices[batch.indexRange].map { Int32(bitPattern: $0) })
             try renderer.drawGeometry(texture: texture, vertices: vertices, indices: indexBuffer)
         }
-        if capturesFrames {
-            capturedFrame = try Self.pixels(of: renderer.readPixels().converted(to: .rgba32))
-        }
-        renderer.present()
+    }
+
+    /// Additive color, as `.additive`, that also adds alpha, for drawing into a transparent layer.
+    static var layerAddBlendMode: SDLCustomBlendMode {
+        SDLCustomBlendMode(sourceColorFactor: .sourceAlpha, destinationColorFactor: .one,
+            sourceAlphaFactor: .one, destinationAlphaFactor: .one)
     }
 
     private static func pixels(of surface: SDLSurface) throws -> PixelBuffer? {
@@ -145,6 +235,8 @@ public final class SDLRenderBackend: SpriteRenderBackend {
                         .copyMemory(from: base.advanced(by: row * pitch), byteCount: width * 4)
                 }
             }
+            // A window shows its pixels opaque, whatever alpha blending left in them.
+            for offset in stride(from: 3, to: pixels.count, by: 4) { pixels[offset] = 255 }
             return PixelBuffer(width: width, height: height, pixels: pixels)
         }
     }

@@ -145,7 +145,24 @@ public struct SpriteFrame: Sendable {
 
     public var batches: [DrawBatch] = []
 
+    /// Offscreen images drawn before the frame's own batches, in order, each the size of the
+    /// render target. A batch whose texture is ``TextureID/layer(_:)`` draws layer `index`;
+    /// layers hold premultiplied color, and a later layer may draw an earlier one.
+    public var layers: [RenderLayer] = []
+
     public init() { }
+}
+
+/// Geometry drawn into a transparent offscreen image, as an effect node flattens its children.
+public struct RenderLayer: Sendable {
+
+    /// Vertices are in render target pixels, as in the main frame. Nested layers are listed in
+    /// the enclosing ``SpriteFrame/layers``, not here.
+    public var frame: SpriteFrame
+
+    public init(frame: SpriteFrame) {
+        self.frame = frame
+    }
 }
 
 /// Collects quads, sorts them by `zPosition` (and texture), and merges them into draw batches.

@@ -15,6 +15,20 @@ public struct TextureID: RawRepresentable, Hashable, Comparable, Sendable {
     /// Reserved identifier meaning "no texture" (solid vertex color).
     public static let none = TextureID(rawValue: 0)
 
+    /// Identifiers from here up name a frame's offscreen layers (see ``SpriteFrame/layers``),
+    /// not textures a backend made.
+    public static let firstLayer: UInt32 = 0xFFFF_0000
+
+    /// The identifier of a frame's offscreen layer.
+    public static func layer(_ index: Int) -> TextureID {
+        TextureID(rawValue: firstLayer + UInt32(index))
+    }
+
+    /// The layer index this identifier names, if it names one.
+    public var layerIndex: Int? {
+        rawValue >= Self.firstLayer ? Int(rawValue - Self.firstLayer) : nil
+    }
+
     public static func < (lhs: TextureID, rhs: TextureID) -> Bool {
         lhs.rawValue < rhs.rawValue
     }
