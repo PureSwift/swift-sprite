@@ -41,6 +41,20 @@ open class Sprite: Node {
     /// one, lit sprites face straight out of the screen.
     public var normalTexture: Texture?
 
+    /// A custom fragment shader to draw with in place of the default shading and lighting.
+    public var shader: Shader?
+
+    /// This sprite's values for its ``shader``'s attributes, by name.
+    public var attributeValues: [String: ShaderValue] = [:]
+
+    public func setValue(_ value: ShaderValue, forAttribute name: String) {
+        attributeValues[name] = value
+    }
+
+    public func value(forAttribute name: String) -> ShaderValue? {
+        attributeValues[name]
+    }
+
     /// Stretchable region of the texture for 9-patch scaling, in unit coordinates
     /// of the texture with the origin at the top-left. `Rect.unit` disables slicing.
     public var centerRect: Rect = .unit
@@ -79,13 +93,15 @@ open class Sprite: Node {
     }
 
     open override func draw(in context: inout RenderContext) {
+        let custom = shader.map { SpriteShader.custom($0.shading(attributeValues: attributeValues, time: context.time)) }
         guard let texture else {
-            context.submit(size: size, anchorPoint: anchorPoint, color: color, blendMode: blendMode)
+            context.submit(size: size, anchorPoint: anchorPoint, color: color, blendMode: blendMode,
+                shader: custom ?? .standard)
             return
         }
         if centerRect == .unit {
             context.submit(texture: texture, size: size, anchorPoint: anchorPoint, color: vertexColor, blendMode: blendMode,
-                shader: lighting(context: context, texture: texture).map(SpriteShader.lit) ?? .standard)
+                shader: custom ?? lighting(context: context, texture: texture).map(SpriteShader.lit) ?? .standard)
         } else {
             for slice in nineSliceQuads(texture: texture) {
                 context.submit(
@@ -94,7 +110,8 @@ open class Sprite: Node {
                     offset: .translation(slice.rect.origin),
                     anchorPoint: .zero,
                     color: vertexColor,
-                    blendMode: blendMode
+                    blendMode: blendMode,
+                    shader: custom ?? .standard
                 )
             }
         }
