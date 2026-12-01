@@ -3,7 +3,9 @@
 //  SpriteVideoTests
 //
 
+import Foundation
 import Testing
+import SpriteAudio
 import SpriteCore
 import SpriteGraph
 @testable import SpriteVideo
@@ -88,5 +90,52 @@ import SpriteGraph
         #expect(video.texture == nil)
         #expect(backend.textures.isEmpty)
         withExtendedLifetime(player) { }
+    }
+
+    @Test func playsTheVideosSoundAtItsTime() throws {
+        // A device that discards samples, so tests run without audio hardware.
+        setenv("SDL_AUDIO_DRIVER", "dummy", 1)
+        let audio = try AudioPlayer()
+        let paths = ["tone.mp4": try VideoDecoderTests.fixture("tone.mp4"),
+                     "counter.mp4": try VideoDecoderTests.fixture("counter.mp4")]
+        let player = SceneVideoPlayer(backend: Backend(), audio: audio) { paths[$0] }
+        let scene = Scene(size: [100, 100])
+        scene.videoOutput = player
+        let video = VideoNode(fileNamed: "tone.mp4")
+        let silent = VideoNode(fileNamed: "counter.mp4")
+        scene.addChild(video)
+        scene.addChild(silent)
+        scene.advance(by: .seconds(0.05))
+        let sound = try #require(player.sound(of: ObjectIdentifier(video)))
+        #expect(player.sound(of: ObjectIdentifier(silent)) == nil)
+        // Nothing plays or queues before the video plays.
+        #expect(!sound.isPlaying && sound.queuedEnd == 0)
+        video.play()
+        scene.advance(by: .seconds(0.05))
+        #expect(sound.isPlaying)
+        #expect(sound.queuedEnd >= 0.05 + VideoSound.lead)
+        // A seek starts the sound again at the video's time.
+        video.currentTime = 0.6
+        scene.advance(by: .seconds(0.05))
+        #expect(sound.queuedEnd >= 0.65 + VideoSound.lead - 0.01)
+        video.pause()
+        scene.advance(by: .seconds(0.05))
+        #expect(!sound.isPlaying)
+        // Pausing the node pauses the sound too.
+        video.play()
+        scene.advance(by: .seconds(0.05))
+        #expect(sound.isPlaying)
+        video.isPaused = true
+        scene.advance(by: .seconds(0.05))
+        #expect(!sound.isPlaying)
+    }
+
+    @Test func staysSilentWithoutAnAudioPlayer() throws {
+        let (scene, _, player) = try makeScene()
+        let video = VideoNode(fileNamed: "counter.mp4")
+        scene.addChild(video)
+        video.play()
+        scene.advance(by: .seconds(0.1))
+        #expect(player.sound(of: ObjectIdentifier(video)) == nil)
     }
 }
