@@ -9,7 +9,7 @@ import SpriteCore
 ///
 /// The scene describes its video nodes to its ``Scene/videoOutput`` at the end of each frame,
 /// and the output gives each one the frame for its ``currentTime``; SpriteVideo's
-/// `SceneVideoPlayer` decodes them with FFmpeg. As in SpriteKit, a node shows the video's
+/// `SceneVideoPlayer` decodes them with FFmpeg, and plays their sound. As in SpriteKit, a node shows the video's
 /// first frame once it is in a scene, takes the video's size unless it was given one, and
 /// keeps the last frame once the video ends. Playback time advances with the scene's updates,
 /// following the node's inherited pause and speed.
@@ -84,11 +84,18 @@ public struct VideoPlayback: Hashable, Sendable {
     public var fileName: String
     /// Seconds into the video.
     public var time: Double
+    /// Whether the time is advancing: the node is playing, and neither it nor an ancestor is
+    /// paused.
+    public var isPlaying: Bool
+    /// How fast the time advances: the product of the node's speed and its ancestors'.
+    public var rate: Float
 
-    public init(id: ObjectIdentifier, fileName: String, time: Double) {
+    public init(id: ObjectIdentifier, fileName: String, time: Double, isPlaying: Bool = false, rate: Float = 1) {
         self.id = id
         self.fileName = fileName
         self.time = time
+        self.isPlaying = isPlaying
+        self.rate = rate
     }
 }
 
@@ -127,7 +134,16 @@ extension Scene {
             guard let video = node as? VideoNode else { return }
             let id = ObjectIdentifier(video)
             nodes[id] = video
-            videos.append(VideoPlayback(id: id, fileName: video.fileName, time: video.currentTime))
+            var isPaused = false
+            var rate: Float = 1
+            var ancestor: Node? = video
+            while let current = ancestor {
+                isPaused = isPaused || current.isPaused
+                rate *= current.speed
+                ancestor = current.parent
+            }
+            videos.append(VideoPlayback(id: id, fileName: video.fileName, time: video.currentTime,
+                isPlaying: video.isPlaying && !isPaused && rate > 0, rate: rate))
         }
         for (id, frame) in videoOutput.update(videos) {
             nodes[id]?.show(frame)
