@@ -97,6 +97,8 @@ def main():
             check(name, scene_options(archives / (name + '.sks')))
 
         check('warped sprites', scene_options(fixtures / 'Warp/warp.sks'))
+        # Filters need SDL's GPU or OpenGL renderer; the software renderer draws images unfiltered.
+        check('filters without shaders', scene_options(fixtures / 'Filters/filters.sks'))
 
         shapes = check('crop and shape nodes', ['--shapes', '--frames', '3'])
         if 'Clipped shape extent: 60x40' not in shapes:
