@@ -27,6 +27,7 @@ public struct SpriteKitSceneArchive: Sendable {
         case tileMap = "SKTileMapNode"
         case reference = "SKReferenceNode"
         case audio = "SKAudioNode"
+        case effect = "SKEffectNode"
     }
 
     public struct TextureReference: Hashable, Sendable {
@@ -75,6 +76,7 @@ public struct SpriteKitSceneArchive: Sendable {
         var physicsWorld: ArchivePhysicsWorld?
         var referenceName: String?
         var audioName: String?
+        var effectsEnabled = false
         var autoplayLooped = true
         var scaledHierarchy = false
     }
@@ -156,9 +158,14 @@ public struct SpriteKitSceneArchive: Sendable {
                     throw SceneArchiveError.unsupported("\(className).\(key)")
                 }
             }
-            for key in ["_shouldEnableEffects", "_shouldRasterize"] {
-                guard try !graph.boolean(fields[key], default: false) else {
-                    throw SceneArchiveError.unsupported("\(className).\(key)")
+            // Effect nodes and scenes flatten their children without a filter or shader, which
+            // the checks above reject; rasterizing only caches that image.
+            let effectsEnabled = try graph.boolean(fields["_shouldEnableEffects"], default: className == "SKEffectNode")
+            if !["SKEffectNode", "SKScene"].contains(className) {
+                for key in ["_shouldEnableEffects", "_shouldRasterize"] {
+                    guard try !graph.boolean(fields[key], default: false) else {
+                        throw SceneArchiveError.unsupported("\(className).\(key)")
+                    }
                 }
             }
             if try !graph.isEmpty(fields["_userData"]) {
@@ -166,6 +173,7 @@ public struct SpriteKitSceneArchive: Sendable {
             }
             var record = Record(id: id, className: className)
             record.constraints = constraints
+            record.effectsEnabled = effectsEnabled
             record.actions = try actionDecoder.actions(fields)
             if let body = fields["_PKPhysicsBody"], try !graph.isNull(body) {
                 guard seenBodies.insert(try graph.reference(body, field: "_PKPhysicsBody")).inserted else {
@@ -189,6 +197,8 @@ public struct SpriteKitSceneArchive: Sendable {
             record.speed = try graph.number(fields["_speed"], default: 1)
             record.children = try graph.array(fields["_children"]).map { try graph.reference($0, field: "_children") }
             switch className {
+            case "SKEffectNode":
+                record.blend = try graph.blend(fields["_blendMode"])
             case "SKAudioNode":
                 guard try graph.isNull(fields["_audioURL"]) else {
                     throw SceneArchiveError.unsupported("URL-based audio node")
@@ -393,6 +403,11 @@ public struct SpriteKitSceneArchive: Sendable {
                     guard let emitter = record.emitter else { throw SceneArchiveError.invalid("Missing emitter settings") }
                     node = emitter.makeEmitter(texture: texture)
                 case "SKCameraNode": node = Camera()
+                case "SKEffectNode":
+                    let effect = EffectNode()
+                    effect.shouldEnableEffects = record.effectsEnabled
+                    effect.blendMode = record.blend
+                    node = effect
                 case "SKAudioNode":
                     guard let name = record.audioName else { throw SceneArchiveError.invalid("Missing audio node filename") }
                     let audio = AudioNode(fileNamed: name)
