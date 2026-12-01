@@ -26,6 +26,7 @@ public struct SpriteKitSceneArchive: Sendable {
         case emitter = "SKEmitterNode"
         case tileMap = "SKTileMapNode"
         case reference = "SKReferenceNode"
+        case audio = "SKAudioNode"
     }
 
     public struct TextureReference: Hashable, Sendable {
@@ -73,6 +74,8 @@ public struct SpriteKitSceneArchive: Sendable {
         var physicsBody: ArchivePhysicsBody?
         var physicsWorld: ArchivePhysicsWorld?
         var referenceName: String?
+        var audioName: String?
+        var autoplayLooped = true
         var scaledHierarchy = false
     }
 
@@ -186,6 +189,15 @@ public struct SpriteKitSceneArchive: Sendable {
             record.speed = try graph.number(fields["_speed"], default: 1)
             record.children = try graph.array(fields["_children"]).map { try graph.reference($0, field: "_children") }
             switch className {
+            case "SKAudioNode":
+                guard try graph.isNull(fields["_audioURL"]) else {
+                    throw SceneArchiveError.unsupported("URL-based audio node")
+                }
+                guard let name = try graph.string(fields["_audioName"]), !name.isEmpty else {
+                    throw SceneArchiveError.invalid("Missing audio node filename")
+                }
+                record.audioName = name
+                record.autoplayLooped = try graph.boolean(fields["_autoplayLooped"], default: true)
             case "SKReferenceNode":
                 guard try graph.isNull(fields["_referenceURL"]) else {
                     throw SceneArchiveError.unsupported("URL-based reference node")
@@ -381,6 +393,11 @@ public struct SpriteKitSceneArchive: Sendable {
                     guard let emitter = record.emitter else { throw SceneArchiveError.invalid("Missing emitter settings") }
                     node = emitter.makeEmitter(texture: texture)
                 case "SKCameraNode": node = Camera()
+                case "SKAudioNode":
+                    guard let name = record.audioName else { throw SceneArchiveError.invalid("Missing audio node filename") }
+                    let audio = AudioNode(fileNamed: name)
+                    audio.autoplayLooped = record.autoplayLooped
+                    node = audio
                 default: node = Node()
                 }
                 node.name = record.name

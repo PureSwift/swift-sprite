@@ -503,6 +503,17 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
     // decodes when the name has none.
     var audioPlayer: AudioPlayer?
     var audioUnavailable = false
+    func openAudio() -> AudioPlayer? {
+        if audioPlayer == nil, !audioUnavailable {
+            do {
+                audioPlayer = try AudioPlayer()
+            } catch {
+                audioUnavailable = true
+                print("Audio is unavailable (\(error)); sounds won't play.")
+            }
+        }
+        return audioPlayer
+    }
     func soundFile(named name: String) -> String? {
         let names = URL(fileURLWithPath: name).pathExtension.isEmpty
             ? AudioPlayer.fileExtensions.map { name + "." + $0 } : [name]
@@ -585,15 +596,7 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
             print("Sound \(name) not found; it won't play.")
             return { _ in }
         }
-        if audioPlayer == nil, !audioUnavailable {
-            do {
-                audioPlayer = try AudioPlayer()
-            } catch {
-                audioUnavailable = true
-                print("Audio is unavailable (\(error)); sounds won't play.")
-            }
-        }
-        guard let player = audioPlayer else { return { _ in } }
+        guard let player = openAudio() else { return { _ in } }
         let sound: AudioPlayer.Sound
         do {
             sound = try player.sound(contentsOfFile: path)
@@ -611,6 +614,20 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
     }
     // Like SKView presenting a scene the editor saved paused, run it and its paused nodes.
     if scene.isPaused { scene.resume() }
+    // Audio nodes play through the scene's audio output, found like sound action files.
+    func audioNodes(_ node: Node) -> [AudioNode] {
+        ((node as? AudioNode).map { [$0] } ?? []) + node.children.flatMap(audioNodes)
+    }
+    let sceneAudio = audioNodes(scene)
+    if muteSounds {
+        for name in Set(sceneAudio.map(\.fileName)).sorted() { print("Muted audio node: \(name).") }
+    } else if !sceneAudio.isEmpty, let player = openAudio() {
+        scene.audioOutput = SceneAudioPlayer(player: player) { name in
+            let path = soundFile(named: name)
+            if path == nil { print("Sound \(name) not found; it won't play.") }
+            return path
+        }
+    }
 } else if CommandLine.arguments.contains("--shapes") {
     // A shape clipped by a crop node, measured from the frame the backend will draw.
     scene = Scene(size: backend.drawableSize)

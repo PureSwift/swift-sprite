@@ -832,3 +832,22 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
     try PropertyListSerialization.data(fromPropertyList: constraintArchive, format: format, options: 0)
         .write(to: directory.appendingPathComponent("constraints." + suffix))
 }
+
+// Audio nodes: looping background music named without an extension, and a one-shot sound.
+func audioScene() -> SKScene {
+    let scene = SKScene(size: CGSize(width: 400, height: 400))
+    let music = SKAudioNode(fileNamed: "beep")
+    music.name = "music"
+    scene.addChild(music)
+    let chime = SKAudioNode(fileNamed: "beep.wav")
+    chime.name = "chime"
+    chime.autoplayLooped = false
+    chime.position = CGPoint(x: 100, y: 0)
+    scene.addChild(chime)
+    return scene
+}
+let audioArchive = try tilePlist(audioScene())
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: audioArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("audio-nodes." + suffix))
+}

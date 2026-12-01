@@ -72,6 +72,17 @@ def main():
         played = check('sound actions', scene_options(sound_scene))
         if any(text in played for text in ('not found', 'unavailable', "can't be decoded")):
             raise RuntimeError(f'The sound must play\n{played}')
+        # Audio nodes find their files the same way, including names without an extension.
+        audio_scene = root / 'Audio/Scenes/audio.sks'
+        shutil.copyfile(archives / 'audio-nodes.sks', audio_scene)
+        played = check('audio nodes', scene_options(audio_scene))
+        if any(text in played for text in ('not found', 'unavailable', "can't be decoded")):
+            raise RuntimeError(f'Audio nodes must play\n{played}')
+        check('missing audio node', scene_options(archives / 'audio-nodes.sks'),
+              message="Sound beep not found; it won't play.")
+        muted = check('muted audio nodes', scene_options(audio_scene) + ['--mute'])
+        if 'Muted audio node: beep.' not in muted or 'Muted audio node: beep.wav.' not in muted:
+            raise RuntimeError(f'Muted audio nodes must be reported\n{muted}')
         muted = check('muted sound actions', sound_options + ['--mute'])
         if muted.count('Muted archived sound: beep.wav') != 1:
             raise RuntimeError('Expected one diagnostic for the shared muted sound')
