@@ -787,3 +787,48 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
     try PropertyListSerialization.data(fromPropertyList: textureBody, format: format, options: 0)
         .write(to: directory.appendingPathComponent("texture-physics." + suffix))
 }
+
+// One node per constraint kind, each starting outside its limits; "target" and "reference"
+// are referred to by the constraints.
+func constraintScene() -> SKScene {
+    let scene = SKScene(size: CGSize(width: 400, height: 400))
+    scene.physicsWorld.gravity = .zero
+    let target = SKNode()
+    target.name = "target"
+    target.position = CGPoint(x: 10, y: 10)
+    scene.addChild(target)
+    let reference = SKNode()
+    reference.name = "reference"
+    reference.position = CGPoint(x: 50, y: 0)
+    reference.zRotation = .pi / 2
+    scene.addChild(reference)
+    func constrained(_ name: String, at position: CGPoint, rotation: CGFloat = 0, _ constraints: [SKConstraint]) {
+        let node = SKNode()
+        node.name = name
+        node.position = position
+        node.zRotation = rotation
+        node.constraints = constraints
+        scene.addChild(node)
+    }
+    constrained("position", at: CGPoint(x: 150, y: -20), [.positionX(SKRange(lowerLimit: 0, upperLimit: 100)),
+        .positionY(SKRange(lowerLimit: 0))])
+    let inReference = SKConstraint.positionY(SKRange(upperLimit: 0))
+    inReference.referenceNode = reference
+    constrained("referencePosition", at: CGPoint(x: 20, y: 60), [inReference])
+    constrained("distance", at: CGPoint(x: 110, y: 10), [.distance(SKRange(upperLimit: 50), to: target)])
+    constrained("distancePoint", at: CGPoint(x: 0, y: 0), [.distance(SKRange(upperLimit: 5), to: CGPoint(x: 100, y: 0))])
+    constrained("distanceInNode", at: CGPoint(x: 0, y: 0),
+        [.distance(SKRange(lowerLimit: 40), to: CGPoint(x: 10, y: 0), in: target)])
+    constrained("orient", at: .zero, rotation: 2, [.orient(to: target, offset: SKRange(lowerLimit: -0.5, upperLimit: 0.5))])
+    constrained("orientPoint", at: .zero, [.orient(to: CGPoint(x: -100, y: 0), offset: SKRange(constantValue: 0.25))])
+    constrained("rotation", at: .zero, rotation: 3, [.zRotation(SKRange(lowerLimit: -0.5, upperLimit: 0.5))])
+    let disabled = SKConstraint.positionX(SKRange(upperLimit: 0))
+    disabled.enabled = false
+    constrained("disabled", at: CGPoint(x: 30, y: 0), [disabled])
+    return scene
+}
+let constraintArchive = try tilePlist(constraintScene())
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: constraintArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("constraints." + suffix))
+}
