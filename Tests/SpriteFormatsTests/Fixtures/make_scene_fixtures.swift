@@ -974,6 +974,58 @@ func writeLightingFixture() throws {
 }
 try writeLightingFixture()
 
+/// Lit sprites inside effect nodes, which SpriteKit lights in the image an effect node draws.
+func writeLitEffectFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Lighting")
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.1, alpha: 1)
+    func sprite(_ name: String, in parent: SKNode, at position: CGPoint, size: CGSize, normal: String? = nil,
+                mask: UInt32 = 1) {
+        let sprite = SKSpriteNode(texture: SKTexture(imageNamed: "white"), size: size)
+        sprite.name = name
+        sprite.position = CGPoint(x: position.x - parent.position.x, y: position.y - parent.position.y)
+        sprite.lightingBitMask = mask
+        sprite.normalTexture = normal.map { SKTexture(imageNamed: $0) }
+        parent.addChild(sprite)
+    }
+    // A plain lit sprite, then effect nodes holding one sprite, a sprite with a far marker that
+    // widens the image, and a normal-mapped sprite in a moved, faded effect node.
+    sprite("plain", in: scene, at: CGPoint(x: 180, y: 480), size: CGSize(width: 300, height: 220))
+    let single = SKEffectNode()
+    single.name = "single"
+    scene.addChild(single)
+    sprite("inside", in: single, at: CGPoint(x: 520, y: 480), size: CGSize(width: 300, height: 220))
+    let widened = SKEffectNode()
+    widened.name = "widened"
+    scene.addChild(widened)
+    sprite("widened sprite", in: widened, at: CGPoint(x: 220, y: 170), size: CGSize(width: 340, height: 240))
+    let marker = SKSpriteNode(color: NSColor(srgbRed: 0.9, green: 0.3, blue: 0.2, alpha: 1), size: CGSize(width: 12, height: 12))
+    marker.name = "marker"
+    marker.position = CGPoint(x: 470, y: 30)
+    widened.addChild(marker)
+    let moved = SKEffectNode()
+    moved.name = "moved"
+    moved.position = CGPoint(x: 700, y: 200)
+    moved.alpha = 0.9
+    scene.addChild(moved)
+    sprite("ridged", in: moved, at: CGPoint(x: 760, y: 220), size: CGSize(width: 320, height: 260), normal: "ridges")
+    for (name, position, falloff) in [("left", CGPoint(x: 330, y: 400), CGFloat(1)), ("right", CGPoint(x: 700, y: 260), 0.5)] {
+        let light = SKLightNode()
+        light.name = name
+        light.position = position
+        light.falloff = falloff
+        light.ambientColor = NSColor(white: 0.1, alpha: 1)
+        scene.addChild(light)
+    }
+    let archive = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: archive, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("lit-effects." + suffix))
+    }
+}
+try writeLitEffectFixture()
+
 func writeShaderFixture() throws {
     let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Shaders")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
