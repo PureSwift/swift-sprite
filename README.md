@@ -163,7 +163,22 @@ keeps a light at full strength out to 0.495 / `f` of that side, beyond which it 
 square of the distance. These constants, the highlight's strength and sharpness, and the
 behavior of sprites no enabled light reaches (they draw unlit) were measured from SpriteKit;
 a fixture with falloff, ambient light, normal maps, a rotated sprite and several lights matches
-it to a mean channel difference of 0.70. Up to 8 lights reach a sprite. Shadows aren't drawn.
+it to a mean channel difference of 0.70. Up to 8 lights reach a sprite.
+
+Sprites whose `shadowCastBitMask` shares a bit with a light's `categoryBitMask` cast its
+shadows. As measured from SpriteKit, a pixel is in shadow when an opaque pixel of a caster lies
+between it and the light, however far, and is mixed with the light's `shadowColor` by its alpha
+(half-transparent black by default). Shadows from one light don't darken twice where they
+overlap, while each light's shadows darken again. They shade everything at a z position of `0`
+or below, background included, and nothing above, wherever the casters are; a sprite's
+`shadowedBitMask` doesn't change this, as in SpriteKit. Casters inside effect nodes don't cast
+shadows. Each light's casters are drawn opaque into an offscreen layer, and a fragment shader on
+the GPU or OpenGL renderer walks from each pixel toward the light through the casters' bounds;
+other renderers draw no shadows. A fixture with two lights, one with a colored shadow, square,
+concave and untextured casters, and lit, unlit and raised sprites matches SpriteKit to a mean
+channel difference of 1.47 on macOS and 1.39 on Linux; SpriteKit's shadow edges sit up to a few
+pixels from the exact ones, far from their casters, and so differ along the edges. Inside a
+translucent caster, SpriteKit shades from part way across it, which isn't reproduced.
 
 Inside an effect node, SpriteKit lights sprites in the image the node draws, which covers just
 its children: a light keeps its place as a fraction of the screen and shines at that fraction
@@ -181,9 +196,9 @@ unless `SDL_RENDER_DRIVER` chooses another or the window prefers another with
 `preferredRenderDriver`. SDL's OpenGL renderer lights sprites too, with the same shader in
 GLSL 1.20 (see [Custom shaders](#custom-shaders)), and matches SpriteKit as closely; elsewhere,
 as with the software renderer, lit sprites draw unlit. On macOS the tutorial scenes compare with SpriteKit on the GPU renderer as
-they did on SDL's Metal renderer, within 0.13 of each scene's mean difference. The shader's source is in `Shaders/`, in GLSL for SPIR-V and in Metal;
-`Scripts/compile-shaders.sh` compiles and embeds them (it needs `glslangValidator`,
-`brew install glslang`).
+they did on SDL's Metal renderer, within 0.13 of each scene's mean difference. The lighting and shadow shaders' sources are in `Shaders/`, in GLSL for SPIR-V, in Metal
+and in GLSL for OpenGL; `Scripts/compile-shaders.sh` compiles and embeds them (it needs
+`glslangValidator`, `brew install glslang`).
 
 ### Custom shaders
 
@@ -437,8 +452,8 @@ has no reach actions; limits other than SpriteKit's unrestricted defaults are re
 their reference nodes and targets in the archive. Effect nodes are restored with their blend
 mode, whether effects are enabled, and their shader; a scene with effects enabled draws through
 its shader, if it has one, and otherwise as usual.
-Light nodes and sprites' lighting masks and normal maps are restored; shadow masks are
-reported in `diagnostics`, as shadows aren't drawn. Sprite shaders are restored with their
+Light nodes, with their shadow colors, and sprites' lighting and shadow masks and normal maps
+are restored. Sprite shaders are restored with their
 uniforms, attributes and each sprite's attribute values, sharing one `Shader` where the archive
 does, and so are emitter, effect node and scene shaders; a shader archived by file name is read through `makeNode`'s `shaderResolver`, and
 `sprite-viewer` finds `.fsh` files in the scene's resource folders. As SpriteKit decodes `vec4`
