@@ -115,15 +115,31 @@ func render(scene sceneURL: URL, to outputURL: URL, frames: Int) {
     let background = scene.backgroundColor.usingColorSpace(.sRGB) ?? scene.backgroundColor
     // SpriteKit's first update has no previous time and advances the scene by up to a second.
     // Start the clock with the scene and physics stopped, then match the viewer's 1/60 second steps.
-    // (A zero scene speed instead corrupts emitters' particle bounds.)
+    // (A zero scene speed instead corrupts emitters' particle bounds.) Physics stops after its
+    // first step if the clock starts at zero, so it starts later.
+    let startTime: TimeInterval = 1000
     let physicsSpeed = scene.physicsWorld.speed
+    // Setting isPaused also changes descendants that had the old value, so the warm-up's changes
+    // are undone node by node, parents first, before presenting the scene the way SKView does.
+    var editorPauses: [(SKNode, Bool)] = []
+    func record(_ node: SKNode) {
+        editorPauses.append((node, node.isPaused))
+        node.children.forEach(record)
+    }
+    record(scene)
     scene.isPaused = true
     scene.physicsWorld.speed = 0
-    renderer.update(atTime: 0)
+    renderer.update(atTime: startTime)
+    // Physics keeps its own clock, which the paused update doesn't start: a second update at the
+    // same time, with the scene running and physics stopped, starts it without a step.
     scene.isPaused = false
+    renderer.update(atTime: startTime)
     scene.physicsWorld.speed = physicsSpeed
+    for (node, paused) in editorPauses { node.isPaused = paused }
+    // SKView unpauses a scene saved paused when presenting it, along with its paused nodes.
+    scene.isPaused = false
     for frame in 1 ... frames {
-        renderer.update(atTime: Double(frame) / 60)
+        renderer.update(atTime: startTime + Double(frame) / 60)
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear

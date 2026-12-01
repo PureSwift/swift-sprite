@@ -34,6 +34,17 @@ open class Node {
     /// Pauses actions on this node and its descendants.
     public var isPaused = false
 
+    /// Unpauses this node and the paused nodes beneath it, as setting `isPaused` to `false` on a
+    /// SpriteKit node does (`SKView` does so when it presents a scene): each paused child is
+    /// unpaused in turn, and the search stops at children that weren't paused, so a paused node
+    /// under a running one stays paused. Scene Editor archives are often saved paused.
+    public func resume() {
+        isPaused = false
+        for child in children where child.isPaused {
+            child.resume()
+        }
+    }
+
     /// Multiplier applied to actions on this node and its descendants.
     public var speed: Float = 1
 

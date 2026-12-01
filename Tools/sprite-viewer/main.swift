@@ -609,6 +609,8 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
         scene = Scene(size: backend.drawableSize)
         scene.addChild(root)
     }
+    // Like SKView presenting a scene the editor saved paused, run it and its paused nodes.
+    if scene.isPaused { scene.resume() }
 } else if CommandLine.arguments.contains("--shapes") {
     // A shape clipped by a crop node, measured from the frame the backend will draw.
     scene = Scene(size: backend.drawableSize)
