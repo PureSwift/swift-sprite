@@ -54,6 +54,13 @@ extension Scene {
         }
 
         physicsWorld.bodies = nodes.compactMap(\.physicsBody)
+        var fields: [PhysicsField] = []
+        enumerateDescendants { node, _ in
+            if let field = node as? FieldNode, field.isEnabled {
+                fields.append(field.field(transform: sceneInverse * field.worldMatrix))
+            }
+        }
+        physicsWorld.fields = fields
         physicsWorld.simulate(elapsed: seconds)
 
         for node in nodes where node !== self {
