@@ -32,6 +32,8 @@ open class EffectNode: Node {
             return
         }
         guard !isHidden else { return }
+        let order = context.effectCount
+        context.effectCount += 1
         let world = parentTransform * localMatrix
         let groupAlpha = parentAlpha * alpha
 
@@ -41,6 +43,8 @@ open class EffectNode: Node {
         inner.viewportSize = context.viewportSize
         inner.clip = context.clip
         inner.layers = context.layers
+        inner.effectImages = context.effectImages
+        inner.effectCount = context.effectCount
         inner.lights = context.lights
         inner.time = context.time
         inner.transform = world
@@ -50,8 +54,10 @@ open class EffectNode: Node {
         for child in children {
             child.render(into: &inner, parentTransform: world, parentAlpha: 1, parentZ: 0)
         }
-        let layer = RenderLayer(frame: inner.batcher.makeFrame(viewTransform: context.viewTransform))
+        var layer = RenderLayer(frame: inner.batcher.makeFrame(viewTransform: context.viewTransform))
         context.layers = inner.layers
+        context.effectImages = inner.effectImages
+        context.effectCount = inner.effectCount
         // The image covers the children's pixels, so that a replace blend leaves the rest alone.
         let size = context.viewportSize
         guard let first = layer.frame.vertices.first?.position else { return }
@@ -60,11 +66,14 @@ open class EffectNode: Node {
             low = Vector2(min(low.x, vertex.position.x), min(low.y, vertex.position.y))
             high = Vector2(max(high.x, vertex.position.x), max(high.y, vertex.position.y))
         }
+        let contents = Rect(origin: low, size: high - low)
+        Self.lightAsSpriteKit(&layer.frame, contents: contents, viewport: context.viewportSize)
         low = Vector2(max(0, low.x.rounded(.down)), max(0, low.y.rounded(.down)))
         high = Vector2(min(size.x, high.x.rounded(.up)), min(size.y, high.y.rounded(.up)))
         guard high.x > low.x, high.y > low.y else { return }
         let index = context.layers.count
         context.layers.append(layer)
+        context.effectImages.append((index, contents.size, order))
 
         // A quad over those pixels shows the layer. Pixels run down from the top, so local y up
         // maps to pixel y down; the color carries the premultiplied group alpha.
@@ -78,5 +87,42 @@ open class EffectNode: Node {
             anchorPoint: .zero, color: Color(red: groupAlpha, green: groupAlpha, blue: groupAlpha, alpha: groupAlpha),
             blendMode: blendMode)
         context.clip = enclosingClip
+    }
+
+    /// SpriteKit measures light distances as fractions of the image being drawn, made even by
+    /// the aspect ratio of the last effect node drawn in the frame, counting parents before
+    /// children, or of the screen without one. Images of another shape than that stretch
+    /// distances across or down; this scales a frame's lighting to match. Measured from
+    /// SpriteKit.
+    static func stretchLighting(_ frame: inout SpriteFrame, imageSize size: Vector2, aspectRatio: Float) {
+        let side = min(size.x, size.y)
+        guard size.x > 0, size.y > 0, aspectRatio > 0, aspectRatio.isFinite else { return }
+        let scale = Vector2(side / size.x * max(aspectRatio, 1), side / size.y * max(1 / aspectRatio, 1))
+        guard scale != .one else { return }
+        for index in frame.batches.indices {
+            guard case var .lit(lighting) = frame.batches[index].shader else { continue }
+            lighting.distanceScale = scale
+            frame.batches[index].shader = .lit(lighting)
+        }
+    }
+
+    /// SpriteKit lights an effect node's children in the image it draws them into, which covers
+    /// just their bounds: lights keep their place as a fraction of the screen, put at the same
+    /// fraction of that image, and shine from a height, and fall off over distances, scaled to
+    /// the image's shorter side rather than the screen's. Measured from SpriteKit.
+    static func lightAsSpriteKit(_ frame: inout SpriteFrame, contents: Rect, viewport: Vector2) {
+        let screenSide = min(viewport.x, viewport.y)
+        let imageSide = min(contents.width, contents.height)
+        guard viewport.x > 0, viewport.y > 0, screenSide > 0, imageSide > 0 else { return }
+        for index in frame.batches.indices {
+            guard case var .lit(lighting) = frame.batches[index].shader else { continue }
+            lighting.height *= imageSide / screenSide
+            for light in lighting.lights.indices {
+                let position = lighting.lights[light].position
+                lighting.lights[light].position = contents.origin + position / viewport * contents.size
+                lighting.lights[light].falloffRadius = lighting.lights[light].falloffRadius.map { $0 * imageSide / screenSide }
+            }
+            frame.batches[index].shader = .lit(lighting)
+        }
     }
 }
