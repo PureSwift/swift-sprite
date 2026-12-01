@@ -462,7 +462,25 @@ scene.addChild(crop)
 `CropNode` clips on the CPU, so masking works with every render backend. The mask
 limits content to the geometry it draws; texture alpha is ignored, and overlapping mask
 pieces draw content under the overlap twice. `ShapeNode` fills each subpath
-independently (no holes) and strokes with butt caps and bevelled corners.
+independently (no holes).
+
+Strokes take `lineCap`, `lineJoin` and `miterLimit` as Core Graphics does. The defaults are
+SpriteKit's: bevelled joins, and a miter limit of one half, which bevels every miter.
+
+As measured from SpriteKit:
+- A `glowWidth` replaces the stroke with a glow in the stroke color. It is solid out to 0.8
+  points less than half the line width from the path, and fades linearly to nothing at half
+  the line width plus the glow width plus 0.4 points.
+- `fillTexture` stretches across the path's bounds, tinted by the fill color, and stops at its
+  edges.
+
+A fixture of fills, strokes, every cap and join, a glow and a textured fill matches SpriteKit to
+a mean channel difference of 0.62. The differences:
+- Edges aren't antialiased.
+- `strokeTexture` stretches across the bounds too, where SpriteKit tiles it at a scale
+  that wasn't measured.
+- Fill and stroke shaders aren't supported. Scene archives don't keep them, nor a shape's blend
+  mode.
 
 ### Tile maps
 
@@ -866,7 +884,7 @@ swift run sprite-viewer --sks Tests/SpriteFormatsTests/Fixtures/SceneArchives/cu
 ```
 
 Supported targets are `SKScene`, `SKNode`, `SKSpriteNode`, `SKCameraNode`,
-`SKLabelNode`, `SKEmitterNode`, `SKTileMapNode`, `SKReferenceNode`, `SKAudioNode`, `SKVideoNode`, and
+`SKLabelNode`, `SKEmitterNode`, `SKTileMapNode`, `SKReferenceNode`, `SKAudioNode`, `SKVideoNode`, `SKShapeNode`, and
 each `SKFieldNode` class.
 Mappings require `--sks`; duplicate names, built-in name overrides, and unknown targets
 are rejected before opening a window. The viewer prints substitution diagnostics;
@@ -953,10 +971,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 65 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 66 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics and field fixtures, warped sprites, filters without shaders,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.
