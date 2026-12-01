@@ -41,6 +41,8 @@ struct ArchivePhysicsBody: Sendable {
     let category: UInt32
     let collision: UInt32
     let contact: UInt32
+    let charge: Float
+    let fieldBitMask: UInt32
 
     init(_ value: PropertyValue, graph: KeyedArchive) throws {
         let fields = try graph.dictionary(value)
@@ -48,9 +50,9 @@ struct ArchivePhysicsBody: Sendable {
             throw SceneArchiveError.unsupported("Physics body class")
         }
         pinned = try graph.boolean(fields["pinned"], default: false)
-        guard try graph.number(fields["charge"], default: 0) == 0 else {
-            throw SceneArchiveError.unsupported("Charged physics body")
-        }
+        charge = try graph.number(fields["charge"], default: 0)
+        guard charge.isFinite else { throw SceneArchiveError.invalid("Invalid physics charge") }
+        fieldBitMask = try graph.bitMask(fields["fieldBitMask"], default: .max)
         switch try graph.number(fields["_shapeType"], default: -1) {
         case 1:
             let radius = try graph.number(fields["_radius"], default: 0)
@@ -125,6 +127,8 @@ struct ArchivePhysicsBody: Sendable {
         body.categoryBitMask = PhysicsCategory(rawValue: category)
         body.collisionBitMask = PhysicsCategory(rawValue: collision)
         body.contactTestBitMask = PhysicsCategory(rawValue: contact)
+        body.charge = charge
+        body.fieldBitMask = PhysicsCategory(rawValue: fieldBitMask)
         return body
     }
 
