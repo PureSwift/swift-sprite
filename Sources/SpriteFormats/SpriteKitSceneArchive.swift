@@ -28,6 +28,7 @@ public struct SpriteKitSceneArchive: Sendable {
         case tileMap = "SKTileMapNode"
         case reference = "SKReferenceNode"
         case audio = "SKAudioNode"
+        case video = "SKVideoNode"
         case effect = "SKEffectNode"
         case light = "SKLightNode"
     }
@@ -78,6 +79,7 @@ public struct SpriteKitSceneArchive: Sendable {
         var physicsWorld: ArchivePhysicsWorld?
         var referenceName: String?
         var audioName: String?
+        var videoName: String?
         var effectsEnabled = false
         var lightingBitMask: UInt32 = 0
         var shadowCastBitMask: UInt32 = 0
@@ -250,6 +252,16 @@ public struct SpriteKitSceneArchive: Sendable {
                 }
                 record.audioName = name
                 record.autoplayLooped = try graph.boolean(fields["_autoplayLooped"], default: true)
+            case "SKVideoNode":
+                guard try graph.isNull(fields["_videoFileURL"]) else {
+                    throw SceneArchiveError.unsupported("URL-based video node")
+                }
+                guard let name = try graph.string(fields["_videoFileName"]), !name.isEmpty else {
+                    throw SceneArchiveError.invalid("Missing video node filename")
+                }
+                record.videoName = name
+                record.size = try graph.rect(fields["_bounds"], default: .zero).size
+                guard record.size.x >= 0, record.size.y >= 0 else { throw SceneArchiveError.invalid("Invalid video node size") }
             case "SKReferenceNode":
                 guard try graph.isNull(fields["_referenceURL"]) else {
                     throw SceneArchiveError.unsupported("URL-based reference node")
@@ -479,6 +491,14 @@ public struct SpriteKitSceneArchive: Sendable {
                     let audio = AudioNode(fileNamed: name)
                     audio.autoplayLooped = record.autoplayLooped
                     node = audio
+                case "SKVideoNode":
+                    guard let name = record.videoName else { throw SceneArchiveError.invalid("Missing video node filename") }
+                    let video = VideoNode(fileNamed: name)
+                    // Without an archived size, the node takes the video's.
+                    if record.size != .zero { video.size = record.size }
+                    // SpriteKit doesn't archive a video node's anchor point and reads it back as zero.
+                    video.anchorPoint = .zero
+                    node = video
                 default: node = Node()
                 }
                 if let archived = record.shader {
