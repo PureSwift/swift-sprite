@@ -21,6 +21,22 @@ open class EffectNode: Node {
     /// frame, so this has no effect.
     public var shouldRasterize = false
 
+    /// A custom fragment shader that draws the flattened image, as SpriteKit's effect node
+    /// shaders do: `u_texture` is the image, premultiplied, `v_tex_coord` runs from 0 to 1
+    /// across it with y up, and `v_color_mix` is the node's alpha in every channel.
+    public var shader: Shader?
+
+    /// This node's values for its ``shader``'s attributes, by name.
+    public var attributeValues: [String: ShaderValue] = [:]
+
+    public func setValue(_ value: ShaderValue, forAttribute name: String) {
+        attributeValues[name] = value
+    }
+
+    public func value(forAttribute name: String) -> ShaderValue? {
+        attributeValues[name]
+    }
+
     public override init() {
         super.init()
     }
@@ -85,7 +101,8 @@ open class EffectNode: Node {
         context.clip = nil
         context.submit(texture: Texture(id: .layer(index), textureSize: size, region: bounds), size: bounds.size,
             anchorPoint: .zero, color: Color(red: groupAlpha, green: groupAlpha, blue: groupAlpha, alpha: groupAlpha),
-            blendMode: blendMode)
+            blendMode: blendMode,
+            shader: shader.map { .custom($0.shading(attributeValues: attributeValues, time: context.time)) } ?? .standard)
         context.clip = enclosingClip
     }
 
