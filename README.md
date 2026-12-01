@@ -9,7 +9,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | Module | Description |
 | --- | --- |
 | `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
-| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), and composable value-type `Action`s. |
+| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), composable value-type `Action`s, and `Constraint`s on position, distance, orientation and rotation. |
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype), and `FontCatalog` finds faces by PostScript or family name in font folders. |
@@ -125,6 +125,26 @@ simplifies the outline to within a pixel and splits it into convex polygons Box2
 as SpriteKit does. Of 40 tutorial sprites, 35 trace within 3% of SpriteKit's area and 38
 within 5%. The other two are a 57x10 sprite and an image whose SpriteKit pieces overlap, adding
 up to more than the image's area. Tracing a 2048x1536 image takes under a second.
+
+### Constraints
+
+Constraints limit a node's position and rotation each frame, after actions and physics, as
+SpriteKit's `SKConstraint`s do:
+
+```swift
+turret.constraints = [.orient(to: player, offset: ConstraintRange(constantValue: -.pi / 2))]
+drone.constraints = [.distance(ConstraintRange(lowerLimit: 50, upperLimit: 120), to: player)]
+cameraNode.constraints = [.positionX(ConstraintRange(lowerLimit: 480, upperLimit: 1568))]
+```
+
+Each node applies its constraints in order, parents before children, then the scene's
+`didApplyConstraints()` runs. They work in the node's parent's coordinates; position and
+rotation limits can use a `referenceNode`'s instead. Orientation faces +x toward the target,
+reporting angles from 0 to 2π, and its offset range limits the node's rotation relative to
+that; rotation ranges don't wrap. A constrained physics body keeps its velocity. The tests
+check these rules against SpriteKit. SpriteKit's rotation limit with a rotated reference node
+sets the rotation to the reference's plus the lower limit even when it is already within
+range; the engine leaves it unchanged.
 
 ### Asset loading
 
@@ -279,7 +299,8 @@ without one it remains unsupported.
 
 Reach constraints (joint angle limits for inverse kinematics) are skipped, since the engine
 has no reach actions; limits other than SpriteKit's unrestricted defaults are reported in
-`diagnostics`. Other constraints, effects, lighting,
+`diagnostics`. Position, distance, orientation and rotation constraints are restored, including
+their reference nodes and targets in the archive. Effects, lighting,
 attributed labels, embedded image data, and rotated/trimmed textures are unsupported.
 User data is omitted with entries in `diagnostics`.
 Circle, rectangle, convex counterclockwise polygon, and compound physics bodies are restored with
