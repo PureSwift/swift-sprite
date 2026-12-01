@@ -17,8 +17,11 @@ public final class SDLWindow {
     ///   - highPixelDensity: Renders at the display's full pixel density (2x on Retina displays);
     ///     otherwise the drawable matches the window size in points.
     ///   - hidden: Creates the window without showing it, for offscreen rendering and screenshots.
+    ///   - preferredRenderDriver: SDL's render driver to try first. `gpu`, the default, lights
+    ///     sprites with Metal or Vulkan; `opengl` runs custom shaders and lights sprites. Without
+    ///     the driver, or when `SDL_RENDER_DRIVER` names one, SDL picks as usual.
     public init(title: String, width: Int, height: Int, resizable: Bool = true, vsync: Bool = true,
-                highPixelDensity: Bool = true, hidden: Bool = false) throws {
+                highPixelDensity: Bool = true, hidden: Bool = false, preferredRenderDriver: String = "gpu") throws {
         guard width > 0, height > 0, Int32(exactly: width) != nil, Int32(exactly: height) != nil else {
             throw SDLError("SDLWindow", message: "Invalid window dimensions")
         }
@@ -30,9 +33,7 @@ public final class SDLWindow {
             if hidden { options.insert(.hidden) }
             let window = try SDL3Swift.SDLWindow(title: title, width: width, height: height, options: options)
             ownedWindow = window
-            // SDL's gpu driver runs custom fragment shaders, which lighting needs; without it, or
-            // when SDL_RENDER_DRIVER names a driver, SDL picks as usual.
-            ownedRenderer = try Self.gpuDriver.flatMap { try? SDLRenderer(window: window, driver: $0) }
+            ownedRenderer = try Self.driver(named: preferredRenderDriver).flatMap { try? SDLRenderer(window: window, driver: $0) }
                 ?? SDLRenderer(window: window)
             // VSync is best-effort, as in the original backend.
             try? renderer.setVSync(vsync ? .every(1) : .disabled)
@@ -62,11 +63,11 @@ public final class SDLWindow {
         renderer.name
     }
 
-    /// SDL's gpu render driver, unless SDL_RENDER_DRIVER chooses a driver or SDL lacks it.
-    private static var gpuDriver: SDLRenderer.Driver? {
+    /// The named render driver, unless SDL_RENDER_DRIVER chooses a driver or SDL lacks it.
+    private static func driver(named name: String) -> SDLRenderer.Driver? {
         guard SDL_getenv("SDL_RENDER_DRIVER") == nil else { return nil }
         return (0 ..< Int(SDL_GetNumRenderDrivers())).lazy.map { SDLRenderer.Driver(rawValue: $0) }
-            .first { $0.name == "gpu" }
+            .first { $0.name == name }
     }
 
     public var title: String {
