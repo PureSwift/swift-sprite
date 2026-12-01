@@ -14,6 +14,11 @@ open class EffectNode: Node, Warpable {
     /// Whether the children are flattened; otherwise the node draws like a plain node.
     public var shouldEnableEffects = true
 
+    /// A filter the image of the children is drawn through, like an `SKEffectNode`'s Core
+    /// Image filter. A blur spreads the image past the pixels the children cover. With a
+    /// ``shader`` too, the node draws with its shader.
+    public var filter: EffectFilter?
+
     /// The grid distorting the image of the children, across the pixels they cover.
     public var warpGeometry: WarpGeometryGrid?
 
@@ -89,8 +94,9 @@ open class EffectNode: Node, Warpable {
         }
         let contents = Rect(origin: low, size: high - low)
         Self.lightAsSpriteKit(&layer.frame, contents: contents, viewport: context.viewportSize)
-        low = Vector2(max(0, low.x.rounded(.down)), max(0, low.y.rounded(.down)))
-        high = Vector2(min(size.x, high.x.rounded(.up)), min(size.y, high.y.rounded(.up)))
+        let reach = shader == nil ? filter?.reach ?? 0 : 0
+        low = Vector2(max(0, low.x.rounded(.down) - reach), max(0, low.y.rounded(.down) - reach))
+        high = Vector2(min(size.x, high.x.rounded(.up) + reach), min(size.y, high.y.rounded(.up) + reach))
         guard high.x > low.x, high.y > low.y else { return }
         let index = context.layers.count
         context.layers.append(layer)
@@ -107,6 +113,7 @@ open class EffectNode: Node, Warpable {
         let image = Texture(id: .layer(index), textureSize: size, region: bounds)
         let tint = Color(red: groupAlpha, green: groupAlpha, blue: groupAlpha, alpha: groupAlpha)
         let shading = shader.map { SpriteShader.custom($0.shading(attributeValues: attributeValues, time: context.time)) }
+            ?? filter.map { SpriteShader.filter($0.imageFilter) }
         if let warpGeometry {
             // As in SpriteKit, the grid spans the image of the children, wherever the node is.
             context.submit(texture: image, warp: warpGeometry, subdivisionLevels: subdivisionLevels,
