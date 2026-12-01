@@ -20,6 +20,9 @@ public final class SDLRenderBackend: SpriteRenderBackend {
     private var layerTargetSize: Vector2 = .zero
     // Renderers without custom blend modes add into layers without accumulating alpha.
     private var supportsLayerAddBlendMode = true
+    // Lit sprites draw through SDL's GPU renderer; elsewhere they draw unlit.
+    private var litSpriteShader: LitSpriteShader?
+    private var checkedLitSpriteShader = false
     private var nextTextureID: UInt32 = 1
     private var vertexBuffer: [SDLRenderer.Vertex] = []
     private var indexBuffer: [Int32] = []
@@ -41,6 +44,7 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         screenTextures.removeAll()
         screenChannelTextures.removeAll()
         layerTargets.removeAll()
+        litSpriteShader = nil
         whiteTexture = nil
         textures.removeAll()
     }
@@ -77,6 +81,7 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         texturePixels[texture.id] = pixels
         screenTextures.removeValue(forKey: texture.id)
         screenChannelTextures.removeValue(forKey: texture.id)
+        litSpriteShader?.forget(texture.id)
     }
 
     public func destroyTexture(_ texture: Texture) {
@@ -85,6 +90,7 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         textureFiltering.removeValue(forKey: texture.id)
         screenTextures.removeValue(forKey: texture.id)
         screenChannelTextures.removeValue(forKey: texture.id)
+        litSpriteShader?.forget(texture.id)
     }
 
     public func render(_ frame: SpriteFrame, clearColor: Color) throws {
@@ -215,8 +221,22 @@ public final class SDLRenderBackend: SpriteRenderBackend {
             }
             indexBuffer.removeAll(keepingCapacity: true)
             indexBuffer.append(contentsOf: frame.indices[batch.indexRange].map { Int32(bitPattern: $0) })
+            var lit = false
+            if case let .lit(lighting) = batch.shader, let shader = litShader() {
+                lit = shader.begin(lighting) { self.texturePixels[$0] }
+            }
             try renderer.drawGeometry(texture: texture, vertices: vertices, indices: indexBuffer)
+            if lit { litSpriteShader?.end() }
         }
+    }
+
+    /// The lit sprite shader, made the first time a lit sprite draws, if the renderer runs it.
+    private func litShader() -> LitSpriteShader? {
+        if !checkedLitSpriteShader {
+            checkedLitSpriteShader = true
+            litSpriteShader = window.rawRenderer.flatMap(LitSpriteShader.init(renderer:))
+        }
+        return litSpriteShader
     }
 
     /// Additive color, as `.additive`, that also adds alpha, for drawing into a transparent layer.
