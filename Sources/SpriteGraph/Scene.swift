@@ -97,6 +97,9 @@ open class Scene: Node {
     /// Plays the scene's ``AudioNode``s; updated at the end of each frame.
     public var audioOutput: (any SceneAudioOutput)?
 
+    /// Shows the scene's ``VideoNode``s; updated at the end of each frame.
+    public var videoOutput: (any SceneVideoOutput)?
+
     /// Called at the end of each ``advance(by:)``.
     open func didFinishUpdate() { }
 
@@ -120,6 +123,7 @@ open class Scene: Node {
         didApplyConstraints()
         didFinishUpdate()
         updateAudio()
+        updateVideo()
     }
 
     // MARK: - Rendering
