@@ -207,6 +207,13 @@ public struct DrawBatch: Equatable, Sendable {
 
     /// Range into ``SpriteFrame/indices``.
     public var indexRange: Range<Int>
+
+    public init(texture: TextureID, blendMode: BlendMode, shader: SpriteShader = .standard, indexRange: Range<Int>) {
+        self.texture = texture
+        self.blendMode = blendMode
+        self.shader = shader
+        self.indexRange = indexRange
+    }
 }
 
 /// Geometry for one frame, ready for submission to a ``SpriteRenderBackend``.
