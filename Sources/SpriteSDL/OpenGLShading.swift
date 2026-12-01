@@ -16,6 +16,8 @@ final class OpenGLShading {
     private var litProgram: Program?
     private var checkedLitProgram = false
     private var textures: [TextureID?: UnsafeMutablePointer<SDL_Texture>] = [:]
+    // Images copied out of layers for shaders, by size.
+    private var imageCopies: [SIMD2<Int32>: UnsafeMutablePointer<SDL_Texture>] = [:]
     private var vertexData: [Float] = []
     private var indexData: [UInt32] = []
 
@@ -50,6 +52,7 @@ final class OpenGLShading {
         for program in programs.values { gl.deleteProgram(program.id) }
         if let litProgram { gl.deleteProgram(litProgram.id) }
         for texture in textures.values { SDL_DestroyTexture(texture) }
+        for texture in imageCopies.values { SDL_DestroyTexture(texture) }
     }
 
     /// Releases the copy of a texture that was replaced or destroyed.
@@ -69,7 +72,65 @@ final class OpenGLShading {
     /// window. Returns `false`, having drawn nothing, if the shader can't run.
     func draw(_ batch: DrawBatch, of frame: SpriteFrame, size: Vector2, intoTexture: Bool,
               pixels: (TextureID) -> PixelBuffer?, filtering: (TextureID) -> TextureFiltering) -> Bool {
-        guard size.x > 0, size.y > 0, batch.texture.layerIndex == nil else { return false }
+        guard batch.texture.layerIndex == nil else { return false }
+        return draw(batch, of: frame, size: size, intoTexture: intoTexture, image: nil, vertex: { $0 },
+                    pixels: pixels, filtering: filtering)
+    }
+
+    /// Draws an effect node's or scene's image, the part of a layer a batch covers, with the
+    /// batch's custom shader. The shader samples a copy of just that part, as SpriteKit's do,
+    /// so `v_tex_coord` runs from 0 to 1 across it; the batch's colors are premultiplied.
+    func drawImage(_ batch: DrawBatch, of frame: SpriteFrame, image layer: UnsafeMutablePointer<SDL_Texture>,
+                   imageSize: Vector2, size: Vector2, intoTexture: Bool,
+                   pixels: (TextureID) -> PixelBuffer?, filtering: (TextureID) -> TextureFiltering) -> Bool {
+        guard case .custom = batch.shader, imageSize.x > 0, imageSize.y > 0 else { return false }
+        let corners = frame.indices[batch.indexRange].map { frame.vertices[Int($0)] }
+        guard let first = corners.first else { return true }
+        var low = first.texCoord, high = first.texCoord
+        for corner in corners {
+            low = Vector2(min(low.x, corner.texCoord.x), min(low.y, corner.texCoord.y))
+            high = Vector2(max(high.x, corner.texCoord.x), max(high.y, corner.texCoord.y))
+        }
+        let region = SDL_FRect(x: low.x * imageSize.x, y: low.y * imageSize.y,
+                               w: (high.x - low.x) * imageSize.x, h: (high.y - low.y) * imageSize.y)
+        let key = SIMD2(Int32(region.w.rounded()), Int32(region.h.rounded()))
+        guard key.x > 0, key.y > 0 else { return true }
+        if imageCopies[key] == nil {
+            guard let copy = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_TARGET, key.x, key.y) else {
+                return false
+            }
+            SDL_SetTextureScaleMode(copy, SDL_SCALEMODE_NEAREST)
+            imageCopies[key] = copy
+        }
+        guard let copy = imageCopies[key], let name = glName(copy) else { return false }
+        // Copied upside down, so the image is stored bottom row first like other textures here.
+        let target = SDL_GetRenderTarget(renderer)
+        guard SDL_SetRenderTarget(renderer, copy) else { return false }
+        SDL_SetTextureBlendMode(layer, SDL_BLENDMODE_NONE)
+        SDL_SetTextureColorMod(layer, 255, 255, 255)
+        SDL_SetTextureAlphaMod(layer, 255)
+        var source = region
+        _ = SDL_RenderTextureRotated(renderer, layer, &source, nil, 0, nil, SDL_FLIP_VERTICAL)
+        SDL_SetRenderTarget(renderer, target)
+        let span = high - low
+        return draw(batch, of: frame, size: size, intoTexture: intoTexture, image: name, vertex: { vertex in
+            var local = vertex
+            local.texCoord = Vector2(span.x > 0 ? (vertex.texCoord.x - low.x) / span.x : 0,
+                                     span.y > 0 ? (vertex.texCoord.y - low.y) / span.y : 0)
+            // The shader premultiplies colors itself.
+            let alpha = vertex.color.alpha
+            if alpha > 0 {
+                local.color = Color(red: vertex.color.red / alpha, green: vertex.color.green / alpha,
+                                    blue: vertex.color.blue / alpha, alpha: alpha)
+            }
+            return local
+        }, pixels: pixels, filtering: filtering)
+    }
+
+    private func draw(_ batch: DrawBatch, of frame: SpriteFrame, size: Vector2, intoTexture: Bool, image: UInt32?,
+                      vertex: (SpriteVertex) -> SpriteVertex,
+                      pixels: (TextureID) -> PixelBuffer?, filtering: (TextureID) -> TextureFiltering) -> Bool {
+        guard size.x > 0, size.y > 0 else { return false }
         let program: Program
         // Textures by unit, after the sprite's own in unit 0.
         var samplers: [(name: String, texture: TextureID?)] = []
@@ -89,9 +150,13 @@ final class OpenGLShading {
         case .standard, .distanceField:
             return false
         }
-        let main = batch.texture == .none ? nil : batch.texture
+        let main = batch.texture == .none || image != nil ? nil : batch.texture
         var names: [UInt32] = []
-        for id in [main] + samplers.map(\.texture) {
+        for (unit, id) in ([main] + samplers.map(\.texture)).enumerated() {
+            if unit == 0, let image {
+                names.append(image)
+                continue
+            }
             guard let name = textureName(id, pixels: pixels, filtering: filtering) else { return false }
             names.append(name)
         }
@@ -147,7 +212,7 @@ final class OpenGLShading {
         let indices = frame.indices[batch.indexRange]
         guard let first = indices.min(), let last = indices.max() else { return true }
         vertexData.removeAll(keepingCapacity: true)
-        for vertex in frame.vertices[Int(first) ... Int(last)] {
+        for vertex in frame.vertices[Int(first) ... Int(last)].map(vertex) {
             vertexData += [vertex.position.x, vertex.position.y, vertex.color.red, vertex.color.green,
                            vertex.color.blue, vertex.color.alpha, vertex.texCoord.x, vertex.texCoord.y]
         }
@@ -308,6 +373,11 @@ final class OpenGLShading {
             textures[id] = texture
         }
         guard let texture = textures[id] else { return nil }
+        return glName(texture)
+    }
+
+    /// The OpenGL name of an SDL texture.
+    private func glName(_ texture: UnsafeMutablePointer<SDL_Texture>) -> UInt32? {
         let properties = SDL_GetTextureProperties(texture)
         // Shaders sample 2D textures with unit coordinates, which SDL pads to powers of two only
         // without support for other sizes.
