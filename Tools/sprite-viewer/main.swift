@@ -670,7 +670,8 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
         if node is VideoNode { hasVideo = true; stop = true }
     }
     if hasVideo {
-        scene.videoOutput = SceneVideoPlayer(backend: backend) { name in
+        // Their sound plays unless audio is muted.
+        scene.videoOutput = SceneVideoPlayer(backend: backend, audio: muteSounds ? nil : openAudio()) { name in
             let path = resourceFile(named: [name])
             if path == nil { print("Video \(name) not found; it won't show.") }
             return path
