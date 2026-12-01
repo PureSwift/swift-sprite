@@ -128,6 +128,13 @@ def main():
                                              '--screenshot', lit])
         if png_pixel(lit, 250, 190)[:3] != (255, 255, 255):
             raise RuntimeError(f'Lit sprites must draw unlit without shaders, not {png_pixel(lit, 250, 190)}')
+        # Custom shaders need SDL's OpenGL renderer; the software renderer draws without them.
+        shaded = root / 'shaded.png'
+        check('shaders without OpenGL', ['--sks', fixtures / 'Shaders/shaders.sks', '--frames', '3',
+                                         '--screenshot', shaded], message='sprites draw without them')
+        pixel = png_pixel(shaded, 180, 160)[:3]
+        if any(abs(value - expected) > 3 for value, expected in zip(pixel, (214, 170, 42))):
+            raise RuntimeError(f'Shaded sprites must draw without shaders in software, not {pixel}')
         check('screenshot requires frames', ['--shapes', '--screenshot', screenshot], '--screenshot requires')
         check('screenshot requires path', ['--shapes', '--frames', '3', '--screenshot'], '--screenshot requires')
 
