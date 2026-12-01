@@ -51,6 +51,7 @@ let package = Package(
         .package(url: "https://github.com/PureSwift/swift-png.git", from: "0.2.1"),
         .package(url: "https://github.com/PureSwift/SDL.git", from: "3.3.0"),
         .package(url: "https://github.com/PureSwift/swift-freetype.git", from: "0.1.1"),
+        .package(url: "https://github.com/PureSwift/swift-harfbuzz.git", from: "0.1.1"),
     ],
     targets: [
         // Pure Swift: 2D math, textures, atlases, quad batching and render backend protocol.
@@ -92,7 +93,8 @@ let package = Package(
         // TrueType and OpenType label fonts rasterized with FreeType, and font lookup by name.
         .target(
             name: "SpriteText",
-            dependencies: ["SpriteCore", "SpriteGraph", .product(name: "FreeTypeSwift", package: "swift-freetype")],
+            dependencies: ["SpriteCore", "SpriteGraph", .product(name: "FreeTypeSwift", package: "swift-freetype"),
+                .product(name: "HarfBuzzSwift", package: "swift-harfbuzz")],
             swiftSettings: swiftSettings
         ),
         // SDL3 windowing, input and batch renderer backend.

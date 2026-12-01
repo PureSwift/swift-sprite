@@ -146,6 +146,9 @@ open class Label: Node {
 
     /// Width of a line in font pixels, excluding the trailing advance's spacing.
     func width(of line: [Character], font: BitmapFont) -> Float {
+        if let shaper = font.shaper {
+            return shaper.shape(String(line)).reduce(0) { $0 + $1.advance }
+        }
         var width: Float = 0
         var previous: Character?
         for character in line {
@@ -183,18 +186,10 @@ open class Label: Node {
             }
             let baselineY = -Float(index) * lineStep + dy
             let lineStart = placed.count
-            var previous: Character?
-            for character in line {
-                if let previous {
-                    penX += font.kerning(previous, character)
-                }
-                previous = character
-                guard let glyph = font.glyph(for: character) else { continue }
-                defer { penX += glyph.advance }
-                guard !glyph.region.isEmpty, character != " " else { continue }
-                let glyphTop = baselineY + font.baseline - glyph.offset.y
+            func place(_ glyph: BitmapFont.Glyph, at x: Float, offset: Vector2 = .zero) {
+                let glyphTop = baselineY + font.baseline - glyph.offset.y - offset.y
                 let rect = Rect(
-                    x: penX + glyph.offset.x,
+                    x: x + glyph.offset.x + offset.x,
                     y: glyphTop - glyph.region.height,
                     width: glyph.region.width,
                     height: glyph.region.height
@@ -203,6 +198,23 @@ open class Label: Node {
                     region: glyph.region,
                     rect: Rect(origin: rect.origin * scale, size: rect.size * scale)
                 ))
+            }
+            if let shaper = font.shaper {
+                for shaped in shaper.shape(String(line)) {
+                    if !shaped.glyph.region.isEmpty { place(shaped.glyph, at: penX, offset: shaped.offset) }
+                    penX += shaped.advance
+                }
+            }
+            var previous: Character?
+            for character in font.shaper == nil ? line : [] {
+                if let previous {
+                    penX += font.kerning(previous, character)
+                }
+                previous = character
+                guard let glyph = font.glyph(for: character) else { continue }
+                defer { penX += glyph.advance }
+                guard !glyph.region.isEmpty, character != " " else { continue }
+                place(glyph, at: penX)
             }
             if alignsToGlyphBounds, placed.count > lineStart {
                 // Each line's glyphs, not its advances, are aligned to the origin, inset a pixel.

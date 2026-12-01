@@ -132,4 +132,30 @@ import SpriteCore
         label.text = ""
         #expect(label.localBounds == nil)
     }
+
+    /// Places a base glyph and a mark over it, as a shaper places an accent.
+    struct MarkShaper: TextShaper {
+        func shape(_ line: String) -> [PositionedGlyph] {
+            let base = BitmapFont.Glyph(region: Rect(x: 0, y: 0, width: 10, height: 20), offset: [0, 0], advance: 99)
+            let mark = BitmapFont.Glyph(region: Rect(x: 10, y: 0, width: 4, height: 4), offset: [0, 0], advance: 99)
+            let space = BitmapFont.Glyph(region: Rect(x: 0, y: 0, width: 0, height: 0), advance: 99)
+            return [PositionedGlyph(glyph: base, advance: 12), PositionedGlyph(glyph: mark, advance: 0, offset: [-9, -6]),
+                    PositionedGlyph(glyph: space, advance: 5)]
+        }
+    }
+
+    @MainActor @Test func shapersPlaceGlyphsWithTheirAdvancesAndOffsets() throws {
+        let font = BitmapFont(texture: Texture(id: TextureID(rawValue: 1), textureSize: [64, 64]), glyphs: [:],
+            lineHeight: 30, baseline: 20, size: 20, shaper: MarkShaper())
+        let label = Label(text: "x", font: font, fontSize: 40)
+        label.horizontalAlignmentMode = .left
+        // Shaped advances, not the glyphs' own, set the width; empty glyphs draw nothing.
+        #expect(label.width(of: ["x"], font: font) == 17)
+        let layout = label.layout
+        #expect(layout.count == 2)
+        // At twice the font size: the base fills the line from the baseline to its top, and the
+        // mark starts 6 font pixels above the top and 9 to the left of the pen after the base.
+        #expect(layout[0].rect == Rect(x: 0, y: 0, width: 20, height: 40))
+        #expect(layout[1].rect == Rect(x: 6, y: 44, width: 8, height: 8))
+    }
 }

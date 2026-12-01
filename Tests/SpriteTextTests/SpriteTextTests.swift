@@ -6,8 +6,9 @@
 import Foundation
 import Testing
 import SpriteCore
-import SpriteGraph
+@testable import SpriteGraph
 import SpriteText
+import HarfBuzzSwift
 
 /// `Fixtures/Inter-Regular-ASCII.ttf` is Inter (SIL Open Font License, `Inter-OFL.txt`)
 /// instanced at regular weight and subset to printable ASCII.
@@ -15,6 +16,9 @@ import SpriteText
 
     static let fixtures = Bundle.module.url(forResource: "Fixtures", withExtension: nil)!
     static let inter = fixtures.appending(path: "Inter-Regular-ASCII.ttf").path
+    /// Inter at regular weight with printable ASCII and its OpenType layout tables, made with
+    /// `hb-subset --unicodes=20-7E --layout-features='*' --variations="wght=400 opsz=14"`.
+    static let interShaping = fixtures.appending(path: "Inter-Regular-Shaping.ttf").path
 
     @Test func rasterizesGlyphsWithMetrics() throws {
         let font = try RasterizedFont(path: Self.inter, pixelSize: 32)
@@ -75,7 +79,8 @@ import SpriteText
 
     @Test func findsFacesByName() throws {
         let catalog = try FontCatalog(directories: [Self.fixtures, URL(fileURLWithPath: "/nonexistent")])
-        #expect(catalog.faces.count == 1)
+        // Both Inter fixtures; files are searched in path order, so the ASCII one comes first.
+        #expect(catalog.faces.count == 2)
         let face = try #require(catalog.face(named: "Inter-Regular"))
         #expect(face.path == Self.inter && face.index == 0)
         #expect(face.familyName == "Inter" && face.styleName == "Regular")
@@ -86,8 +91,57 @@ import SpriteText
 
         // Without recursion only the folders themselves are searched.
         #expect(try FontCatalog(directories: [Self.fixtures.deletingLastPathComponent()], recursive: false).faces.isEmpty)
-        #expect(try FontCatalog(directories: [Self.fixtures.deletingLastPathComponent()]).faces.count == 1)
+        #expect(try FontCatalog(directories: [Self.fixtures.deletingLastPathComponent()]).faces.count == 2)
         let combined = FontCatalog([try FontCatalog(directories: []), catalog])
         #expect(combined.face(named: "Inter") == face)
+    }
+
+    @Test func shapesWithOpenTypeLayout() throws {
+        let font = try RasterizedFont(path: Self.interShaping, pixelSize: 32)
+        let plain = try RasterizedFont(path: Self.interShaping, pixelSize: 32, shapes: false)
+        let shaper = try #require(font.shaper)
+        #expect(plain.shaper == nil && plain.glyphsByIndex.count == plain.glyphs.count)
+        // The atlas holds every glyph substitutions can reach, beyond one per character.
+        #expect(font.glyphs.count == 95 && font.glyphsByIndex.count > 300)
+        // Inter kerns only in GPOS, which the legacy kern table path doesn't see.
+        let a = try #require(font.glyphs["A"]).advance
+        #expect(plain.kerning.isEmpty)
+        let pair = shaper.shape("AV")
+        #expect(pair.count == 2 && pair[0].advance < a - 1)
+        // Its contextual alternates turn "->" into one arrow glyph, drawn from the atlas.
+        let arrow = shaper.shape("->")
+        #expect(arrow.count == 1 && !arrow[0].glyph.region.isEmpty)
+
+        let unkerned = try RasterizedFont(path: Self.interShaping, pixelSize: 32,
+            features: [try #require(Feature("-kern")), try #require(Feature("-calt"))])
+        #expect(unkerned.shaper?.shape("AV").first?.advance == a)
+        #expect(unkerned.shaper?.shape("->").count == 2)
+        // Characters the font doesn't map draw nothing but still advance.
+        #expect(shaper.shape("é").allSatisfy { $0.glyph.region.isEmpty })
+    }
+
+    @MainActor @Test func labelsUseTheShaper() throws {
+        func label(_ text: String, shapes: Bool) throws -> Label {
+            let rasterized = try RasterizedFont(path: Self.interShaping, pixelSize: 32, shapes: shapes)
+            let texture = Texture(id: TextureID(rawValue: 1),
+                textureSize: [Float(rasterized.image.width), Float(rasterized.image.height)])
+            let label = Label(text: text, font: rasterized.makeFont(texture: texture))
+            label.horizontalAlignmentMode = .left
+            return label
+        }
+        let kerned = try #require(label("AVA", shapes: true).localBounds)
+        let spaced = try #require(label("AVA", shapes: false).localBounds)
+        #expect(kerned.width < spaced.width - 3)
+        #expect(try label("a->b", shapes: true).layout.count == 3)
+        #expect(try label("a->b", shapes: false).layout.count == 4)
+        // Word wrapping measures shaped lines: "AV AV" fits kerned but not plainly spaced.
+        let rasterized = try RasterizedFont(path: Self.interShaping, pixelSize: 32)
+        let width = try #require(rasterized.shaper).shape("AV AV").reduce(0) { $0 + $1.advance } + 1
+        func lines(shapes: Bool) throws -> Int {
+            let wrapped = try label("AV AV AV", shapes: shapes)
+            wrapped.preferredMaxLayoutWidth = width
+            return Set(wrapped.layout.map { ($0.rect.minY + $0.rect.maxY).rounded() }).count
+        }
+        #expect(try lines(shapes: true) == 2 && lines(shapes: false) == 3)
     }
 }
