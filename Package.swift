@@ -120,13 +120,14 @@ let package = Package(
             pkgConfig: "libavformat",
             providers: [
                 .brew(["ffmpeg"]),
-                .apt(["libavformat-dev", "libavcodec-dev", "libswscale-dev", "libavutil-dev"]),
+                .apt(["libavformat-dev", "libavcodec-dev", "libswscale-dev", "libswresample-dev", "libavutil-dev"]),
             ]
         ),
-        // Video node playback decoded with FFmpeg.
+        // Video node playback decoded with FFmpeg, with sound through SpriteAudio.
         .target(
             name: "SpriteVideo",
-            dependencies: ["SpriteCore", "SpriteGraph", "CFFmpeg"],
+            dependencies: ["SpriteCore", "SpriteGraph", "SpriteAudio", "CFFmpeg",
+                .product(name: "SDL3Swift", package: "SDL"), .product(name: "CSDL3Mixer", package: "SDL")],
             swiftSettings: swiftSettings
         ),
         .executableTarget(
@@ -146,7 +147,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SpriteVideoTests",
-            dependencies: ["SpriteVideo", "SpriteGraph", "SpriteCore"],
+            dependencies: ["SpriteVideo", "SpriteGraph", "SpriteCore", "SpriteAudio"],
             resources: [
                 .copy("Fixtures"),
             ],
