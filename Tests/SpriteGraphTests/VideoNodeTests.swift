@@ -96,6 +96,28 @@ import SpriteCore
         #expect(abs(video.currentTime - 0.2) < 1e-9)
     }
 
+    @Test func tellsTheOutputWhetherAndHowFastItPlays() {
+        let (scene, output) = makeScene()
+        let parent = Node()
+        let video = VideoNode(fileNamed: "intro.mp4")
+        parent.addChild(video)
+        scene.addChild(parent)
+        step(scene)
+        #expect(output.last.first.map { !$0.isPlaying && $0.rate == 1 } == true)
+        video.play()
+        parent.speed = 2
+        video.speed = 0.75
+        step(scene)
+        #expect(output.last.first.map { $0.isPlaying && $0.rate == 1.5 } == true)
+        parent.isPaused = true
+        step(scene)
+        #expect(output.last.first?.isPlaying == false)
+        parent.isPaused = false
+        parent.speed = 0
+        step(scene)
+        #expect(output.last.first?.isPlaying == false)
+    }
+
     @Test func holdsTheLastFrameAndPlaysAgainFromTheStart() {
         let (scene, _) = makeScene()
         let video = VideoNode(fileNamed: "intro.mp4")
