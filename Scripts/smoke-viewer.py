@@ -96,6 +96,8 @@ def main():
         for name in ['compound-physics', 'edge-physics', 'pinned-physics', 'fields', 'color-actions', 'axis-scale-actions', 'resize-actions', 'size-scale-actions', 'set-texture-actions', 'speed-actions', 'reversed-actions', 'reversed-scale-actions', 'reversed-speed-actions', 'child-actions', 'child-path-actions', 'root-path-actions', 'parent-path-actions', 'recursive-path-actions', 'embedded-search-actions', 'wildcard-actions', 'bracket-actions']:
             check(name, scene_options(archives / (name + '.sks')))
 
+        check('warped sprites', scene_options(fixtures / 'Warp/warp.sks'))
+
         shapes = check('crop and shape nodes', ['--shapes', '--frames', '3'])
         if 'Clipped shape extent: 60x40' not in shapes:
             raise RuntimeError(f'Crop node must clip the shape to its mask\n{shapes}')
