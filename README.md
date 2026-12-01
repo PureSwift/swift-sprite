@@ -165,6 +165,16 @@ behavior of sprites no enabled light reaches (they draw unlit) were measured fro
 a fixture with falloff, ambient light, normal maps, a rotated sprite and several lights matches
 it to a mean channel difference of 0.70. Up to 8 lights reach a sprite. Shadows aren't drawn.
 
+Inside an effect node, SpriteKit lights sprites in the image the node draws, which covers just
+its children: a light keeps its place as a fraction of the screen and shines at that fraction
+of the image, from a height, and with a falloff, scaled to the image's shorter side. It also
+measures distances by the shape of the last effect node drawn in the frame, counting parents
+before children and skipping hidden ones, even one with nothing lit: after a square effect
+node on a 3:2 screen, horizontal distances count two thirds as much everywhere. Both are
+reproduced; a fixture with lit sprites on screen and in three effect nodes, one with a normal
+map and one widened by another child, matches SpriteKit to a mean channel difference of 0.45 on
+the GPU and OpenGL renderers.
+
 Lighting needs a fragment shader, which SDL runs on its GPU renderer from SDL 3.4; the shader
 ships for Metal and Vulkan (SPIR-V), so Direct3D 12 draws lit sprites unlit. `SDLRenderBackend` windows use that renderer when SDL offers it,
 unless `SDL_RENDER_DRIVER` chooses another or the window prefers another with
