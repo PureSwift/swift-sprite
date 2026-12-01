@@ -20,7 +20,10 @@ import SpriteGraph
         let scene = Scene(size: [100, 100])
         scene.addChild(map)
         let first = scene.makeFrame(viewportSize: [100, 100])
+        // The first update shows the first frame, as in SpriteKit; the next changes it.
         scene.advance(by: .milliseconds(250))
+        #expect(scene.makeFrame(viewportSize: [100, 100]).vertices == first.vertices)
+        scene.advance(by: .milliseconds(16))
         let next = scene.makeFrame(viewportSize: [100, 100])
         #expect(next.vertices.count == 12)
         #expect(next.vertices.map(\.position) == first.vertices.map(\.position))
