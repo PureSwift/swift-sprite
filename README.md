@@ -364,8 +364,10 @@ actions. Only animations that have started and are still active restore their te
 Instantaneous texture replacements honor the archived resize flag. The fixture SDK
 archives `setTexture` with resizing enabled even when requested otherwise; the
 original caller intention cannot be recovered from those archives.
-Editor archives may save scenes and sprites paused; unpause the desired
-nodes explicitly to start playback.
+Editor archives may save scenes and sprites paused. `SKView` unpauses a paused scene when it
+presents it, and in SpriteKit unpausing a node also unpauses each paused child in turn,
+stopping at children that were running. `Node.resume()` does the same; call it on a scene that
+loaded paused to start playback as SpriteKit would.
 
 Sound actions require an explicit host playback resolver:
 
@@ -544,6 +546,7 @@ After building the viewer, run:
 python3 Scripts/smoke-viewer.py "$(swift build --show-bin-path)/sprite-viewer"
 ```
 
+Like `SKView`, the viewer resumes a scene that loaded paused, along with its paused nodes.
 The viewer plays archived sound actions. Like a resource bundle's, sound files are found in
 the scene's folder, up to three parent folders and the folders directly inside them (such as
 a `Sounds` folder), adding an extension SDL_mixer decodes when the name has none. A sound
@@ -614,16 +617,22 @@ The reference matches the viewer's assumptions so differences point at the engin
 - A resize-fill scene is rendered at one pixel per point. Without a view, `SKRenderer` would
   use the display's backing scale.
 - SpriteKit's first update has no previous time and advances the scene by up to a second, so
-  the clock starts with the scene and physics stopped.
+  the clock starts with the scene and physics stopped. It starts at 1000 seconds rather than 0:
+  `SKRenderer` stops simulating physics after one step when its clock starts at 0, and its
+  physics keeps a separate clock, started by a second update with the scene running.
+- A scene saved paused is resumed with its paused nodes, as `SKView` does when presenting it.
 - Archives whose root isn't a scene (emitters, sprites) are shown in a 960x640 scene.
 
 Physics, particles, and text rasterization (FreeType's glyphs are slightly lighter than
 Core Text's) make some differences expected.
-All 297 tutorial scenes compare; 290 have under 1% of pixels differing and 280 have a mean
-difference under 1. The rest are CatNap levels, which differ by a pixel or two where physics
-bodies have settled differently, and the Zombie Piranhas starter scene. Two loose CatNap
-levels stretch the missing-image placeholder across the whole scene, which magnifies those
-offsets. Label scenes draw their fonts at the same positions as SpriteKit, within a pixel.
+Of the 297 tutorial scenes, 290 have a mean difference under 1 and 284 have under 1% of
+pixels differing. CatNap's physics levels match within a mean difference of 0.45, and over
+120 frames bodies stay within a few points of SpriteKit's. One exception: a block resting on a
+tilted seesaw, at the edge of sliding, slides faster than in SpriteKit, whatever the number of
+solver substeps. PestControl's animated tiles keep the same timing but switch about a frame
+earlier than SpriteKit's, which also switches once on its second frame. Two loose CatNap levels
+stretch the missing-image placeholder across the whole scene, which magnifies small offsets.
+Label scenes draw their fonts at the same positions as SpriteKit, within a pixel.
 
 `actool` occasionally rejects the DropCharge asset catalog's app icon set; those 2 scenes
 then can't be compared.
