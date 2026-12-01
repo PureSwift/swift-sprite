@@ -9,10 +9,15 @@ import SpriteCore
 /// blend mode, like SpriteKit's `SKEffectNode` without a filter. Overlapping children fade as
 /// one picture instead of each showing through the others, and a blend mode applies to the
 /// group as a whole.
-open class EffectNode: Node {
+open class EffectNode: Node, Warpable {
 
     /// Whether the children are flattened; otherwise the node draws like a plain node.
     public var shouldEnableEffects = true
+
+    /// The grid distorting the image of the children, across the pixels they cover.
+    public var warpGeometry: WarpGeometryGrid?
+
+    public var subdivisionLevels = 2
 
     /// How the flattened image combines with what is behind it.
     public var blendMode: BlendMode = .alpha
@@ -99,10 +104,18 @@ open class EffectNode: Node {
         context.zPosition = parentZ + zPosition
         let enclosingClip = context.clip
         context.clip = nil
-        context.submit(texture: Texture(id: .layer(index), textureSize: size, region: bounds), size: bounds.size,
-            anchorPoint: .zero, color: Color(red: groupAlpha, green: groupAlpha, blue: groupAlpha, alpha: groupAlpha),
-            blendMode: blendMode,
-            shader: shader.map { .custom($0.shading(attributeValues: attributeValues, time: context.time)) } ?? .standard)
+        let image = Texture(id: .layer(index), textureSize: size, region: bounds)
+        let tint = Color(red: groupAlpha, green: groupAlpha, blue: groupAlpha, alpha: groupAlpha)
+        let shading = shader.map { SpriteShader.custom($0.shading(attributeValues: attributeValues, time: context.time)) }
+        if let warpGeometry {
+            // As in SpriteKit, the grid spans the image of the children, wherever the node is.
+            context.submit(texture: image, warp: warpGeometry, subdivisionLevels: subdivisionLevels,
+                rect: Rect(origin: .zero, size: bounds.size), color: tint, blendMode: blendMode,
+                shader: shading ?? .standard)
+        } else {
+            context.submit(texture: image, size: bounds.size, anchorPoint: .zero, color: tint, blendMode: blendMode,
+                shader: shading ?? .standard)
+        }
         context.clip = enclosingClip
     }
 
