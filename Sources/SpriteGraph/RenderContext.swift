@@ -32,6 +32,9 @@ public struct RenderContext {
     /// Offscreen layers drawn by ``EffectNode``s so far this frame.
     var layers: [RenderLayer] = []
 
+    /// The scene's lights this frame, for lit sprites.
+    var lights: [SceneLight] = []
+
     public init(batcher: SpriteBatcher = SpriteBatcher()) {
         self.batcher = batcher
     }
