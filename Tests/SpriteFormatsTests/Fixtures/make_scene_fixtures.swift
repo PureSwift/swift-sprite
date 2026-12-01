@@ -1576,3 +1576,106 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
     try PropertyListSerialization.data(fromPropertyList: physicsArchive, format: format, options: 0)
         .write(to: directory.appendingPathComponent("archived-physics." + suffix))
 }
+
+// Shape nodes: fills and strokes, each line cap and join, glow, an aliased stroke, a concave
+// fill, curves, and a textured fill.
+func writeShapeFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Shapes")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bitmapFormat: .alphaNonpremultiplied, bytesPerRow: 64, bitsPerPixel: 32)!
+    for y in 0 ..< 16 {
+        for x in 0 ..< 16 {
+            let offset = (y * 16 + x) * 4
+            let light = (x / 4 + y / 4) % 2 == 0
+            image.bitmapData![offset] = light ? 250 : 30
+            image.bitmapData![offset + 1] = light ? 220 : 120
+            image.bitmapData![offset + 2] = light ? 80 : 200
+            image.bitmapData![offset + 3] = 255
+        }
+    }
+    try image.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("weave.png"))
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.12, alpha: 1)
+    func add(_ shape: SKShapeNode, _ name: String, at point: CGPoint) {
+        shape.name = name
+        shape.position = point
+        scene.addChild(shape)
+    }
+    let panel = SKShapeNode(rectOf: CGSize(width: 160, height: 100), cornerRadius: 18)
+    panel.fillColor = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.9, alpha: 1)
+    panel.strokeColor = NSColor(srgbRed: 1, green: 0.85, blue: 0.3, alpha: 1)
+    panel.lineWidth = 6
+    add(panel, "panel", at: CGPoint(x: 130, y: 540))
+    let disc = SKShapeNode(ellipseOf: CGSize(width: 140, height: 90))
+    disc.fillColor = NSColor(srgbRed: 0.9, green: 0.3, blue: 0.4, alpha: 0.7)
+    disc.strokeColor = .clear
+    add(disc, "disc", at: CGPoint(x: 350, y: 540))
+    let star = CGMutablePath()
+    for index in 0 ..< 10 {
+        let angle = CGFloat(index) * .pi / 5 + .pi / 2
+        let radius: CGFloat = index % 2 == 0 ? 70 : 28
+        let point = CGPoint(x: cos(angle) * radius, y: sin(angle) * radius)
+        if index == 0 { star.move(to: point) } else { star.addLine(to: point) }
+    }
+    star.closeSubpath()
+    let starShape = SKShapeNode(path: star)
+    starShape.fillColor = NSColor(srgbRed: 1, green: 0.8, blue: 0.2, alpha: 1)
+    starShape.strokeColor = NSColor(srgbRed: 0.6, green: 0.2, blue: 0, alpha: 1)
+    starShape.lineWidth = 2
+    add(starShape, "star", at: CGPoint(x: 560, y: 540))
+    let wave = CGMutablePath()
+    wave.move(to: CGPoint(x: -80, y: 0))
+    wave.addCurve(to: CGPoint(x: 80, y: 0), control1: CGPoint(x: -30, y: 80), control2: CGPoint(x: 30, y: -80))
+    let waveShape = SKShapeNode(path: wave)
+    waveShape.strokeColor = NSColor(srgbRed: 0.4, green: 1, blue: 0.6, alpha: 1)
+    waveShape.lineWidth = 4
+    add(waveShape, "wave", at: CGPoint(x: 800, y: 540))
+    // A zigzag for each cap and join.
+    let caps: [(String, CGLineCap, CGLineJoin)] = [("butt-miter", .butt, .miter), ("round-round", .round, .round),
+        ("square-bevel", .square, .bevel)]
+    for (index, (name, cap, join)) in caps.enumerated() {
+        let zigzag = CGMutablePath()
+        zigzag.move(to: CGPoint(x: -70, y: -30))
+        zigzag.addLine(to: CGPoint(x: -25, y: 30))
+        zigzag.addLine(to: CGPoint(x: 20, y: -30))
+        zigzag.addLine(to: CGPoint(x: 70, y: 25))
+        let shape = SKShapeNode(path: zigzag)
+        shape.strokeColor = NSColor(srgbRed: 0.95, green: 0.95, blue: 0.95, alpha: 1)
+        shape.lineWidth = 14
+        shape.lineCap = cap
+        shape.lineJoin = join
+        add(shape, name, at: CGPoint(x: 130 + CGFloat(index) * 220, y: 330))
+    }
+    let glow = SKShapeNode(circleOfRadius: 40)
+    glow.strokeColor = NSColor(srgbRed: 0.3, green: 0.9, blue: 1, alpha: 1)
+    glow.lineWidth = 3
+    glow.glowWidth = 8
+    add(glow, "glow", at: CGPoint(x: 800, y: 330))
+    let aliased = SKShapeNode(circleOfRadius: 45)
+    aliased.fillColor = NSColor(srgbRed: 0.5, green: 0.3, blue: 0.8, alpha: 1)
+    aliased.strokeColor = .white
+    aliased.lineWidth = 3
+    aliased.isAntialiased = false
+    add(aliased, "aliased", at: CGPoint(x: 130, y: 120))
+    let woven = SKShapeNode(rectOf: CGSize(width: 180, height: 120))
+    woven.fillColor = .white
+    woven.fillTexture = SKTexture(imageNamed: "weave")
+    woven.strokeColor = .clear
+    add(woven, "woven", at: CGPoint(x: 400, y: 120))
+    let tinted = SKShapeNode(rectOf: CGSize(width: 120, height: 120))
+    tinted.fillColor = NSColor(srgbRed: 1, green: 0.5, blue: 0.5, alpha: 1)
+    tinted.fillTexture = SKTexture(imageNamed: "weave")
+    tinted.strokeColor = NSColor(srgbRed: 0.2, green: 0.2, blue: 1, alpha: 1)
+    tinted.strokeTexture = SKTexture(imageNamed: "weave")
+    tinted.lineWidth = 10
+    add(tinted, "tinted", at: CGPoint(x: 680, y: 120))
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("shapes." + suffix))
+    }
+}
+try writeShapeFixture()
