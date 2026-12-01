@@ -12,7 +12,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, and `EffectNode`s that flatten their children. |
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
-| `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype), and `FontCatalog` finds faces by PostScript or family name in font folders. |
+| `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype) and shapes text with [swift-harfbuzz](https://github.com/PureSwift/swift-harfbuzz), and `FontCatalog` finds faces by PostScript or family name in font folders. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+). |
 | `SpriteAudio` | Sound playback through SDL_mixer: `AudioPlayer` decodes WAV, AIFF, MP3, Ogg Vorbis and FLAC files and mixes overlapping plays, and `SceneAudioPlayer` plays a scene's audio nodes. |
 | `sprite-viewer` | SDL3 demo and inspector for scenes and the batch renderer. |
@@ -27,6 +27,9 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 - FreeType for `SpriteText` and `sprite-viewer`
   - macOS: `brew install freetype`
   - Linux: `apt install libfreetype6-dev`
+- HarfBuzz for `SpriteText` and `sprite-viewer`
+  - macOS: `brew install harfbuzz`
+  - Linux: `apt install libharfbuzz-dev`
 - SDL3 for `SpriteSDL` and `sprite-viewer`
   - macOS: `brew install sdl3`
   - Linux: `apt install libsdl3-dev`
@@ -79,10 +82,19 @@ if let face = catalog.face(named: "HelveticaNeue-Bold") {
 ```
 
 Glyphs are drawn without hinting and placed with unrounded advances, as Core Text lays out
-text, and cover printable ASCII and Latin-1 by default. Kerning comes from the legacy `kern`
-table only; `GPOS` kerning and complex scripts, which need a shaper, are not applied.
-`FontCatalog` looks up PostScript names first, then family names (preferring the regular
-face), ignoring case, spaces and hyphens.
+text. Labels are shaped with HarfBuzz: OpenType kerning (`GPOS` as well as the legacy `kern`
+table), ligatures and contextual forms apply, marks sit over their bases, and right-to-left
+scripts run in visual order. The atlas holds each character's glyph, printable ASCII and
+Latin-1 by default, plus every glyph the font's substitutions can turn them into, so shaping
+never needs a glyph it lacks. Pass `features` (such as `Feature("-liga")`) to change what
+shaping applies, or `shapes: false` to place a glyph per character with `kern` table kerning.
+A `BitmapFont` takes any `TextShaper`; fonts without one, such as BMFont atlases, place a glyph
+per character. `FontCatalog` looks up PostScript names first, then family names (preferring
+the regular face), ignoring case, spaces and hyphens.
+
+The tutorial scenes' fonts (Helvetica Neue, Chalkduster and Avenir Next) kern through their
+`kern` tables, so shaping draws them as before; fonts that kern only in `GPOS`, such as Inter,
+now kern.
 
 A label's `alignsToGlyphBounds` aligns its drawn glyphs instead of its advances and line
 metrics, as `SKLabelNode` does: each line's glyphs start or end a pixel from the origin or
