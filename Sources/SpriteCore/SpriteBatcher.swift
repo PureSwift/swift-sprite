@@ -34,6 +34,31 @@ public enum SpriteShader: Hashable, Sendable {
     ///
     /// Backends that can't run it fall back to ``standard``.
     case custom(CustomShading)
+    /// Shades the pixels a light can't reach for the casters in the batch's texture, an
+    /// offscreen layer whose alpha marks them, as SpriteKit draws a light's shadows.
+    ///
+    /// Backends without programmable shading draw nothing.
+    case shadow(ShadowCasting)
+}
+
+/// A light's shadows, as ``SpriteShader/shadow(_:)`` draws them: a pixel is in shadow when an
+/// opaque pixel of a caster lies between it and the light, and it is mixed with the shadow
+/// color by that color's alpha.
+public struct ShadowCasting: Hashable, Sendable {
+
+    /// Render target pixels, y down.
+    public var lightPosition: Vector2
+
+    public var color: Color
+
+    /// The render target pixels the casters cover; rays are tested only within them.
+    public var casterBounds: Rect
+
+    public init(lightPosition: Vector2, color: Color, casterBounds: Rect) {
+        self.lightPosition = lightPosition
+        self.color = color
+        self.casterBounds = casterBounds
+    }
 }
 
 /// Point lights shining on a lit sprite, in render target pixels, as ``SpriteShader/lit(_:)``
