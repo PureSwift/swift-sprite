@@ -135,6 +135,20 @@ def main():
         pixel = png_pixel(shaded, 180, 160)[:3]
         if any(abs(value - expected) > 3 for value, expected in zip(pixel, (214, 170, 42))):
             raise RuntimeError(f'Shaded sprites must draw without shaders in software, not {pixel}')
+        # Video nodes show their video's first frame, decoded with FFmpeg, until they play: the
+        # fixture's top half is blue, and its bottom half is green.
+        videos = root / 'videos'
+        videos.mkdir()
+        shutil.copy(archives / 'video-nodes.sks', videos)
+        shutil.copy(repository / 'Tests/SpriteVideoTests/Fixtures/counter.mp4', videos)
+        video = root / 'video.png'
+        check('video nodes', scene_options(videos / 'video-nodes.sks') + ['--screenshot', video])
+        for label, point, expected in [('top', (280, 300), (0, 0, 255)), ('bottom', (280, 314), (1, 129, 0)),
+                                       ('sized top', (744, 440), (0, 0, 255)), ('sized bottom', (744, 470), (1, 129, 0))]:
+            pixel = png_pixel(video, *point)[:3]
+            if any(abs(value - target) > 3 for value, target in zip(pixel, expected)):
+                raise RuntimeError(f'Video {label} drew {pixel} instead of {expected}')
+        check('missing video', scene_options(archives / 'video-nodes.sks'), message='Video counter.mp4 not found')
         check('screenshot requires frames', ['--shapes', '--screenshot', screenshot], '--screenshot requires')
         check('screenshot requires path', ['--shapes', '--frames', '3', '--screenshot'], '--screenshot requires')
 
