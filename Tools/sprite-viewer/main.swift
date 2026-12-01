@@ -400,9 +400,20 @@ for name in atlasDirectories.keys.sorted() {
     }
 }
 var uploadedAtlases: [ViewerAtlasKey: [TextureAtlas]] = [:]
+// Custom shaders run only in SDL's OpenGL renderer, so scenes with them open there.
+let drawsShaders: Bool = {
+    guard let option = arguments.firstIndex(of: "--sks"), arguments.indices.contains(option + 1),
+          let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[option + 1])),
+          let archive = try? SpriteKitSceneArchive.decode(data, customNodeClasses: nodeClassMappings) else { return false }
+    return archive.usesShaders
+}()
 // Screenshots render offscreen at one pixel per point, so output size doesn't depend on the display.
 let window = try SpriteSDL.SDLWindow(title: "sprite-viewer", width: 960, height: 640,
-    highPixelDensity: screenshotURL == nil, hidden: screenshotURL != nil)
+    highPixelDensity: screenshotURL == nil, hidden: screenshotURL != nil,
+    preferredRenderDriver: drawsShaders ? "opengl" : "gpu")
+if drawsShaders, window.rendererName != "opengl" {
+    print("Custom shaders need SDL's OpenGL renderer, not \(window.rendererName); sprites draw without them.")
+}
 let backend = SDLRenderBackend(window: window)
 backend.capturesFrames = screenshotURL != nil
 
@@ -531,6 +542,23 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
         }
         return nil
     }
+    // Shader files, like sounds, are found in the resource folders or their subfolders.
+    func shaderSource(named name: String) -> String? {
+        let candidates = URL(fileURLWithPath: name).pathExtension.isEmpty ? [name + ".fsh", name] : [name]
+        for folder in resourceFolders {
+            let subfolders = ((try? FileManager.default.contentsOfDirectory(at: folder,
+                includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+                .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            for directory in [folder] + subfolders {
+                for candidate in candidates {
+                    let file = directory.appendingPathComponent(candidate)
+                    if let source = try? String(contentsOf: file, encoding: .utf8) { return source }
+                }
+            }
+        }
+        return nil
+    }
     // Like SpriteKit, an image that can't be found draws as a placeholder, reported once.
     var missingImages: [TextureFiltering: Texture] = [:]
     var reportedMissingImages = Set<String>()
@@ -605,6 +633,10 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
             return { _ in }
         }
         return { _ in try? player.play(sound) }
+    }, shaderResolver: { name in
+        if let source = shaderSource(named: name) { return source }
+        print("Shader \(name) not found; sprites draw without it.")
+        return "void main() { gl_FragColor = SKDefaultShading(); }"
     })
     if let archivedScene = root as? Scene {
         scene = archivedScene
