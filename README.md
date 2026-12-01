@@ -15,7 +15,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype) and shapes text with [swift-harfbuzz](https://github.com/PureSwift/swift-harfbuzz), and `FontCatalog` finds faces by PostScript or family name in font folders. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+), with lit sprites drawn by a fragment shader on SDL's GPU renderer, and custom shaders and lighting on its OpenGL renderer. |
 | `SpriteAudio` | Sound playback through SDL_mixer: `AudioPlayer` decodes WAV, AIFF, MP3, Ogg Vorbis and FLAC files and mixes overlapping plays, and `SceneAudioPlayer` plays a scene's audio nodes. |
-| `SpriteVideo` | Video decoding with [FFmpeg](https://ffmpeg.org): `VideoDecoder` reads a video file's frames in RGBA, and `SceneVideoPlayer` shows a scene's video nodes in textures of a render backend. |
+| `SpriteVideo` | Video decoding with [FFmpeg](https://ffmpeg.org): `VideoDecoder` reads a video file's frames in RGBA, `VideoSoundDecoder` its sound, and `SceneVideoPlayer` shows a scene's video nodes in textures of a render backend and plays their sound through `SpriteAudio`. |
 | `sprite-viewer` | SDL3 demo and inspector for scenes and the batch renderer. |
 
 ## Requirements
@@ -35,14 +35,14 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
   - macOS: `brew install sdl3`
   - Linux: build [SDL](https://github.com/libsdl-org/SDL) 3.4 from source with CMake where the
     distribution ships an older SDL3 (Debian 13 and current Ubuntu ship 3.2)
-- SDL3_mixer for `SpriteAudio` and `sprite-viewer`
+- SDL3_mixer for `SpriteAudio`, `SpriteVideo` and `sprite-viewer`
   - macOS: `brew install sdl3_mixer`
   - Linux: SDL3_mixer requires SDL 3.4, and Debian 13 and current Ubuntu ship SDL 3.2 without
     SDL3_mixer, so build [SDL](https://github.com/libsdl-org/SDL) 3.4 and
     [SDL_mixer](https://github.com/libsdl-org/SDL_mixer) 3.2 from source with CMake
 - FFmpeg 7 or later for `SpriteVideo` and `sprite-viewer`
   - macOS: `brew install ffmpeg`
-  - Linux: `apt install libavformat-dev libavcodec-dev libswscale-dev libavutil-dev`
+  - Linux: `apt install libavformat-dev libavcodec-dev libswscale-dev libswresample-dev libavutil-dev`
 
 ## Usage
 
@@ -754,7 +754,7 @@ The fixture generator is `Tests/SpriteFormatsTests/Fixtures/make_scene_fixtures.
 ### Video
 
 A `VideoNode` shows a video, like `SKVideoNode`. `SpriteVideo` decodes the video with FFmpeg
-into a texture of the render backend:
+into a texture of the render backend, and plays its sound through an `AudioPlayer`:
 
 ```swift
 import SpriteVideo
@@ -763,7 +763,9 @@ let intro = VideoNode(fileNamed: "intro.mp4")
 scene.addChild(intro)
 intro.play()
 
-scene.videoOutput = SceneVideoPlayer(backend: backend) { name in videosFolder.appendingPathComponent(name).path }
+scene.videoOutput = SceneVideoPlayer(backend: backend, audio: try AudioPlayer()) { name in
+    videosFolder.appendingPathComponent(name).path
+}
 ```
 
 At the end of each frame the scene gives each video node the frame for its `currentTime`. As
@@ -773,11 +775,16 @@ once the video ends, and `play()` then starts it again. Setting `currentTime` se
 video converts to RGB as BT.601 video range, which gives SpriteKit's colors exactly. Tagged
 video converts by its tags.
 
+Each video's sound plays on its own SDL_mixer track while the node plays, at the node's
+inherited speed. It pauses when the node or an ancestor pauses. The track is topped up each
+frame with a quarter second of sound. When the sound drifts more than 0.15 seconds from the
+node's time, as after a seek, it starts again at the node's time. Without an `AudioPlayer`,
+videos are silent.
+
 The differences from SpriteKit:
 - Playback time advances with the scene's updates, following the node's inherited pause and
   speed, rather than with the wall clock. `SKRenderer` doesn't show a playing video's frames,
   so SpriteKit's playback timing could not be measured.
-- The video's sound doesn't play.
 - Rotation metadata is ignored.
 
 Archived `SKVideoNode`s keep their file name and size. SpriteKit doesn't archive a video
@@ -809,7 +816,8 @@ the scene's folder, up to three parent folders and the folders directly inside t
 a `Sounds` folder), adding an extension SDL_mixer decodes when the name has none. A sound
 that isn't found or can't be decoded, or a missing audio device, is reported once and stays
 silent. Audio nodes are found and played the same way, and video nodes are found by their
-exact file name. Use `--mute` with `--sks` to skip
+exact file name; `--mute` silences them too. Archived video nodes don't play on their own,
+as in SpriteKit, so the viewer shows their first frame. Use `--mute` with `--sks` to skip
 audio: it reports each muted sound and audio node once and preserves archived action waits
 without loading audio files.
 
