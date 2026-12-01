@@ -42,6 +42,9 @@ open class Scene: Node {
     /// Sorts siblings with equal z by texture for fewer draw calls.
     public var ignoresSiblingOrder = false
 
+    /// Seconds the scene has advanced while running, which custom shaders read as `u_time`.
+    public private(set) var elapsedTime: Double = 0
+
     /// Viewport size in pixels used for the most recent frame.
     public private(set) var viewportSize: Vector2 = .zero
 
@@ -89,6 +92,7 @@ open class Scene: Node {
         guard !isPaused else { return }
         update(deltaTime)
         let seconds = max(deltaTime.seconds, 0)
+        elapsedTime += seconds
         evaluateActions(seconds: seconds)
         didEvaluateActions()
         simulatePhysics(seconds: seconds)
@@ -146,6 +150,7 @@ open class Scene: Node {
         context.viewportSize = viewport
         context.layers = []
         context.lights = gatherLights(view: view, viewport: viewport)
+        context.time = elapsedTime
         // The scene's own transform is the root; children are drawn relative to it.
         render(into: &context, parentTransform: .identity, parentAlpha: 1, parentZ: 0)
         var frame = context.batcher.makeFrame(viewTransform: view)

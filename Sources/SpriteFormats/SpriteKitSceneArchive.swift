@@ -10,6 +10,7 @@ public enum SceneArchiveError: Error, Equatable, Sendable {
     case missingTileSet(String)
     case missingReference(String)
     case missingSound(String)
+    case missingShader(String)
 }
 
 /// Reads binary or XML SpriteKit keyed archives through Foundation.
@@ -82,6 +83,8 @@ public struct SpriteKitSceneArchive: Sendable {
         var normalTexture: TextureReference?
         var normalTextureRect = Rect.unit
         var light: ArchiveLight?
+        var shader: ArchiveShader?
+        var attributeValues: [String: [Float]] = [:]
         var autoplayLooped = true
         var scaledHierarchy = false
     }
@@ -95,6 +98,14 @@ public struct SpriteKitSceneArchive: Sendable {
     /// can't find: SpriteKit leaves such a reference node empty.
     public static let missingReference = SpriteKitSceneArchive(rootID: 0,
         records: [Record(id: 0, className: "SKNode")], diagnostics: [])
+
+    /// Whether sprites draw with custom shaders, which only some renderers run.
+    public var usesShaders: Bool { records.contains { $0.shader != nil } }
+
+    /// Names of the files holding shader sources, for a shader resolver to find.
+    public var shaderFileNames: [String] {
+        Set(records.compactMap { $0.shader.flatMap { $0.source == nil ? $0.fileName : nil } }).sorted()
+    }
 
     /// Direct external references; nested archives may declare further names.
     public var referenceNames: [String] { Set(records.compactMap(\.referenceName)).sorted() }
@@ -153,7 +164,11 @@ public struct SpriteKitSceneArchive: Sendable {
                 }
             }
             let constraints = try graph.array(fields["_constraints"]).map { try ArchiveConstraint($0, graph: graph) }
-            for key in ["_shader", "_filter", "_warpGeometry", "_attributedText"] {
+            // Sprites can draw with shaders; effect nodes, scenes and emitters can't yet.
+            if className != "SKSpriteNode", try !graph.isEmpty(fields["_shader"]) {
+                throw SceneArchiveError.unsupported("\(className)._shader")
+            }
+            for key in ["_filter", "_warpGeometry", "_attributedText"] {
                 guard try graph.isEmpty(fields[key]) else {
                     throw SceneArchiveError.unsupported("\(className).\(key)")
                 }
@@ -254,6 +269,13 @@ public struct SpriteKitSceneArchive: Sendable {
                 record.light = try ArchiveLight(fields, graph: graph)
             case "SKSpriteNode":
                 record.lightingBitMask = try graph.bitMask(fields["_lightingBitMask"], default: 0)
+                if let shader = fields["_shader"], try !graph.isNull(shader) {
+                    record.shader = try ArchiveShader(shader, graph: graph)
+                    for name in record.shader?.zeroedUniforms ?? [] {
+                        diagnostics.append("Object \(id): shader uniform \(name) is zero, as SpriteKit decodes vec4 uniforms.")
+                    }
+                    record.attributeValues = try ArchiveShader.attributeValues(fields["_attributeValues"], graph: graph)
+                }
                 if try !graph.isNull(fields["_normalTexture"]) {
                     let normal = try ArchiveTexture(fields["_normalTexture"]!, graph: graph)
                     record.normalTexture = normal.reference
@@ -341,12 +363,14 @@ public struct SpriteKitSceneArchive: Sendable {
         fontResolver: (String) throws -> BitmapFont? = { _ in nil },
         tileSetResolver: (String) throws -> SpriteKitTileSetArchive? = { _ in nil },
         referenceResolver: (String) throws -> SpriteKitSceneArchive? = { _ in nil },
-        soundResolver: (String) throws -> Action.Block? = { _ in nil }
+        soundResolver: (String) throws -> Action.Block? = { _ in nil },
+        shaderResolver: (String) throws -> String? = { _ in nil }
     ) throws -> Node {
         var textures: [TextureReference: Texture] = [:]
         var fonts: [String: BitmapFont] = [:]
         var tileSets: [String: SpriteKitTileSetArchive] = [:]
         var sounds: [String: Action.Block] = [:]
+        var shaderSources: [String: String] = [:]
         func resolveTexture(_ reference: TextureReference, rect: Rect) throws -> Texture {
             if textures[reference] == nil {
                 guard let texture = try textureResolver(reference) else {
@@ -368,6 +392,8 @@ public struct SpriteKitSceneArchive: Sendable {
             let records = archive.records
             let rootID = archive.rootID
             var nodes: [Int: Node] = [:]
+            // Nodes that share a shader in the archive share one here.
+            var shaders: [Int: Shader] = [:]
             for record in records {
                 if inheritedScale, record.physicsBody != nil {
                     throw SceneArchiveError.unsupported("Physics bodies under scaled reference nodes")
@@ -395,6 +421,25 @@ public struct SpriteKitSceneArchive: Sendable {
                     sprite.lightingBitMask = record.lightingBitMask
                     if let reference = record.normalTexture {
                         sprite.normalTexture = try resolveTexture(reference, rect: record.normalTextureRect)
+                    }
+                    if let archived = record.shader {
+                        if shaders[archived.id] == nil {
+                            var source = archived.source
+                            if source == nil, let name = archived.fileName {
+                                if shaderSources[name] == nil {
+                                    guard let resolved = try shaderResolver(name) else {
+                                        throw SceneArchiveError.missingShader(name)
+                                    }
+                                    shaderSources[name] = resolved
+                                }
+                                source = shaderSources[name]
+                            }
+                            shaders[archived.id] = try archived.makeShader(source: source ?? "") {
+                                try resolveTexture($0.reference, rect: $0.rect)
+                            }
+                        }
+                        sprite.shader = shaders[archived.id]
+                        sprite.attributeValues = archived.attributeValues(record.attributeValues)
                     }
                     node = sprite
                 case "SKLabelNode":

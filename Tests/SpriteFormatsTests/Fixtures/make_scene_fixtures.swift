@@ -973,3 +973,94 @@ func writeLightingFixture() throws {
     }
 }
 try writeLightingFixture()
+
+func writeShaderFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Shaders")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    func png(_ name: String, _ pixel: (Int, Int) -> (UInt8, UInt8, UInt8, UInt8)) throws {
+        let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bitmapFormat: .alphaNonpremultiplied, bytesPerRow: 256, bitsPerPixel: 32)!
+        for y in 0 ..< 64 {
+            for x in 0 ..< 64 {
+                let (red, green, blue, alpha) = pixel(x, y)
+                let offset = (y * 64 + x) * 4
+                image.bitmapData![offset] = red
+                image.bitmapData![offset + 1] = green
+                image.bitmapData![offset + 2] = blue
+                image.bitmapData![offset + 3] = alpha
+            }
+        }
+        try image.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent(name + ".png"))
+    }
+    // Opaque gold and half-transparent blue stripes; a mask whose top-left quarter is black.
+    try png("stripes") { x, _ in x / 8 % 2 == 0 ? (255, 200, 40, 255) : (40, 120, 255, 128) }
+    try png("mask") { x, y in x < 32 && y < 32 ? (0, 0, 0, 255) : (255, 255, 255, 255) }
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.2, alpha: 1)
+    func sprite(_ name: String, _ image: String?, at position: CGPoint, size: CGSize, shader: SKShader) -> SKSpriteNode {
+        let sprite = image.map { SKSpriteNode(texture: SKTexture(imageNamed: $0), size: size) }
+            ?? SKSpriteNode(color: NSColor(white: 0.9, alpha: 1), size: size)
+        sprite.name = name
+        sprite.position = position
+        sprite.shader = shader
+        scene.addChild(sprite)
+        return sprite
+    }
+    let inverted = SKShader(source: """
+        void main() {
+            vec4 color = texture2D(u_texture, v_tex_coord);
+            gl_FragColor = vec4(color.a - color.rgb, color.a) * v_color_mix.a;
+        }
+        """)
+    sprite("inverted", "stripes", at: CGPoint(x: 180, y: 480), size: CGSize(width: 280, height: 200), shader: inverted)
+        .alpha = 0.8
+    let added = sprite("added", "stripes", at: CGPoint(x: 300, y: 380), size: CGSize(width: 160, height: 120), shader: inverted)
+    added.blendMode = .add
+    added.zRotation = 0.3
+    _ = sprite("bands", nil, at: CGPoint(x: 480, y: 480), size: CGSize(width: 240, height: 200), shader: SKShader(source: """
+        precision mediump float;
+        void main() {
+            float band = mod(floor(v_tex_coord.x * 8.0) + floor(v_tex_coord.y * 4.0), 2.0);
+            gl_FragColor = vec4(v_tex_coord, band, 1.0) * v_color_mix;
+        }
+        """))
+    let tint = SKShader(source: """
+        void main() {
+            vec4 color = SKDefaultShading();
+            vec3 tinted = mix(color.rgb, u_tint.rgb * color.a, u_strength);
+            gl_FragColor = vec4(tinted * (0.5 + a_shift), color.a);
+        }
+        """)
+    tint.uniforms = [SKUniform(name: "u_tint", vectorFloat4: [1, 0.2, 0.6, 1]), SKUniform(name: "u_strength", float: 0.6)]
+    tint.attributes = [SKAttribute(name: "a_shift", type: .float)]
+    let bright = sprite("bright", "stripes", at: CGPoint(x: 780, y: 480), size: CGSize(width: 240, height: 200), shader: tint)
+    bright.setValue(SKAttributeValue(float: 0.5), forAttribute: "a_shift")
+    let dim = sprite("dim", "stripes", at: CGPoint(x: 780, y: 180), size: CGSize(width: 240, height: 200), shader: tint)
+    dim.setValue(SKAttributeValue(float: 0.1), forAttribute: "a_shift")
+    dim.color = NSColor(srgbRed: 0.2, green: 1, blue: 0.3, alpha: 1)
+    dim.colorBlendFactor = 0.5
+    let masked = SKShader(source: """
+        void main() {
+            vec4 mask = texture2D(u_mask, v_tex_coord);
+            gl_FragColor = SKDefaultShading() * mask.r;
+        }
+        """)
+    masked.uniforms = [SKUniform(name: "u_mask", texture: SKTexture(imageNamed: "mask"))]
+    _ = sprite("masked", "stripes", at: CGPoint(x: 180, y: 180), size: CGSize(width: 240, height: 200), shader: masked)
+    let turned = SKShader(source: """
+        void main() {
+            vec2 uv = u_turn * (v_tex_coord - 0.5);
+            gl_FragColor = vec4(step(0.0, uv.x), step(0.0, uv.y), 0.5, 1.0);
+        }
+        """)
+    turned.uniforms = [SKUniform(name: "u_turn", matrixFloat2x2: matrix_float2x2(columns: ([0.8, 0.6], [-0.6, 0.8])))]
+    _ = sprite("turned", nil, at: CGPoint(x: 480, y: 180), size: CGSize(width: 200, height: 200), shader: turned)
+    let archive = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: archive, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("shaders." + suffix))
+    }
+}
+try writeShaderFixture()

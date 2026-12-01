@@ -2,6 +2,7 @@
 # Compiles the shaders in Shaders/ for SDL's GPU renderer and embeds them in
 # Sources/SpriteSDL/LitSpriteShader+Code.swift: SPIR-V for Vulkan, compiled from the GLSL with
 # glslangValidator (brew install glslang), and Metal source, which SDL compiles at run time.
+# The OpenGL renderer's shader is embedded as source, which the driver compiles.
 set -e
 cd "$(dirname "$0")/.."
 spirv=$(mktemp)
@@ -21,6 +22,11 @@ output=Sources/SpriteSDL/LitSpriteShader+Code.swift
     echo "    /// Metal source from Shaders/lit-sprite.metal."
     echo '    static let metal = """'
     sed 's/\\/\\\\/g' Shaders/lit-sprite.metal
+    echo '"""'
+    echo
+    echo "    /// SpriteKit-dialect source from Shaders/lit-sprite.glsl, for SDL's OpenGL renderer."
+    echo '    static let openGL = """'
+    sed 's/\\/\\\\/g' Shaders/lit-sprite.glsl
     echo '"""'
     echo "}"
 } > "$output"

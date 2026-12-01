@@ -30,6 +30,10 @@ public enum SpriteShader: Hashable, Sendable {
     ///
     /// Backends without programmable shading fall back to ``standard``.
     case lit(Lighting)
+    /// A custom fragment shader, as SpriteKit draws a sprite with an `SKShader`.
+    ///
+    /// Backends that can't run it fall back to ``standard``.
+    case custom(CustomShading)
 }
 
 /// Point lights shining on a lit sprite, in render target pixels, as ``SpriteShader/lit(_:)``
