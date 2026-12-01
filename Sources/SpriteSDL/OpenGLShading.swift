@@ -17,9 +17,14 @@ final class OpenGLShading {
     private var checkedLitProgram = false
     private var shadowProgram: Program?
     private var checkedShadowProgram = false
+    private var filterProgram: Program?
+    private var checkedFilterProgram = false
+    // Whether a blur pass runs along y rather than x.
+    private var blursAlongY = false
     private var textures: [TextureID?: UnsafeMutablePointer<SDL_Texture>] = [:]
-    // Images copied out of layers for shaders, by size.
+    // Images copied out of layers for shaders, by size, and the same images blurred across.
     private var imageCopies: [SIMD2<Int32>: UnsafeMutablePointer<SDL_Texture>] = [:]
+    private var blurredCopies: [SIMD2<Int32>: UnsafeMutablePointer<SDL_Texture>] = [:]
     private var vertexData: [Float] = []
     private var indexData: [UInt32] = []
 
@@ -54,6 +59,8 @@ final class OpenGLShading {
         for program in programs.values { gl.deleteProgram(program.id) }
         if let litProgram { gl.deleteProgram(litProgram.id) }
         if let shadowProgram { gl.deleteProgram(shadowProgram.id) }
+        if let filterProgram { gl.deleteProgram(filterProgram.id) }
+        for texture in blurredCopies.values { SDL_DestroyTexture(texture) }
         for texture in textures.values { SDL_DestroyTexture(texture) }
         for texture in imageCopies.values { SDL_DestroyTexture(texture) }
     }
@@ -67,7 +74,7 @@ final class OpenGLShading {
     static func draws(_ shader: SpriteShader) -> Bool {
         switch shader {
         case .custom, .lit: true
-        case .standard, .distanceField, .shadow: false
+        case .standard, .distanceField, .shadow, .filter: false
         }
     }
 
@@ -89,12 +96,18 @@ final class OpenGLShading {
     }
 
     /// Draws an effect node's or scene's image, the part of a layer a batch covers, with the
-    /// batch's custom shader. The shader samples a copy of just that part, as SpriteKit's do,
-    /// so `v_tex_coord` runs from 0 to 1 across it; the batch's colors are premultiplied.
+    /// batch's custom shader or filter. The shader samples a copy of just that part, as
+    /// SpriteKit's do, so `v_tex_coord` runs from 0 to 1 across it; the batch's colors are
+    /// premultiplied. A blur blurs the copy across into a second one, then draws that blurred
+    /// down.
     func drawImage(_ batch: DrawBatch, of frame: SpriteFrame, image layer: UnsafeMutablePointer<SDL_Texture>,
                    imageSize: Vector2, size: Vector2, intoTexture: Bool,
                    pixels: (TextureID) -> PixelBuffer?, filtering: (TextureID) -> TextureFiltering) -> Bool {
-        guard case .custom = batch.shader, imageSize.x > 0, imageSize.y > 0 else { return false }
+        switch batch.shader {
+        case .custom, .filter: break
+        default: return false
+        }
+        guard imageSize.x > 0, imageSize.y > 0 else { return false }
         let corners = frame.indices[batch.indexRange].map { frame.vertices[Int($0)] }
         guard let first = corners.first else { return true }
         var low = first.texCoord, high = first.texCoord
@@ -122,9 +135,44 @@ final class OpenGLShading {
         SDL_SetTextureAlphaMod(layer, 255)
         var source = region
         _ = SDL_RenderTextureRotated(renderer, layer, &source, nil, 0, nil, SDL_FLIP_VERTICAL)
-        SDL_SetRenderTarget(renderer, target)
+        var image = name
+        if case let .filter(filter) = batch.shader, case .gaussianBlur = filter {
+            if blurredCopies[key] == nil {
+                guard let blurred = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_TARGET,
+                                                      key.x, key.y) else {
+                    SDL_SetRenderTarget(renderer, target)
+                    return false
+                }
+                SDL_SetTextureScaleMode(blurred, SDL_SCALEMODE_NEAREST)
+                blurredCopies[key] = blurred
+            }
+            guard let blurred = blurredCopies[key], let blurredName = glName(blurred),
+                  SDL_SetRenderTarget(renderer, blurred) else {
+                SDL_SetRenderTarget(renderer, target)
+                return false
+            }
+            // The whole copy, blurred across, without blending. Drawing into a texture stores rows
+            // the other way up from the copy, so the pass samples it upside down to keep them.
+            let copySize = Vector2(Float(key.x), Float(key.y))
+            var pass = SpriteFrame()
+            pass.vertices = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)].map {
+                SpriteVertex(position: $0 * copySize, color: .white, texCoord: Vector2($0.x, 1 - $0.y))
+            }
+            pass.indices = [0, 1, 2, 0, 2, 3]
+            let across = DrawBatch(texture: batch.texture, blendMode: .replace, shader: batch.shader, indexRange: 0 ..< 6)
+            blursAlongY = false
+            let drew = draw(across, of: pass, size: copySize, intoTexture: true, image: name, vertex: { $0 },
+                            pixels: pixels, filtering: filtering)
+            SDL_SetRenderTarget(renderer, target)
+            guard drew else { return false }
+            image = blurredName
+            blursAlongY = true
+        } else {
+            SDL_SetRenderTarget(renderer, target)
+        }
+        defer { blursAlongY = false }
         let span = high - low
-        return draw(batch, of: frame, size: size, intoTexture: intoTexture, image: name, vertex: { vertex in
+        return draw(batch, of: frame, size: size, intoTexture: intoTexture, image: image, vertex: { vertex in
             var local = vertex
             local.texCoord = Vector2(span.x > 0 ? (vertex.texCoord.x - low.x) / span.x : 0,
                                      span.y > 0 ? (vertex.texCoord.y - low.y) / span.y : 0)
@@ -160,6 +208,9 @@ final class OpenGLShading {
             samplers.append(("lit_normal", lighting.normalTexture?.id))
         case .shadow:
             guard image != nil, let made = shadowCastingProgram() else { return false }
+            program = made
+        case .filter:
+            guard image != nil, let made = filteringProgram() else { return false }
             program = made
         case .standard, .distanceField:
             return false
@@ -226,6 +277,16 @@ final class OpenGLShading {
                 gl.uniform4fv(program.location("shadow_light"), 1, base)
                 gl.uniform4fv(program.location("shadow_color"), 1, base + 4)
                 gl.uniform4fv(program.location("shadow_bounds"), 1, base + 8)
+            }
+        case let .filter(filter):
+            // The image's copy, in which one pixel is one texture coordinate step.
+            let values = FilterShader.uniforms(for: filter, alongY: blursAlongY, textureSize: copySize(for: batch, of: frame, image: image))
+            values.withUnsafeBufferPointer { buffer in
+                guard let base = buffer.baseAddress else { return }
+                gl.uniform4fv(program.location("filter_parameters"), 1, base)
+                gl.uniform4fv(program.location("filter_rows"), 4, base + 4)
+                gl.uniform4fv(program.location("filter_bias"), 1, base + 20)
+                gl.uniform4fv(program.location("filter_power"), 1, base + 24)
             }
         case .standard, .distanceField:
             break
@@ -329,6 +390,24 @@ final class OpenGLShading {
             shadowProgram = link(fragment: CustomShaderSource.fragment(source: ShadowShader.openGL, declarations: []))
         }
         return shadowProgram
+    }
+
+    private func filteringProgram() -> Program? {
+        if !checkedFilterProgram {
+            checkedFilterProgram = true
+            filterProgram = link(fragment: CustomShaderSource.fragment(source: FilterShader.openGL, declarations: []))
+        }
+        return filterProgram
+    }
+
+    /// The size of the image copy a filter samples: the copy the texture name belongs to.
+    private func copySize(for batch: DrawBatch, of frame: SpriteFrame, image: UInt32?) -> Vector2 {
+        for copies in [imageCopies, blurredCopies] {
+            for (key, texture) in copies where glName(texture) == image {
+                return Vector2(Float(key.x), Float(key.y))
+            }
+        }
+        return .one
     }
 
     private func litShadingProgram() -> Program? {
