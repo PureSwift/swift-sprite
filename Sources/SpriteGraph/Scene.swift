@@ -42,6 +42,25 @@ open class Scene: Node {
     /// Sorts siblings with equal z by texture for fewer draw calls.
     public var ignoresSiblingOrder = false
 
+    /// Whether a ``shader`` draws the whole scene; SpriteKit scenes don't by default.
+    public var shouldEnableEffects = false
+
+    /// With ``shouldEnableEffects``, a custom fragment shader that draws the rendered scene,
+    /// background included, as SpriteKit's scene shaders do: `u_texture` is the image,
+    /// premultiplied, and `v_tex_coord` runs from 0 to 1 across the screen with y up.
+    public var shader: Shader?
+
+    /// The scene's values for its ``shader``'s attributes, by name.
+    public var attributeValues: [String: ShaderValue] = [:]
+
+    public func setValue(_ value: ShaderValue, forAttribute name: String) {
+        attributeValues[name] = value
+    }
+
+    public func value(forAttribute name: String) -> ShaderValue? {
+        attributeValues[name]
+    }
+
     /// Seconds the scene has advanced while running, which custom shaders read as `u_time`.
     public private(set) var elapsedTime: Double = 0
 
@@ -153,6 +172,15 @@ open class Scene: Node {
         context.effectCount = 0
         context.lights = gatherLights(view: view, viewport: viewport)
         context.time = elapsedTime
+        let shading = shouldEnableEffects ? shader?.shading(attributeValues: attributeValues, time: elapsedTime) : nil
+        // A shaded scene draws into an image that includes its background.
+        if shading != nil, let toScene = view.inverse {
+            var background = backgroundColor
+            background.alpha = 1
+            context.batcher.submit(SpritePolygon(
+                points: [Vector2.zero, Vector2(viewport.x, 0), viewport, Vector2(0, viewport.y)].map { toScene.transform(point: $0) },
+                color: background, zPosition: -.greatestFiniteMagnitude))
+        }
         // The scene's own transform is the root; children are drawn relative to it.
         render(into: &context, parentTransform: .identity, parentAlpha: 1, parentZ: 0)
         var frame = context.batcher.makeFrame(viewTransform: view)
@@ -168,7 +196,25 @@ open class Scene: Node {
             }
         }
         context.effectImages = []
+        if let shading {
+            frame = Self.shaded(frame, shading: shading, viewport: viewport)
+        }
         return frame
+    }
+
+    /// A frame drawing `frame` as a layer covering the screen, with the scene's shader.
+    static func shaded(_ frame: SpriteFrame, shading: CustomShading, viewport: Vector2) -> SpriteFrame {
+        var image = frame
+        image.layers = []
+        var result = SpriteFrame()
+        result.layers = frame.layers + [RenderLayer(frame: image)]
+        let corners: [(Vector2, Vector2)] = [(.zero, .zero), (Vector2(viewport.x, 0), Vector2(1, 0)),
+                                             (viewport, .one), (Vector2(0, viewport.y), Vector2(0, 1))]
+        result.vertices = corners.map { SpriteVertex(position: $0.0, color: .white, texCoord: $0.1) }
+        result.indices = [0, 1, 2, 0, 2, 3]
+        result.batches = [DrawBatch(texture: .layer(frame.layers.count), blendMode: .alpha, shader: .custom(shading),
+                                    indexRange: 0 ..< 6)]
+        return result
     }
 
     /// Advances the scene, then renders and presents it through `backend`.
