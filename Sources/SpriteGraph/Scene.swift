@@ -69,6 +69,12 @@ open class Scene: Node {
     /// Called after node constraints are applied each frame.
     open func didApplyConstraints() { }
 
+    /// The node positional audio is heard from; without one, audio nodes aren't positional.
+    public weak var listener: Node?
+
+    /// Plays the scene's ``AudioNode``s; updated at the end of each frame.
+    public var audioOutput: (any SceneAudioOutput)?
+
     /// Called at the end of each ``advance(by:)``.
     open func didFinishUpdate() { }
 
@@ -90,6 +96,7 @@ open class Scene: Node {
         applyConstraints()
         didApplyConstraints()
         didFinishUpdate()
+        updateAudio()
     }
 
     // MARK: - Rendering
