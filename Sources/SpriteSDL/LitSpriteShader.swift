@@ -119,6 +119,7 @@ final class LitSpriteShader {
         values += [scale.x, scale.y, normal.minX - sprite.minX * scale.x, normal.minY - sprite.minY * scale.y]
         values += [SDL_cosf(lighting.rotation), SDL_sinf(lighting.rotation), Float(lighting.lights.count),
                    lighting.normalTexture == nil ? 0 : 1]
+        values += [lighting.distanceScale.x, lighting.distanceScale.y, 0, 0]
         return values
     }
 
