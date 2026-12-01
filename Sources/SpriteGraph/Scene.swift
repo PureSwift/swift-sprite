@@ -149,6 +149,8 @@ open class Scene: Node {
         context.viewTransform = view
         context.viewportSize = viewport
         context.layers = []
+        context.effectImages = []
+        context.effectCount = 0
         context.lights = gatherLights(view: view, viewport: viewport)
         context.time = elapsedTime
         // The scene's own transform is the root; children are drawn relative to it.
@@ -156,6 +158,16 @@ open class Scene: Node {
         var frame = context.batcher.makeFrame(viewTransform: view)
         frame.layers = context.layers
         context.layers = []
+        // Every lit image this frame is measured by the shape of the last effect node's image.
+        if let last = context.effectImages.max(by: { $0.order < $1.order }), last.size.y > 0 {
+            let aspectRatio = last.size.x / last.size.y
+            EffectNode.stretchLighting(&frame, imageSize: viewport, aspectRatio: aspectRatio)
+            for image in context.effectImages {
+                EffectNode.stretchLighting(&frame.layers[image.layer].frame, imageSize: image.size,
+                    aspectRatio: aspectRatio)
+            }
+        }
+        context.effectImages = []
         return frame
     }
 
