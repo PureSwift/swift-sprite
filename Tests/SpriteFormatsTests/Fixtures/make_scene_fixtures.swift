@@ -1433,3 +1433,58 @@ func writeWarpFixture() throws {
     }
 }
 try writeWarpFixture()
+
+// Effect node filters: each column's effect node holds a checker and a half-transparent square,
+// drawn through a different Core Image filter.
+func writeFilterFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Filters")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bitmapFormat: .alphaNonpremultiplied, bytesPerRow: 128, bitsPerPixel: 32)!
+    for y in 0 ..< 32 {
+        for x in 0 ..< 32 {
+            let light = (x / 8 + y / 8) % 2 == 0
+            let offset = (y * 32 + x) * 4
+            image.bitmapData![offset] = light ? 240 : 40
+            image.bitmapData![offset + 1] = light ? 200 : UInt8(60 + x * 4)
+            image.bitmapData![offset + 2] = light ? UInt8(100 + y * 4) : 90
+            image.bitmapData![offset + 3] = 255
+        }
+    }
+    try image.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("tiles.png"))
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.15, alpha: 1)
+    let filters: [(String, CIFilter)] = [
+        ("blur", CIFilter(name: "CIGaussianBlur", parameters: ["inputRadius": 6])!),
+        ("wide-blur", CIFilter(name: "CIGaussianBlur", parameters: ["inputRadius": 20])!),
+        ("controls", CIFilter(name: "CIColorControls", parameters: ["inputSaturation": 0.3, "inputBrightness": 0.1,
+            "inputContrast": 1.3])!),
+        ("invert", CIFilter(name: "CIColorInvert")!),
+        ("exposure", CIFilter(name: "CIExposureAdjust", parameters: ["inputEV": 0.7])!),
+        ("gamma", CIFilter(name: "CIGammaAdjust", parameters: ["inputPower": 1.8])!),
+        ("matrix", CIFilter(name: "CIColorMatrix", parameters: ["inputRVector": CIVector(x: 0.2, y: 0.8, z: 0, w: 0),
+            "inputGVector": CIVector(x: 0, y: 0.5, z: 0.5, w: 0), "inputBiasVector": CIVector(x: 0.1, y: 0, z: 0.05, w: 0)])!),
+        ("faded", CIFilter(name: "CIGaussianBlur", parameters: ["inputRadius": 4])!),
+    ]
+    for (index, (name, filter)) in filters.enumerated() {
+        let effect = SKEffectNode()
+        effect.name = name
+        effect.filter = filter
+        effect.position = CGPoint(x: 120 + CGFloat(index % 4) * 240, y: 480 - CGFloat(index / 4) * 320)
+        if name == "faded" { effect.alpha = 0.6 }
+        let tiles = SKSpriteNode(texture: SKTexture(imageNamed: "tiles"), size: CGSize(width: 140, height: 140))
+        effect.addChild(tiles)
+        let square = SKSpriteNode(color: NSColor(srgbRed: 0.2, green: 0.5, blue: 1, alpha: 0.5), size: CGSize(width: 70, height: 70))
+        square.position = CGPoint(x: 40, y: -40)
+        effect.addChild(square)
+        scene.addChild(effect)
+    }
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("filters." + suffix))
+    }
+}
+try writeFilterFixture()
