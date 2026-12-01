@@ -15,6 +15,8 @@ final class OpenGLShading {
     private var failedPrograms: Set<ShaderProgram> = []
     private var litProgram: Program?
     private var checkedLitProgram = false
+    private var shadowProgram: Program?
+    private var checkedShadowProgram = false
     private var textures: [TextureID?: UnsafeMutablePointer<SDL_Texture>] = [:]
     // Images copied out of layers for shaders, by size.
     private var imageCopies: [SIMD2<Int32>: UnsafeMutablePointer<SDL_Texture>] = [:]
@@ -51,6 +53,7 @@ final class OpenGLShading {
     deinit {
         for program in programs.values { gl.deleteProgram(program.id) }
         if let litProgram { gl.deleteProgram(litProgram.id) }
+        if let shadowProgram { gl.deleteProgram(shadowProgram.id) }
         for texture in textures.values { SDL_DestroyTexture(texture) }
         for texture in imageCopies.values { SDL_DestroyTexture(texture) }
     }
@@ -64,8 +67,16 @@ final class OpenGLShading {
     static func draws(_ shader: SpriteShader) -> Bool {
         switch shader {
         case .custom, .lit: true
-        case .standard, .distanceField: false
+        case .standard, .distanceField, .shadow: false
         }
+    }
+
+    /// Draws a light's shadows from the layer of casters a batch is textured with.
+    func drawShadows(_ batch: DrawBatch, of frame: SpriteFrame, casters layer: UnsafeMutablePointer<SDL_Texture>,
+                     size: Vector2, intoTexture: Bool) -> Bool {
+        guard case .shadow = batch.shader, let name = glName(layer) else { return false }
+        return draw(batch, of: frame, size: size, intoTexture: intoTexture, image: name, vertex: { $0 },
+                    pixels: { _ in nil }, filtering: { _ in .nearest })
     }
 
     /// Draws a batch into the current render target, `size` pixels, which is a texture or the
@@ -147,6 +158,9 @@ final class OpenGLShading {
             guard let made = litShadingProgram() else { return false }
             program = made
             samplers.append(("lit_normal", lighting.normalTexture?.id))
+        case .shadow:
+            guard image != nil, let made = shadowCastingProgram() else { return false }
+            program = made
         case .standard, .distanceField:
             return false
         }
@@ -176,7 +190,9 @@ final class OpenGLShading {
             gl.activeTexture(OpenGL.texture0 + UInt32(unit))
             gl.bindTexture(OpenGL.texture2D, name)
             let id = unit == 0 ? main : samplers[unit - 1].texture
-            let filter = id.map(filtering) == .nearest ? OpenGL.nearest : OpenGL.linear
+            var filter = id.map(filtering) == .nearest ? OpenGL.nearest : OpenGL.linear
+            // Casters' edges are found between pixels, where coverage crosses a half.
+            if case .shadow = batch.shader { filter = OpenGL.linear }
             gl.texParameteri(OpenGL.texture2D, OpenGL.textureMinFilter, filter)
             gl.texParameteri(OpenGL.texture2D, OpenGL.textureMagFilter, filter)
             gl.texParameteri(OpenGL.texture2D, OpenGL.textureWrapS, OpenGL.clampToEdge)
@@ -202,6 +218,14 @@ final class OpenGLShading {
                 gl.uniform4fv(program.location("lit_normal_mapping"), 1, base + 68)
                 gl.uniform4fv(program.location("lit_parameters"), 1, base + 72)
                 gl.uniform4fv(program.location("lit_distance_scale"), 1, base + 76)
+            }
+        case let .shadow(shadow):
+            let values = ShadowShader.uniforms(for: shadow, size: size)
+            values.withUnsafeBufferPointer { buffer in
+                guard let base = buffer.baseAddress else { return }
+                gl.uniform4fv(program.location("shadow_light"), 1, base)
+                gl.uniform4fv(program.location("shadow_color"), 1, base + 4)
+                gl.uniform4fv(program.location("shadow_bounds"), 1, base + 8)
             }
         case .standard, .distanceField:
             break
@@ -297,6 +321,14 @@ final class OpenGLShading {
         }
         programs[shader] = program
         return program
+    }
+
+    private func shadowCastingProgram() -> Program? {
+        if !checkedShadowProgram {
+            checkedShadowProgram = true
+            shadowProgram = link(fragment: CustomShaderSource.fragment(source: ShadowShader.openGL, declarations: []))
+        }
+        return shadowProgram
     }
 
     private func litShadingProgram() -> Program? {
