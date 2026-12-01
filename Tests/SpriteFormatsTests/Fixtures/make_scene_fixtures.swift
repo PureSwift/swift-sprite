@@ -852,6 +852,28 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
         .write(to: directory.appendingPathComponent("audio-nodes." + suffix))
 }
 
+// Video nodes: one at the video's own size, and one given a size and an anchor point, which
+// SpriteKit doesn't archive.
+func videoScene() -> SKScene {
+    let scene = SKScene(size: CGSize(width: 400, height: 400))
+    let intro = SKVideoNode(fileNamed: "counter.mp4")
+    intro.name = "intro"
+    intro.position = CGPoint(x: 100, y: 200)
+    scene.addChild(intro)
+    let panel = SKVideoNode(fileNamed: "counter.mp4")
+    panel.name = "panel"
+    panel.size = CGSize(width: 20, height: 30)
+    panel.anchorPoint = CGPoint(x: 0.25, y: 0.75)
+    panel.position = CGPoint(x: 300, y: 100)
+    scene.addChild(panel)
+    return scene
+}
+let videoArchive = try tilePlist(videoScene())
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: videoArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("video-nodes." + suffix))
+}
+
 // Effect nodes without filters: each column pairs a red and a blue square that overlap, in a
 // plain node or an effect node with different opacity and blend modes, over a green background.
 func effectScene() -> SKScene {
