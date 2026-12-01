@@ -31,6 +31,8 @@ extension Action: CustomStringConvertible {
         case .run: return "block"
         case .custom: return "custom" + time
         case .removeFromParent: return "remove"
+        case .audio(let control): return "\(control)"
+        case .audioProperty(let property, _, _): return "\(property)" + time
         case .sequence(let actions): return "sequence [\(actions.map(\.description).joined(separator: ", "))]"
         case .group(let actions): return "group [\(actions.map(\.description).joined(separator: ", "))]"
         case .`repeat`(let action, let count):
