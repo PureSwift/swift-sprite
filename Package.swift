@@ -104,7 +104,8 @@ let package = Package(
         // Sound effect playback through SDL_mixer.
         .target(
             name: "SpriteAudio",
-            dependencies: [.product(name: "SDL3Swift", package: "SDL"), .product(name: "SDL3Mixer", package: "SDL")],
+            dependencies: ["SpriteGraph", .product(name: "SDL3Swift", package: "SDL"),
+                .product(name: "CSDL3Mixer", package: "SDL")],
             swiftSettings: swiftSettings
         ),
         .executableTarget(
@@ -116,7 +117,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SpriteAudioTests",
-            dependencies: ["SpriteAudio"],
+            dependencies: ["SpriteAudio", "SpriteGraph"],
             resources: [
                 .copy("Fixtures"),
             ],
