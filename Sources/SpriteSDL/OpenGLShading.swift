@@ -136,6 +136,7 @@ final class OpenGLShading {
                 gl.uniform4fv(program.location("lit_lights"), 16, base + 4)
                 gl.uniform4fv(program.location("lit_normal_mapping"), 1, base + 68)
                 gl.uniform4fv(program.location("lit_parameters"), 1, base + 72)
+                gl.uniform4fv(program.location("lit_distance_scale"), 1, base + 76)
             }
         case .standard, .distanceField:
             break
