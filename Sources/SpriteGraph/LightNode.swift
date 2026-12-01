@@ -28,8 +28,13 @@ open class LightNode: Node {
     /// of the distance.
     public var falloff: Float = 1
 
-    /// Which sprites the light reaches, matched against their ``Sprite/lightingBitMask``.
+    /// Which sprites the light reaches, matched against their ``Sprite/lightingBitMask``, and
+    /// which cast its shadows, matched against their ``Sprite/shadowCastBitMask``.
     public var categoryBitMask: UInt32 = 1
+
+    /// The color mixed into what the light's shadows cover, by its alpha; SpriteKit's default
+    /// is half-transparent black.
+    public var shadowColor = Color(red: 0, green: 0, blue: 0, alpha: 0.5)
 
     /// The distance, as a fraction of the render target's shorter side, that a falloff of `1`
     /// keeps the light at full strength, as measured from SpriteKit.
