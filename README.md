@@ -306,6 +306,38 @@ emits no particles unless an emitter is advanced in code, so emitter shaders wer
 probing SpriteKit's inputs to them rather than by comparing fixtures. Shape node shaders aren't
 supported, and scene archives don't keep them.
 
+### Effect node filters
+
+An effect node's `filter` stands in for the Core Image filter of the same name on an
+`SKEffectNode`:
+
+```swift
+let glow = EffectNode()
+glow.filter = .gaussianBlur(radius: 12)
+glow.addChild(lamp)
+```
+
+The filters are:
+- `gaussianBlur`
+- `colorControls`
+- `colorInvert`
+- `exposureAdjust`
+- `gammaAdjust`
+- `colorMatrix`
+
+Each was measured from SpriteKit. SpriteKit runs Core Image on the image's sRGB values
+without color management:
+- A blur's standard deviation is half its radius, in pixels, and the image grows by three
+  deviations each way.
+- Color filters work on unpremultiplied color and clamp the result.
+- Color controls apply saturation, then contrast, then brightness.
+
+A fixture with an effect node for each filter matches SpriteKit to a mean channel difference
+of 0.09 on SDL's GPU and OpenGL renderers. SDL's software renderer draws images unfiltered, and
+an effect node with both a filter and a shader draws with its shader. Other Core Image filters
+aren't supported; sepia, hue adjust, monochrome, box blur and pixellate didn't follow a law
+that could be measured. Scene archives keep supported filters with their inputs.
+
 ### Warp geometry
 
 A `WarpGeometryGrid` distorts a sprite or an effect node's image, like `SKWarpGeometryGrid`:
@@ -350,8 +382,7 @@ Overlapping children fade together instead of showing through each other, and th
 own blending happens against the transparent image, as in SpriteKit. Frames list these images
 as `SpriteFrame.layers`, innermost first; the SDL backend renders each into a render target the
 size of the window and copies the children's pixels onto the frame with premultiplied blending.
-`shouldEnableEffects = false` draws the node like a plain node. Core Image filters aren't
-supported (custom shaders are; see Custom shaders), and `shouldRasterize` has no effect: the image is redrawn every frame. On
+`shouldEnableEffects = false` draws the node like a plain node, and `shouldRasterize` has no effect: the image is redrawn every frame. On
 SDL's software renderer, children with additive blending inside an effect node add color
 without opacity, and a screen-blended effect node is approximated by addition. A fixture with
 each case matches SpriteKit to a mean channel difference of 0.02.
@@ -905,10 +936,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 63 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 64 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics and field fixtures, warped sprites,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics and field fixtures, warped sprites, filters without shaders,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.
