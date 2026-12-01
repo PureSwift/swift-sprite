@@ -3,6 +3,13 @@
 //  SpriteGraph
 //
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
 import SpriteCore
 
 /// Node that draws a textured or solid-color rectangle.
@@ -25,6 +32,14 @@ open class Sprite: Node {
     public var colorBlendFactor: Float = 0
 
     public var blendMode: BlendMode = .alpha
+
+    /// The categories of ``LightNode``s that light this sprite. With `0`, the default, or when
+    /// no enabled light in its categories is in the scene, it draws unlit.
+    public var lightingBitMask: UInt32 = 0
+
+    /// A normal map giving the surface direction at each point, for lights to shade; without
+    /// one, lit sprites face straight out of the screen.
+    public var normalTexture: Texture?
 
     /// Stretchable region of the texture for 9-patch scaling, in unit coordinates
     /// of the texture with the origin at the top-left. `Rect.unit` disables slicing.
@@ -69,7 +84,8 @@ open class Sprite: Node {
             return
         }
         if centerRect == .unit {
-            context.submit(texture: texture, size: size, anchorPoint: anchorPoint, color: vertexColor, blendMode: blendMode)
+            context.submit(texture: texture, size: size, anchorPoint: anchorPoint, color: vertexColor, blendMode: blendMode,
+                shader: lighting(context: context, texture: texture).map(SpriteShader.lit) ?? .standard)
         } else {
             for slice in nineSliceQuads(texture: texture) {
                 context.submit(
@@ -82,6 +98,26 @@ open class Sprite: Node {
                 )
             }
         }
+    }
+
+    /// The lights this sprite is lit by this frame, or `nil` if it is unlit.
+    func lighting(context: RenderContext, texture: Texture) -> Lighting? {
+        guard lightingBitMask != 0 else { return nil }
+        // As in SpriteKit, a sprite no enabled light reaches draws unlit rather than dark.
+        let matching = context.lights.filter { $0.categoryBitMask & lightingBitMask != 0 }
+        guard !matching.isEmpty else { return nil }
+        var ambient = Color(red: 0, green: 0, blue: 0, alpha: 1)
+        for light in matching {
+            ambient = Color(red: ambient.red + light.ambient.red, green: ambient.green + light.ambient.green,
+                            blue: ambient.blue + light.ambient.blue, alpha: 1)
+        }
+        // The sprite's rotation on screen, counterclockwise; pixel rows run down, so the
+        // render target's angle is the opposite.
+        let screen = context.viewTransform * context.transform
+        let rotation = -atan2f(screen.columns.0.y, screen.columns.0.x)
+        let height = Lighting.heightFraction * min(context.viewportSize.x, context.viewportSize.y)
+        return Lighting(ambient: ambient, lights: matching.map(\.light), height: height, normalTexture: normalTexture,
+                        textureRect: texture.uvRect, rotation: rotation)
     }
 
     /// Splits the sprite into up to nine quads in local coordinates (Y-up).
