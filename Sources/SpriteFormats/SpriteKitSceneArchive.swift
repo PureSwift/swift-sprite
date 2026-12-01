@@ -29,6 +29,16 @@ public struct SpriteKitSceneArchive: Sendable {
         case reference = "SKReferenceNode"
         case audio = "SKAudioNode"
         case video = "SKVideoNode"
+        case linearGravityField = "SKLinearGravityFieldNode"
+        case radialGravityField = "SKRadialGravityFieldNode"
+        case velocityField = "SKVelocityFieldNode"
+        case dragField = "SKDragFieldNode"
+        case vortexField = "SKVortexFieldNode"
+        case noiseField = "SKNoiseFieldNode"
+        case turbulenceField = "SKTurbulenceFieldNode"
+        case springField = "SKSpringFieldNode"
+        case electricField = "SKElectricFieldNode"
+        case magneticField = "SKMagneticFieldNode"
         case effect = "SKEffectNode"
         case light = "SKLightNode"
     }
@@ -80,6 +90,7 @@ public struct SpriteKitSceneArchive: Sendable {
         var referenceName: String?
         var audioName: String?
         var videoName: String?
+        var field: ArchiveField?
         var effectsEnabled = false
         var lightingBitMask: UInt32 = 0
         var shadowCastBitMask: UInt32 = 0
@@ -252,6 +263,8 @@ public struct SpriteKitSceneArchive: Sendable {
                 }
                 record.audioName = name
                 record.autoplayLooped = try graph.boolean(fields["_autoplayLooped"], default: true)
+            case let name where ArchiveField.classNames.contains(name):
+                record.field = try ArchiveField(className: name, fields: fields, graph: graph)
             case "SKVideoNode":
                 guard try graph.isNull(fields["_videoFileURL"]) else {
                     throw SceneArchiveError.unsupported("URL-based video node")
@@ -491,6 +504,9 @@ public struct SpriteKitSceneArchive: Sendable {
                     let audio = AudioNode(fileNamed: name)
                     audio.autoplayLooped = record.autoplayLooped
                     node = audio
+                case let name where ArchiveField.classNames.contains(name):
+                    guard let field = record.field else { throw SceneArchiveError.invalid("Missing field settings") }
+                    node = field.makeNode()
                 case "SKVideoNode":
                     guard let name = record.videoName else { throw SceneArchiveError.invalid("Missing video node filename") }
                     let video = VideoNode(fileNamed: name)

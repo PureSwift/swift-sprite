@@ -1,0 +1,257 @@
+//
+//  PhysicsField.swift
+//  SpritePhysics
+//
+
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
+import SpriteCore
+
+/// The area where a ``PhysicsField`` acts, in the field's own coordinates, like SpriteKit's
+/// `SKRegion`. A body is in the region when its center is.
+public indirect enum PhysicsFieldRegion: Equatable, Sendable {
+    /// Everywhere.
+    case infinite
+    /// A circle centered on the field.
+    case circle(radius: Float)
+    /// A rectangle centered on the field.
+    case rectangle(size: Vector2)
+    /// The inside of a path's subpaths, by the even-odd rule.
+    case path(Path)
+    /// Everywhere outside a region.
+    case inverse(PhysicsFieldRegion)
+    case union(PhysicsFieldRegion, PhysicsFieldRegion)
+    case intersection(PhysicsFieldRegion, PhysicsFieldRegion)
+    /// The first region without the second.
+    case difference(PhysicsFieldRegion, PhysicsFieldRegion)
+
+    public func contains(_ point: Vector2) -> Bool {
+        switch self {
+        case .infinite:
+            return true
+        case let .circle(radius):
+            return (point * point).sum() <= radius * radius
+        case let .rectangle(size):
+            return abs(point.x) <= size.x / 2 && abs(point.y) <= size.y / 2
+        case let .path(path):
+            var inside = false
+            for subpath in path.flattened() where subpath.points.count > 2 {
+                var previous = subpath.points[subpath.points.count - 1]
+                for current in subpath.points {
+                    if (current.y > point.y) != (previous.y > point.y),
+                       point.x < (previous.x - current.x) * (point.y - current.y) / (previous.y - current.y) + current.x {
+                        inside.toggle()
+                    }
+                    previous = current
+                }
+            }
+            return inside
+        case let .inverse(region):
+            return !region.contains(point)
+        case let .union(a, b):
+            return a.contains(point) || b.contains(point)
+        case let .intersection(a, b):
+            return a.contains(point) && b.contains(point)
+        case let .difference(a, b):
+            return a.contains(point) && !b.contains(point)
+        }
+    }
+}
+
+/// What a body is like where a custom field acts on it, in the field's coordinates.
+public struct PhysicsFieldSample: Sendable {
+    /// The body's center, in points from the field.
+    public var position: Vector2
+    /// Points per second.
+    public var velocity: Vector2
+    public var mass: Float
+    public var charge: Float
+    /// The step's length in seconds.
+    public var deltaTime: Double
+}
+
+/// A force field acting on bodies in a ``PhysicsWorld``, like SpriteKit's `SKFieldNode`.
+///
+/// Strengths follow SpriteKit's units, measured from it with 150 points per meter, so a field
+/// from a scene archive moves bodies as it does in SpriteKit. Distances are measured in the
+/// field's own coordinates; the field's transform scales and turns the force.
+public struct PhysicsField: Sendable {
+
+    public enum Kind: Sendable {
+        /// Accelerates bodies by `vector` (meters per second squared) times the strength, like
+        /// gravity.
+        case linearGravity(Vector2)
+        /// Accelerates bodies toward the field by the strength in meters per second squared.
+        case radialGravity
+        /// Sets bodies' velocity to `vector` in meters per second. As in SpriteKit, strength
+        /// and falloff have no effect.
+        case velocity(Vector2)
+        /// Slows bodies with a force of the strength times the square of their speed in meters
+        /// per second.
+        case drag
+        /// Pushes bodies counterclockwise around the field. As measured from SpriteKit, the
+        /// force is the strength divided by the body's mass, in newtons.
+        case vortex
+        /// Pushes bodies with a smoothly changing random force of up to about the strength in
+        /// newtons. Lower smoothness changes it more quickly from place to place, and the
+        /// animation speed how quickly it changes over time.
+        case noise(smoothness: Float, animationSpeed: Float)
+        /// Like noise, but an acceleration that grows with the square of a body's speed.
+        case turbulence(smoothness: Float, animationSpeed: Float)
+        /// Pulls bodies toward the field with a force of the strength in newtons; with the
+        /// default falloff of -1 it grows with distance, like a spring.
+        case spring
+        /// Pushes bodies with a force of the strength times their charge in newtons, away from
+        /// the field for a positive charge.
+        case electric
+        /// Pushes moving charged bodies sideways with a force of the strength times their
+        /// charge and speed in meters per second, in newtons.
+        case magnetic
+        /// A force in the field's coordinates, in newtons times 150 (kilogram-points per
+        /// second squared), for a body.
+        case custom(@Sendable (PhysicsFieldSample) -> Vector2)
+    }
+
+    public var kind: Kind
+
+    public var strength: Float = 1
+
+    /// The power of the distance in meters that divides the field's force. The default
+    /// depends on the kind, as in SpriteKit.
+    public var falloff: Float
+
+    /// Distances closer than this, in points, count as this distance.
+    public var minimumRadius: Float = 0.004577637
+
+    public var region: PhysicsFieldRegion = .infinite
+
+    /// Whether a body in this field's region is moved by no other field.
+    public var isExclusive = false
+
+    /// The field acts on bodies whose field bit mask shares a category with this.
+    public var categoryBitMask: PhysicsCategory = .all
+
+    /// The field's coordinates in the world's.
+    public var transform: Matrix3x3 = .identity
+
+    public init(kind: Kind) {
+        self.kind = kind
+        falloff = Self.defaultFalloff(for: kind)
+    }
+
+    /// SpriteKit's falloff for each kind of field.
+    public static func defaultFalloff(for kind: Kind) -> Float {
+        switch kind {
+        case .radialGravity: 2
+        case .spring: -1
+        case .electric, .magnetic: 1
+        default: 0
+        }
+    }
+}
+
+// MARK: - Evaluation
+
+/// SpriteKit's fields measure in meters, at 150 points per meter.
+private let fieldPointsPerMeter: Float = 150
+
+extension PhysicsField {
+
+    /// What a field does to a body this step.
+    enum Effect {
+        case none
+        /// A force in world units (kilogram-points per second squared).
+        case force(Vector2)
+        /// A velocity to set, in points per second.
+        case velocity(Vector2)
+    }
+
+    /// Whether the field acts on a body at a world point.
+    func reaches(_ body: PhysicsBody, at position: Vector2, inverse: Matrix3x3) -> Bool {
+        body.fieldBitMask.intersects(categoryBitMask) && region.contains(inverse.transform(point: position))
+    }
+
+    func effect(on body: PhysicsBody, position: Vector2, velocity: Vector2, inverse: Matrix3x3, time: Double,
+                deltaTime: Double) -> Effect {
+        let local = inverse.transform(point: position)
+        let localVelocity = inverse.transform(vector: velocity) / fieldPointsPerMeter
+        let distance = max((local * local).sum().squareRoot(), minimumRadius) / fieldPointsPerMeter
+        let attenuation = falloff == 0 ? 1 : 1 / powf(distance, falloff)
+        let length = (local * local).sum().squareRoot()
+        let outward = length > 0 ? local / length : .zero
+        let mass = body.mass
+        // A force in newtons, or an acceleration in meters per second squared, in the field's
+        // coordinates.
+        let newtons: Vector2
+        switch kind {
+        case let .linearGravity(vector):
+            newtons = vector * strength * attenuation * mass
+        case .radialGravity:
+            newtons = -outward * strength * attenuation * mass
+        case let .velocity(vector):
+            return .velocity(transform.transform(vector: vector) * fieldPointsPerMeter)
+        case .drag:
+            let speed = (localVelocity * localVelocity).sum().squareRoot()
+            newtons = -localVelocity * speed * strength * attenuation
+        case .vortex:
+            guard mass > 0 else { return .none }
+            newtons = Vector2(-outward.y, outward.x) * strength * attenuation / mass
+        case let .noise(smoothness, animationSpeed):
+            newtons = Self.noise(at: local / fieldPointsPerMeter, time: time * Double(animationSpeed),
+                smoothness: smoothness) * strength * attenuation
+        case let .turbulence(smoothness, animationSpeed):
+            let squaredSpeed = (localVelocity * localVelocity).sum()
+            newtons = Self.noise(at: local / fieldPointsPerMeter, time: time * Double(animationSpeed),
+                smoothness: smoothness) * strength * attenuation * squaredSpeed * mass
+        case .spring:
+            newtons = -outward * strength * attenuation
+        case .electric:
+            newtons = outward * strength * body.charge * attenuation
+        case .magnetic:
+            // The velocity crossed with a field pointing out of the screen.
+            newtons = Vector2(localVelocity.y, -localVelocity.x) * strength * body.charge * attenuation
+        case let .custom(evaluate):
+            let force = evaluate(PhysicsFieldSample(position: local, velocity: localVelocity * fieldPointsPerMeter,
+                mass: mass, charge: body.charge, deltaTime: deltaTime))
+            return .force(transform.transform(vector: force))
+        }
+        return .force(transform.transform(vector: newtons) * fieldPointsPerMeter)
+    }
+
+    /// A smoothly changing vector with components between -1 and 1, at a point in meters.
+    static func noise(at point: Vector2, time: Double, smoothness: Float) -> Vector2 {
+        // Smoother noise changes over longer distances.
+        let frequency = 1 + (1 - max(0, min(1, smoothness))) * 4
+        let p = point * frequency
+        let t = Float(time.truncatingRemainder(dividingBy: 4096))
+        return Vector2(valueNoise(p.x, p.y, t, seed: 0x9E37_79B9), valueNoise(p.x, p.y, t, seed: 0x85EB_CA6B))
+    }
+
+    /// Value noise between -1 and 1, smoothly interpolated between lattice points.
+    private static func valueNoise(_ x: Float, _ y: Float, _ z: Float, seed: UInt32) -> Float {
+        let (x0, y0, z0) = (floorf(x), floorf(y), floorf(z))
+        let (fx, fy, fz) = (x - x0, y - y0, z - z0)
+        func fade(_ t: Float) -> Float { t * t * (3 - 2 * t) }
+        func lattice(_ i: Float, _ j: Float, _ k: Float) -> Float {
+            var h = seed ^ UInt32(bitPattern: Int32(truncatingIfNeeded: Int(i))) &* 0x27D4_EB2D
+            h ^= UInt32(bitPattern: Int32(truncatingIfNeeded: Int(j))) &* 0x1656_67B1
+            h ^= UInt32(bitPattern: Int32(truncatingIfNeeded: Int(k))) &* 0xD3A2_646C
+            h ^= h >> 15
+            h = h &* 0x2C1B_3C6D
+            h ^= h >> 12
+            return Float(h & 0xFFFF) / 32767.5 - 1
+        }
+        func mix(_ a: Float, _ b: Float, _ t: Float) -> Float { a + (b - a) * t }
+        let (u, v, w) = (fade(fx), fade(fy), fade(fz))
+        let front = mix(mix(lattice(x0, y0, z0), lattice(x0 + 1, y0, z0), u),
+                        mix(lattice(x0, y0 + 1, z0), lattice(x0 + 1, y0 + 1, z0), u), v)
+        let back = mix(mix(lattice(x0, y0, z0 + 1), lattice(x0 + 1, y0, z0 + 1), u),
+                       mix(lattice(x0, y0 + 1, z0 + 1), lattice(x0 + 1, y0 + 1, z0 + 1), u), v)
+        return mix(front, back, w)
+    }
+}

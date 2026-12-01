@@ -222,8 +222,7 @@ import SpritePhysics
     }
 
     @Test func rejectsUnsupportedPhysics() throws {
-        for changes: [String: Any] in [["_shapeType": 99],
-            ["charge": 1]] {
+        for changes: [String: Any] in [["_shapeType": 99]] {
             let data = try mutated("PKPhysicsBody", changes: changes)
             #expect(throws: SceneArchiveError.self) { try SpriteKitSceneArchive.decode(data) }
         }

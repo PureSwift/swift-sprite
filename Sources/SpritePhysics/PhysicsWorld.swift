@@ -60,6 +60,13 @@ public final class PhysicsWorld {
 
     public private(set) var joints: [PhysicsJoint] = []
 
+    /// Force fields acting on the world's dynamic bodies, applied before each step. A body in
+    /// the region of an exclusive field is moved only by the first such field.
+    public var fields: [PhysicsField] = []
+
+    /// Seconds simulated, which animates noise and turbulence fields.
+    public private(set) var elapsedTime: Double = 0
+
     private var accumulator: Double = 0
 
     /// Number of touching shape pairs per body pair, from contact and sensor events.
@@ -158,8 +165,34 @@ public final class PhysicsWorld {
     /// Performs a single step of `dt` seconds.
     public func step(_ dt: Double) {
         guard dt > 0 else { return }
+        applyFields(dt)
         b2World_Step(worldID, Float(dt), Int32(subStepCount))
+        elapsedTime += dt
         dispatchEvents()
+    }
+
+    // MARK: - Fields
+
+    private func applyFields(_ dt: Double) {
+        let active = fields.compactMap { field in field.transform.inverse.map { (field, $0) } }
+        guard !active.isEmpty else { return }
+        for body in bodies where body.isDynamic && !body.isPinned {
+            let position = body.worldCenter
+            let reaching = active.filter { $0.0.reaches(body, at: position, inverse: $0.1) }
+            let acting = reaching.first(where: { $0.0.isExclusive }).map { [$0] } ?? reaching
+            var force = Vector2.zero
+            for (field, inverse) in acting {
+                switch field.effect(on: body, position: position, velocity: body.velocity, inverse: inverse,
+                                    time: elapsedTime, deltaTime: dt) {
+                case .none: break
+                case let .force(value): force += value
+                case let .velocity(value): body.velocity = value
+                }
+            }
+            if force != .zero, force.x.isFinite, force.y.isFinite {
+                body.applyForce(force)
+            }
+        }
     }
 
     // MARK: - Contact events

@@ -874,6 +874,95 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
         .write(to: directory.appendingPathComponent("video-nodes." + suffix))
 }
 
+// Field nodes: each body is moved only by the fields in its own category, so each pair of a
+// field and a body is a separate experiment.
+func fieldScene() -> SKScene {
+    let scene = SKScene(size: CGSize(width: 1000, height: 1000))
+    scene.anchorPoint = .zero
+    scene.physicsWorld.gravity = .zero
+    func body(_ name: String, at point: CGPoint, mask: UInt32, charge: CGFloat = 0, velocity: CGVector = .zero, density: CGFloat = 1) {
+        let node = SKNode()
+        node.name = name
+        node.position = point
+        let body = SKPhysicsBody(circleOfRadius: 10)
+        body.density = density
+        body.linearDamping = 0
+        body.angularDamping = 0
+        body.allowsRotation = false
+        body.fieldBitMask = mask
+        body.categoryBitMask = 0
+        body.collisionBitMask = 0
+        body.charge = charge
+        body.velocity = velocity
+        node.physicsBody = body
+        scene.addChild(node)
+    }
+    func add(_ field: SKFieldNode, _ name: String, at point: CGPoint, category: UInt32) {
+        field.name = name
+        field.position = point
+        field.categoryBitMask = category
+        scene.addChild(field)
+    }
+    let linear = SKFieldNode.linearGravityField(withVector: vector_float3(0.5, -1, 0))
+    linear.strength = 2
+    linear.zRotation = 0.5
+    linear.region = SKRegion(size: CGSize(width: 400, height: 300))
+    add(linear, "linear", at: CGPoint(x: 150, y: 800), category: 1)
+    body("linear-body", at: CGPoint(x: 150, y: 820), mask: 1)
+    let radial = SKFieldNode.radialGravityField()
+    radial.falloff = 1
+    radial.minimumRadius = 20
+    add(radial, "radial", at: CGPoint(x: 500, y: 800), category: 2)
+    body("radial-body", at: CGPoint(x: 650, y: 800), mask: 2)
+    let spring = SKFieldNode.springField()
+    spring.strength = 0.5
+    add(spring, "spring", at: CGPoint(x: 850, y: 800), category: 4)
+    body("spring-body", at: CGPoint(x: 900, y: 820), mask: 4)
+    let electric = SKFieldNode.electricField()
+    electric.strength = 0.003
+    add(electric, "electric", at: CGPoint(x: 150, y: 500), category: 8)
+    body("electric-body", at: CGPoint(x: 220, y: 500), mask: 8, charge: 2)
+    let vortex = SKFieldNode.vortexField()
+    vortex.strength = 0.002
+    add(vortex, "vortex", at: CGPoint(x: 500, y: 500), category: 16)
+    body("vortex-body", at: CGPoint(x: 560, y: 500), mask: 16, density: 4)
+    let drag = SKFieldNode.dragField()
+    drag.strength = 0.05
+    add(drag, "drag", at: CGPoint(x: 850, y: 500), category: 32)
+    body("drag-body", at: CGPoint(x: 800, y: 450), mask: 32, velocity: CGVector(dx: 300, dy: 100))
+    let magnetic = SKFieldNode.magneticField()
+    magnetic.strength = 0.05
+    add(magnetic, "magnetic", at: CGPoint(x: 150, y: 200), category: 64)
+    body("magnetic-body", at: CGPoint(x: 250, y: 200), mask: 64, charge: 1, velocity: CGVector(dx: 0, dy: 200))
+    let velocity = SKFieldNode.velocityField(withVector: vector_float3(0.5, 0.2, 0))
+    velocity.region = SKRegion(radius: 80)
+    add(velocity, "velocity", at: CGPoint(x: 500, y: 200), category: 128)
+    body("velocity-body", at: CGPoint(x: 480, y: 200), mask: 128)
+    // The exclusive field wins inside its region; outside it the radial field pulls.
+    let exclusive = SKFieldNode.linearGravityField(withVector: vector_float3(0, -1, 0))
+    exclusive.isExclusive = true
+    exclusive.region = SKRegion(size: CGSize(width: 200, height: 100))
+    add(exclusive, "exclusive", at: CGPoint(x: 850, y: 200), category: 256)
+    let pull = SKFieldNode.radialGravityField()
+    pull.strength = 5
+    add(pull, "pull", at: CGPoint(x: 950, y: 200), category: 256)
+    body("exclusive-body", at: CGPoint(x: 850, y: 220), mask: 256)
+    // Decoded but acting on nothing: noise, a disabled turbulence field, and combined regions.
+    let noise = SKFieldNode.noiseField(withSmoothness: 0.4, animationSpeed: 2)
+    noise.region = SKRegion(path: CGPath(ellipseIn: CGRect(x: -40, y: -20, width: 80, height: 40), transform: nil))
+    add(noise, "noise", at: CGPoint(x: 500, y: 950), category: 0x8000_0000)
+    let turbulence = SKFieldNode.turbulenceField(withSmoothness: 1, animationSpeed: 0.5)
+    turbulence.isEnabled = false
+    turbulence.region = SKRegion(radius: 30).byDifference(from: SKRegion(size: CGSize(width: 10, height: 10))).inverse()
+    add(turbulence, "turbulence", at: CGPoint(x: 600, y: 950), category: 0x8000_0000)
+    return scene
+}
+let fieldArchive = try tilePlist(fieldScene())
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: fieldArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("fields." + suffix))
+}
+
 // Effect nodes without filters: each column pairs a red and a blue square that overlap, in a
 // plain node or an effect node with different opacity and blend modes, over a green background.
 func effectScene() -> SKScene {

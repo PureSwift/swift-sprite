@@ -133,6 +133,14 @@ public final class PhysicsBody {
     /// Categories whose contacts with this body are reported.
     public var contactTestBitMask: PhysicsCategory = .none
 
+    // MARK: - Fields
+
+    /// The categories of ``PhysicsField``s that act on this body.
+    public var fieldBitMask: PhysicsCategory = .all
+
+    /// Electric charge, for electric and magnetic fields to act on.
+    public var charge: Float = 0
+
     /// Whether the body's shapes are Box2D sensors (no collision response).
     var isSensor: Bool {
         collisionBitMask.isEmpty
