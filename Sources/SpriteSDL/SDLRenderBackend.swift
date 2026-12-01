@@ -23,6 +23,9 @@ public final class SDLRenderBackend: SpriteRenderBackend {
     // Lit sprites draw through SDL's GPU renderer; elsewhere they draw unlit.
     private var litSpriteShader: LitSpriteShader?
     private var checkedLitSpriteShader = false
+    // Custom shaders, and lighting too, run in SDL's OpenGL renderer.
+    private var openGLShading: OpenGLShading?
+    private var checkedOpenGLShading = false
     private var nextTextureID: UInt32 = 1
     private var vertexBuffer: [SDLRenderer.Vertex] = []
     private var indexBuffer: [Int32] = []
@@ -45,6 +48,7 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         screenChannelTextures.removeAll()
         layerTargets.removeAll()
         litSpriteShader = nil
+        openGLShading = nil
         whiteTexture = nil
         textures.removeAll()
     }
@@ -82,6 +86,7 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         screenTextures.removeValue(forKey: texture.id)
         screenChannelTextures.removeValue(forKey: texture.id)
         litSpriteShader?.forget(texture.id)
+        openGLShading?.forget(texture.id)
     }
 
     public func destroyTexture(_ texture: Texture) {
@@ -91,6 +96,7 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         screenTextures.removeValue(forKey: texture.id)
         screenChannelTextures.removeValue(forKey: texture.id)
         litSpriteShader?.forget(texture.id)
+        openGLShading?.forget(texture.id)
     }
 
     public func render(_ frame: SpriteFrame, clearColor: Color) throws {
@@ -179,7 +185,13 @@ public final class SDLRenderBackend: SpriteRenderBackend {
                     destination: SDL_FRect(x: low.position.x, y: low.position.y,
                         w: high.position.x - low.position.x, h: high.position.y - low.position.y))
                 continue
-            } else if batch.blendMode == .screen {
+            }
+            if OpenGLShading.draws(batch.shader), let shading = openGLShader(),
+               shading.draw(batch, of: frame, size: intoLayer ? layerTargetSize : drawableSize, intoTexture: intoLayer,
+                   pixels: { self.texturePixels[$0] }, filtering: { self.textureFiltering[$0] ?? .linear }) {
+                continue
+            }
+            if batch.blendMode == .screen {
                 guard supportsScreenBlendMode else {
                     try drawScreenInPasses(batch, of: frame)
                     continue
@@ -237,6 +249,16 @@ public final class SDLRenderBackend: SpriteRenderBackend {
             litSpriteShader = window.rawRenderer.flatMap(LitSpriteShader.init(renderer:))
         }
         return litSpriteShader
+    }
+
+    /// Custom shaders and lighting in SDL's OpenGL renderer, made the first time a sprite
+    /// draws with either, if the renderer is that one.
+    private func openGLShader() -> OpenGLShading? {
+        if !checkedOpenGLShading {
+            checkedOpenGLShading = true
+            openGLShading = window.rawRenderer.flatMap(OpenGLShading.init(renderer:))
+        }
+        return openGLShading
     }
 
     /// Additive color, as `.additive`, that also adds alpha, for drawing into a transparent layer.
