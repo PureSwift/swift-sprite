@@ -5,6 +5,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
+#include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 
 // Macros Swift can't import.
@@ -35,5 +36,43 @@ static inline void *cffmpeg_convert_rgba(void *scaler, const AVFrame *frame, uin
 }
 
 static inline void cffmpeg_scaler_free(void *scaler) { sws_freeContext((struct SwsContext *)scaler); }
+
+// The resampler, whose conversion function's types differ between FFmpeg versions.
+
+/// A resampler from a decoder's sound to interleaved 32-bit float samples at a rate with a
+/// number of channels, or `NULL` if it can't be made. Free it with `swr_free`.
+static inline SwrContext *cffmpeg_make_resampler(const AVCodecContext *codec, int rate, int channels) {
+    AVChannelLayout output;
+    av_channel_layout_default(&output, channels);
+    AVChannelLayout input;
+    if (codec->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC || codec->ch_layout.nb_channels == 0) {
+        av_channel_layout_default(&input, codec->ch_layout.nb_channels > 0 ? codec->ch_layout.nb_channels : 2);
+    } else if (av_channel_layout_copy(&input, &codec->ch_layout) < 0) {
+        return NULL;
+    }
+    SwrContext *resampler = NULL;
+    int status = swr_alloc_set_opts2(&resampler, &output, AV_SAMPLE_FMT_FLT, rate, &input, codec->sample_fmt,
+        codec->sample_rate, 0, NULL);
+    av_channel_layout_uninit(&input);
+    av_channel_layout_uninit(&output);
+    if (status < 0 || swr_init(resampler) < 0) {
+        swr_free(&resampler);
+        return NULL;
+    }
+    return resampler;
+}
+
+/// Converts a decoded frame, or with `NULL` the samples the resampler still holds, into at
+/// most `capacity` frames of `samples`. Returns the frames written, or a negative error.
+static inline int cffmpeg_resample(SwrContext *resampler, const AVFrame *frame, float *samples, int capacity) {
+    uint8_t *output[1] = { (uint8_t *)samples };
+    if (!frame) return swr_convert(resampler, output, capacity, NULL, 0);
+    return swr_convert(resampler, output, capacity, (const uint8_t **)frame->extended_data, frame->nb_samples);
+}
+
+/// How many frames converting `count` more input frames can produce at most.
+static inline int cffmpeg_resampled_capacity(SwrContext *resampler, int count) {
+    return swr_get_out_samples(resampler, count);
+}
 
 #endif /* CFFMPEG_SHIM_H */
