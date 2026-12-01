@@ -57,6 +57,10 @@ public struct BitmapFont: Sendable {
     /// Edge smoothing for SDF fonts, or `nil` for plain bitmap fonts.
     public var distanceFieldSmoothing: Float?
 
+    /// Places a line's glyphs, applying ligatures, kerning and right-to-left ordering. Without
+    /// one, labels place a glyph per character from ``glyphs``, adjusted by ``kerning``.
+    public var shaper: (any TextShaper)?
+
     public init(
         texture: Texture,
         glyphs: [Character: Glyph],
@@ -64,7 +68,8 @@ public struct BitmapFont: Sendable {
         baseline: Float,
         size: Float? = nil,
         kerning: [KerningPair: Float] = [:],
-        distanceFieldSmoothing: Float? = nil
+        distanceFieldSmoothing: Float? = nil,
+        shaper: (any TextShaper)? = nil
     ) {
         self.texture = texture
         self.glyphs = glyphs
@@ -73,6 +78,7 @@ public struct BitmapFont: Sendable {
         self.size = size ?? lineHeight
         self.kerning = kerning
         self.distanceFieldSmoothing = distanceFieldSmoothing
+        self.shaper = shaper
     }
 
     /// Creates a font from a fixed grid of equally sized cells.
@@ -110,5 +116,32 @@ public struct BitmapFont: Sendable {
 
     var shader: SpriteShader {
         distanceFieldSmoothing.map { .distanceField(smoothing: $0) } ?? .standard
+    }
+}
+
+/// Turns a line of text into placed glyphs, as SpriteText's fonts do with HarfBuzz.
+public protocol TextShaper: Sendable {
+
+    /// The glyphs of a line in visual order, left to right, in font pixels.
+    func shape(_ line: String) -> [PositionedGlyph]
+}
+
+/// A glyph placed by a ``TextShaper``.
+public struct PositionedGlyph: Hashable, Sendable {
+
+    /// The glyph's atlas region and its offset from the pen at the top of the line; an empty
+    /// region draws nothing.
+    public var glyph: BitmapFont.Glyph
+
+    /// How far the pen moves after this glyph, kerning included.
+    public var advance: Float
+
+    /// Where the glyph sits relative to the pen, with y down, as marks sit over their bases.
+    public var offset: Vector2
+
+    public init(glyph: BitmapFont.Glyph, advance: Float, offset: Vector2 = .zero) {
+        self.glyph = glyph
+        self.advance = advance
+        self.offset = offset
     }
 }
