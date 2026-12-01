@@ -82,6 +82,25 @@ extension Action {
                 let target = relative ? start * value : value
                 node.speed = start + (target - start) * t
             }
+        case let .audio(control):
+            return instant { node in
+                guard let audio = node as? AudioNode else { return }
+                switch control {
+                case .play: audio.play()
+                case .pause: audio.pause()
+                case .stop: audio.stop()
+                }
+            }
+        case let .audioProperty(property, value, relative: true):
+            return incremental { node, step in
+                guard let audio = node as? AudioNode else { return }
+                property.set(property.value(of: audio) + value * step, on: audio)
+            }
+        case let .audioProperty(property, value, relative: false):
+            return interpolating(from: { ($0 as? AudioNode).map(property.value(of:)) ?? 0 }) { node, start, t in
+                guard let audio = node as? AudioNode else { return }
+                property.set(start + (value - start) * t, on: audio)
+            }
         case let .fade(by: delta):
             return incremental { node, step in node.alpha += delta * step }
         case let .fadeTo(target):
