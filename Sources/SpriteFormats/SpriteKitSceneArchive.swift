@@ -30,6 +30,7 @@ public struct SpriteKitSceneArchive: Sendable {
         case reference = "SKReferenceNode"
         case audio = "SKAudioNode"
         case video = "SKVideoNode"
+        case shape = "SKShapeNode"
         case linearGravityField = "SKLinearGravityFieldNode"
         case radialGravityField = "SKRadialGravityFieldNode"
         case velocityField = "SKVelocityFieldNode"
@@ -94,6 +95,7 @@ public struct SpriteKitSceneArchive: Sendable {
         var field: ArchiveField?
         var warp: WarpGeometryGrid?
         var filter: EffectFilter?
+        var shape: ArchiveShape?
         var subdivisionLevels = 2
         var effectsEnabled = false
         var lightingBitMask: UInt32 = 0
@@ -278,6 +280,8 @@ public struct SpriteKitSceneArchive: Sendable {
                 record.autoplayLooped = try graph.boolean(fields["_autoplayLooped"], default: true)
             case let name where ArchiveField.classNames.contains(name):
                 record.field = try ArchiveField(className: name, fields: fields, graph: graph)
+            case "SKShapeNode":
+                record.shape = try ArchiveShape(fields, graph: graph)
             case "SKVideoNode":
                 guard try graph.isNull(fields["_videoFileURL"]) else {
                     throw SceneArchiveError.unsupported("URL-based video node")
@@ -528,6 +532,11 @@ public struct SpriteKitSceneArchive: Sendable {
                 case let name where ArchiveField.classNames.contains(name):
                     guard let field = record.field else { throw SceneArchiveError.invalid("Missing field settings") }
                     node = field.makeNode()
+                case "SKShapeNode":
+                    guard let shape = record.shape else { throw SceneArchiveError.invalid("Missing shape settings") }
+                    node = shape.makeNode(
+                        fillTexture: try shape.fillTexture.map { try resolveTexture($0.reference, rect: $0.rect) },
+                        strokeTexture: try shape.strokeTexture.map { try resolveTexture($0.reference, rect: $0.rect) })
                 case "SKVideoNode":
                     guard let name = record.videoName else { throw SceneArchiveError.invalid("Missing video node filename") }
                     let video = VideoNode(fileNamed: name)
