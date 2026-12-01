@@ -35,6 +35,9 @@ public struct RenderContext {
     /// The scene's lights this frame, for lit sprites.
     var lights: [SceneLight] = []
 
+    /// The scene's ``Scene/elapsedTime`` this frame, which custom shaders read as `u_time`.
+    public internal(set) var time: Double = 0
+
     public init(batcher: SpriteBatcher = SpriteBatcher()) {
         self.batcher = batcher
     }
