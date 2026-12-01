@@ -3,6 +3,11 @@
 //  SpritePhysicsTests
 //
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 import Testing
 import SpriteCore
 @testable import SpritePhysics
@@ -35,6 +40,47 @@ import SpriteCore
         }
         // The bob swings down through the bottom of the arc.
         #expect(lowest < -95)
+    }
+
+    @Test func pinLimitsStopTheSwing() {
+        let world = PhysicsWorld()
+        let anchor = makeAnchor(world)
+        let bob = PhysicsBody(circleOfRadius: 5)
+        bob.position = [100, 0]
+        bob.collisionBitMask = .none
+        world.add(bob)
+        let pin = PinJoint(bodyA: anchor, bodyB: bob, anchor: .zero)
+        pin.shouldEnableLimits = true
+        pin.lowerAngleLimit = -0.5
+        pin.upperAngleLimit = 0.3
+        world.add(pin)
+        // Gravity turns the bob clockwise down to the lower limit; Box2D's limits give a little,
+        // the more so for so heavy a bob, then hold.
+        var lowest: Float = 0
+        for _ in 0 ..< 600 {
+            world.step(1.0 / 60.0)
+            lowest = min(lowest, bob.rotation)
+        }
+        #expect(lowest > -0.7)
+        #expect(abs(bob.rotation + 0.5) < 0.06)
+    }
+
+    @Test func slidersMoveAlongTheirAxisWithinLimits() {
+        let world = PhysicsWorld()
+        let anchor = makeAnchor(world)
+        let slider = PhysicsBody(rectangleOf: [10, 10])
+        slider.collisionBitMask = .none
+        world.add(slider)
+        let joint = SlidingJoint(bodyA: anchor, bodyB: slider, anchor: .zero, axis: [1, 1])
+        joint.shouldEnableLimits = true
+        joint.lowerDistanceLimit = -40
+        joint.upperDistanceLimit = 10
+        world.add(joint)
+        for _ in 0 ..< 180 { world.step(1.0 / 60.0) }
+        // It slides down the diagonal, without turning, until it is 40 points along it.
+        #expect(abs(slider.position.x - slider.position.y) < 0.1)
+        #expect(abs(slider.position.x + 40 / (2 as Float).squareRoot()) < 0.5)
+        #expect(abs(slider.rotation) < 0.01)
     }
 
     @Test func jointWaitsForBodiesToJoinWorld() {
