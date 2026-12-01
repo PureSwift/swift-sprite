@@ -737,7 +737,9 @@ swift build --product sprite-viewer
 python3 Scripts/compare-spritekit.py "$(swift build --show-bin-path)/sprite-viewer"
 ```
 
-Pass scene files or folders to compare; the default is the tutorial samples. The script
+Pass scene files or folders to compare; the default is the tutorial samples. A step that
+takes longer than `--timeout` seconds (120 by default), as `actool` occasionally does, fails
+only its scene. The script
 needs Xcode. It builds `Scripts/spritekit-reference.swift`, which renders each scene
 offscreen with `SKRenderer` after the same number of 1/60 second frames. Images resolve the
 way they would in the scene's app: the script compiles the asset catalogs the viewer would
@@ -762,7 +764,7 @@ The reference matches the viewer's assumptions so differences point at the engin
 
 Physics, particles, and text rasterization (FreeType's glyphs are slightly lighter than
 Core Text's) make some differences expected.
-Of the 297 tutorial scenes, 290 have a mean difference under 1 and 284 have under 1% of
+Of the 297 tutorial scenes, 292 have a mean difference under 1 and 286 have under 1% of
 pixels differing. CatNap's physics levels match within a mean difference of 0.45, and over
 120 frames bodies stay within a few points of SpriteKit's. One exception: a block resting on a
 tilted seesaw, at the edge of sliding, slides faster than in SpriteKit, whatever the number of

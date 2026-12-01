@@ -15,6 +15,24 @@ import subprocess
 import sys
 
 REPOSITORY = Path(__file__).resolve().parents[1]
+# Seconds each step may take before its scene is reported as failed, so a stuck tool (actool
+# occasionally stops responding) can't stall the whole run.
+STEP_TIMEOUT = 120
+
+
+class StepFailed(Exception):
+    pass
+
+
+def run(label, command, **options):
+    """Runs a step's command, raising StepFailed if it fails or runs out of time."""
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=STEP_TIMEOUT, **options)
+    except subprocess.TimeoutExpired:
+        raise StepFailed(f'{label}: no result after {STEP_TIMEOUT} seconds')
+    if result.returncode != 0:
+        raise StepFailed(f'{label}: {last_line(result)}')
+    return result
 RESOURCE_DEPTH = 4  # The scene's folder and three parents, as the viewer searches.
 
 
@@ -57,14 +75,20 @@ def make_bundle(scene, tool, output):
     if catalogs:
         command = ['xcrun', 'actool', *map(str, catalogs), '--compile', str(resources), '--platform', 'macosx',
                    '--minimum-deployment-target', '15.0', '--output-format', 'human-readable-text']
-        # actool's helper service occasionally fails transiently; one retry covers that.
+        # actool's helper service occasionally fails or stops responding; one retry covers that.
         for attempt in range(2):
-            result = subprocess.run(command, capture_output=True, text=True)
+            try:
+                result = subprocess.run(command, capture_output=True, text=True, timeout=STEP_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                result = None
+                continue
             if result.returncode == 0:
                 break
         else:
+            if result is None:
+                raise StepFailed(f'actool: no result after {STEP_TIMEOUT} seconds')
             errors = [line.strip() for line in (result.stdout + result.stderr).splitlines() if ': error:' in line]
-            raise RuntimeError('actool: ' + (errors[0] if errors else f'exit {result.returncode}')[:200])
+            raise StepFailed('actool: ' + (errors[0] if errors else f'exit {result.returncode}')[:200])
     # Loose images beside the scene, and archives (tile sets, references) in the searched folders.
     for index, folder in enumerate(folders):
         if not folder.is_dir():
@@ -112,6 +136,7 @@ def last_line(result):
 
 
 def main():
+    global STEP_TIMEOUT
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('viewer', type=Path, help='Path to the built sprite-viewer executable')
     parser.add_argument('scenes', type=Path, nargs='*',
@@ -119,7 +144,10 @@ def main():
                         help='Scene archives or folders to search (default: the tutorial samples)')
     parser.add_argument('--output', type=Path, default=REPOSITORY / '.build/spritekit-comparison')
     parser.add_argument('--frames', type=int, default=3)
+    parser.add_argument('--timeout', type=int, default=STEP_TIMEOUT,
+                        help='Seconds a step may take before its scene is reported as failed')
     args = parser.parse_args()
+    STEP_TIMEOUT = args.timeout
     if sys.platform != 'darwin':
         parser.error('SpriteKit comparison requires macOS')
 
@@ -139,24 +167,16 @@ def main():
         name = str(scene.relative_to(common)).replace('/', '__').removesuffix('.sks')
         ours, reference, composite = (images / f'{name}.{kind}.png' for kind in ('ours', 'spritekit', 'compare'))
         print(f'[{number}/{len(scenes)}] {scene.relative_to(common)}', flush=True)
-        viewer = subprocess.run([str(args.viewer), '--sks', str(scene), '--mute', '--frames', str(args.frames),
-                                 '--screenshot', str(ours)], env=env, capture_output=True, text=True, timeout=60)
-        if viewer.returncode != 0:
-            rows.append((None, None, scene, 'sprite-viewer: ' + last_line(viewer)))
-            continue
         try:
+            run('sprite-viewer', [str(args.viewer), '--sks', str(scene), '--mute', '--frames', str(args.frames),
+                                  '--screenshot', str(ours)], env=env)
             executable = make_bundle(scene, tool, output)
-        except RuntimeError as error:
+            spritekit = run('SpriteKit', [str(executable), 'render', str(with_original_classes(scene, output)),
+                                          str(reference), str(args.frames)])
+            comparison = run('compare', [str(tool), 'compare', str(ours), str(reference), str(composite)])
+        except StepFailed as error:
             rows.append((None, None, scene, str(error)))
             continue
-        spritekit = subprocess.run([str(executable), 'render', str(with_original_classes(scene, output)),
-                                    str(reference), str(args.frames)],
-                                   capture_output=True, text=True, timeout=60)
-        if spritekit.returncode != 0:
-            rows.append((None, None, scene, 'SpriteKit: ' + last_line(spritekit)))
-            continue
-        comparison = subprocess.run([str(tool), 'compare', str(ours), str(reference), str(composite)],
-                                    capture_output=True, text=True, check=True)
         mean, differing = map(float, comparison.stdout.split())
         warnings = sorted({line.split('] ', 1)[-1] for line in spritekit.stderr.splitlines()
                            if 'SKTexture' in line or 'Unable to load' in line})
