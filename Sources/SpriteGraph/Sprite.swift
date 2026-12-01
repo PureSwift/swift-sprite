@@ -13,7 +13,7 @@ import Musl
 import SpriteCore
 
 /// Node that draws a textured or solid-color rectangle.
-open class Sprite: Node {
+open class Sprite: Node, Warpable {
 
     public var texture: Texture?
 
@@ -65,6 +65,12 @@ open class Sprite: Node {
         attributeValues[name]
     }
 
+    /// The grid distorting the sprite, across its frame; it takes the place of
+    /// ``centerRect`` slicing.
+    public var warpGeometry: WarpGeometryGrid?
+
+    public var subdivisionLevels = 2
+
     /// Stretchable region of the texture for 9-patch scaling, in unit coordinates
     /// of the texture with the origin at the top-left. `Rect.unit` disables slicing.
     public var centerRect: Rect = .unit
@@ -104,6 +110,13 @@ open class Sprite: Node {
 
     open override func draw(in context: inout RenderContext) {
         let custom = shader.map { SpriteShader.custom($0.shading(attributeValues: attributeValues, time: context.time)) }
+        if let warpGeometry {
+            let shading = custom ?? texture.flatMap { lighting(context: context, texture: $0).map(SpriteShader.lit) }
+            context.submit(texture: texture ?? .none, warp: warpGeometry, subdivisionLevels: subdivisionLevels,
+                rect: Rect(origin: -anchorPoint * size, size: size), color: vertexColor, blendMode: blendMode,
+                shader: shading ?? .standard)
+            return
+        }
         guard let texture else {
             context.submit(size: size, anchorPoint: anchorPoint, color: color, blendMode: blendMode,
                 shader: custom ?? .standard)
