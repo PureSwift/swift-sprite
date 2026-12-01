@@ -68,6 +68,7 @@ public struct SpriteKitSceneArchive: Sendable {
         var tileMap: ArchiveTileMap?
         var emitter: ArchiveEmitter?
         var target: Int?
+        var constraints: [ArchiveConstraint] = []
         var actions: [ArchiveNodeAction] = []
         var physicsBody: ArchivePhysicsBody?
         var physicsWorld: ArchivePhysicsWorld?
@@ -141,8 +142,8 @@ public struct SpriteKitSceneArchive: Sendable {
                     diagnostics.append("Object \(id): reach constraints are not imported.")
                 }
             }
-            for key in ["_constraints",
-                        "_shader", "_filter", "_normalTexture", "_warpGeometry", "_attributedText"] {
+            let constraints = try graph.array(fields["_constraints"]).map { try ArchiveConstraint($0, graph: graph) }
+            for key in ["_shader", "_filter", "_normalTexture", "_warpGeometry", "_attributedText"] {
                 guard try graph.isEmpty(fields[key]) else {
                     throw SceneArchiveError.unsupported("\(className).\(key)")
                 }
@@ -161,6 +162,7 @@ public struct SpriteKitSceneArchive: Sendable {
                 diagnostics.append("Object \(id): userData is not imported.")
             }
             var record = Record(id: id, className: className)
+            record.constraints = constraints
             record.actions = try actionDecoder.actions(fields)
             if let body = fields["_PKPhysicsBody"], try !graph.isNull(body) {
                 guard seenBodies.insert(try graph.reference(body, field: "_PKPhysicsBody")).inserted else {
@@ -274,6 +276,9 @@ public struct SpriteKitSceneArchive: Sendable {
         for record in records {
             if let target = record.target, !seen.contains(target) {
                 throw SceneArchiveError.invalid("Emitter target must reference a node in the archive tree")
+            }
+            guard record.constraints.allSatisfy({ $0.nodeIDs.allSatisfy(seen.contains) }) else {
+                throw SceneArchiveError.invalid("Constraints must reference nodes in the archive tree")
             }
             if let camera = record.camera, !records.contains(where: { $0.id == camera && $0.className == "SKCameraNode" }) {
                 throw SceneArchiveError.invalid("Scene camera must reference a camera in the node tree")
@@ -406,6 +411,7 @@ public struct SpriteKitSceneArchive: Sendable {
                     guard let node = nodes[child] else { throw SceneArchiveError.invalid("Missing child") }
                     parent.addChild(node)
                 }
+                parent.constraints = record.constraints.compactMap { $0.makeConstraint(nodes: nodes) }
                 if let emitter = parent as? ParticleEmitter, let target = record.target {
                     emitter.targetNode = nodes[target]
                 }
