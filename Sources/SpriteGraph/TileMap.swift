@@ -61,6 +61,10 @@ public struct Tile: Equatable, Sendable {
 /// Fixed grid with row zero at the bottom. Caches quads in 16×16 chunks.
 /// Animations start at frame zero, share a clock per definition within this map,
 /// and follow inherited pause/speed. Other maps maintain independent clocks.
+///
+/// As measured from SpriteKit, an animation shows its first frame for one update and moves to
+/// the next on the following one; after that each frame lasts until a whole `timePerFrame`
+/// has passed since the last change, so frames last a whole number of updates.
 open class TileMap: Node {
     public let columns: Int
     public let rows: Int
@@ -71,7 +75,14 @@ open class TileMap: Node {
     public var blendMode: BlendMode = .alpha
     private var cells: [Tile?]
     private var chunks: [Int: [(id: UInt32, quad: SpriteQuad)]] = [:]
-    private var animationTimes: [UInt32: Double] = [:]
+    private var animationStates: [UInt32: AnimationState] = [:]
+
+    private struct AnimationState {
+        var frame = 0
+        /// Seconds since the frame changed.
+        var elapsed: Double = 0
+        var updates = 0
+    }
     private var chunkColumns: Int { (columns - 1) / 16 + 1 }
 
     public init(tileSet: TileSet, columns: Int, rows: Int, tileSize: Vector2) {
@@ -120,16 +131,21 @@ open class TileMap: Node {
     override func simulate(seconds: Double) {
         guard seconds > 0, seconds.isFinite else { return }
         for (id, animation) in tileSet.animations {
-            let period = animation.secondsPerFrame * Double(animation.textures.count)
-            animationTimes[id] = ((animationTimes[id] ?? 0) + seconds.truncatingRemainder(dividingBy: period))
-                .truncatingRemainder(dividingBy: period)
+            var state = animationStates[id] ?? AnimationState()
+            state.updates += 1
+            state.elapsed += seconds
+            // SpriteKit's clock for the animation starts long before its first change.
+            if state.updates == 2 || (state.updates > 2 && state.elapsed >= animation.secondsPerFrame - 1e-6) {
+                state.frame = (state.frame + 1) % animation.textures.count
+                state.elapsed = 0
+            }
+            animationStates[id] = state
         }
     }
 
     private func texture(for id: UInt32, fallback: Texture) -> Texture {
         guard let animation = tileSet.animations[id] else { return fallback }
-        let frame = Int((animationTimes[id] ?? 0) / animation.secondsPerFrame)
-        return animation.textures[min(frame, animation.textures.count - 1)]
+        return animation.textures[min(animationStates[id]?.frame ?? 0, animation.textures.count - 1)]
     }
 
     open override func draw(in context: inout RenderContext) {
