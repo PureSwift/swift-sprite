@@ -28,6 +28,10 @@ public final class SDLRenderBackend: SpriteRenderBackend {
     // Shadows draw through SDL's GPU renderer, or OpenGL; elsewhere they aren't drawn.
     private var shadowShader: ShadowShader?
     private var checkedShadowShader = false
+    // Effect node filters through SDL's GPU renderer, and the image a blur blurs across into.
+    private var filterShader: FilterShader?
+    private var checkedFilterShader = false
+    private var blurTarget: SDLTexture?
     // Custom shaders, and lighting too, run in SDL's OpenGL renderer.
     private var openGLShading: OpenGLShading?
     private var checkedOpenGLShading = false
@@ -113,6 +117,7 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         if layerTargetSize != size {
             layerTargets.removeAll()
             layerTargetPointers.removeAll()
+            blurTarget = nil
             layerTargetSize = size
         }
         for (index, layer) in frame.layers.enumerated() {
@@ -162,12 +167,26 @@ public final class SDLRenderBackend: SpriteRenderBackend {
                 try drawShadows(batch, shadow, of: frame, intoLayer: intoLayer)
                 continue
             }
-            // An effect node's or scene's image drawn with a shader.
-            if let layer = batch.texture.layerIndex, case .custom = batch.shader,
+            // An effect node's or scene's image drawn with a shader or filter.
+            if let layer = batch.texture.layerIndex, Self.shadesImage(batch.shader),
                layerTargetPointers.indices.contains(layer), let shading = openGLShader(),
                shading.drawImage(batch, of: frame, image: layerTargetPointers[layer], imageSize: layerTargetSize,
                    size: intoLayer ? layerTargetSize : drawableSize, intoTexture: intoLayer,
                    pixels: { self.texturePixels[$0] }, filtering: { self.textureFiltering[$0] ?? .linear }) {
+                continue
+            }
+            if let layer = batch.texture.layerIndex, case let .filter(filter) = batch.shader,
+               layerTargets.indices.contains(layer), try drawFiltered(batch, filter, layer: layer, of: frame) {
+                continue
+            }
+            if let layer = batch.texture.layerIndex, batch.indexRange.count != 6, layerTargets.indices.contains(layer) {
+                // A warped image, drawn as triangles.
+                try setLayerBlendMode(layerTargets[layer], batch.blendMode)
+                try layerTargets[layer].setColorModulation(red: UInt8(255), green: 255, blue: 255)
+                try layerTargets[layer].setAlphaModulation(UInt8(255))
+                indexBuffer.removeAll(keepingCapacity: true)
+                indexBuffer.append(contentsOf: frame.indices[batch.indexRange].map { Int32(bitPattern: $0) })
+                try renderer.drawGeometry(texture: layerTargets[layer], vertices: vertexBuffer, indices: indexBuffer)
                 continue
             }
             if let layer = batch.texture.layerIndex {
@@ -176,19 +195,7 @@ public final class SDLRenderBackend: SpriteRenderBackend {
                 // that renderers without premultiplied triangle blending (software) blend it too.
                 guard layerTargets.indices.contains(layer) else { continue }
                 let target = layerTargets[layer]
-                switch batch.blendMode {
-                case .screen:
-                    do {
-                        try layerTargets[layer].setBlendMode(Self.screenBlendMode)
-                    } catch {
-                        // Without custom blend modes, screen is approximated by addition.
-                        try layerTargets[layer].setBlendMode([.additivePremultiplied])
-                    }
-                case .alpha: try layerTargets[layer].setBlendMode([.alphaPremultiplied])
-                case .add: try layerTargets[layer].setBlendMode([.additivePremultiplied])
-                case .multiply: try layerTargets[layer].setBlendMode([.multiply])
-                case .replace: try layerTargets[layer].setBlendMode([])
-                }
+                try setLayerBlendMode(target, batch.blendMode)
                 let corners = frame.indices[batch.indexRange].map { frame.vertices[Int($0)] }
                 guard let first = corners.first else { continue }
                 var low = first, high = first
@@ -264,6 +271,82 @@ public final class SDLRenderBackend: SpriteRenderBackend {
             try renderer.drawGeometry(texture: texture, vertices: vertices, indices: indexBuffer)
             if lit { litSpriteShader?.end() }
         }
+    }
+
+    /// Whether a shader draws an effect node's or scene's image rather than a sprite.
+    static func shadesImage(_ shader: SpriteShader) -> Bool {
+        switch shader {
+        case .custom, .filter: true
+        default: false
+        }
+    }
+
+    /// Sets the blending of a layer drawn onto the current target: layers hold premultiplied color.
+    private func setLayerBlendMode(_ layer: SDLTexture, _ mode: BlendMode) throws {
+        switch mode {
+        case .screen:
+            do {
+                try layer.setBlendMode(Self.screenBlendMode)
+            } catch {
+                // Without custom blend modes, screen is approximated by addition.
+                try layer.setBlendMode([.additivePremultiplied])
+            }
+        case .alpha: try layer.setBlendMode([.alphaPremultiplied])
+        case .add: try layer.setBlendMode([.additivePremultiplied])
+        case .multiply: try layer.setBlendMode([.multiply])
+        case .replace: try layer.setBlendMode([])
+        }
+    }
+
+    /// Draws an effect node's image through its filter with SDL's GPU renderer: a blur blurs the
+    /// image across into another target, then draws that blurred down. Returns `false`, having
+    /// drawn nothing, if the renderer can't run the filter.
+    private func drawFiltered(_ batch: DrawBatch, _ filter: ImageFilter, layer: Int, of frame: SpriteFrame) throws -> Bool {
+        if !checkedFilterShader {
+            checkedFilterShader = true
+            filterShader = window.rawRenderer.flatMap(FilterShader.init(renderer:))
+        }
+        guard let shader = filterShader, let rawRenderer = window.rawRenderer else { return false }
+        let renderer = window.renderer
+        let size = layerTargetSize
+        var source = layerTargets[layer]
+        indexBuffer.removeAll(keepingCapacity: true)
+        indexBuffer.append(contentsOf: frame.indices[batch.indexRange].map { Int32(bitPattern: $0) })
+        if case .gaussianBlur = filter {
+            if blurTarget == nil {
+                guard let pointer = SDL_CreateTexture(rawRenderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_TARGET,
+                                                      Int32(max(1, size.x)), Int32(max(1, size.y))) else { return false }
+                let texture = SDLTexture(unsafePointer: pointer)
+                try texture.setScaleMode(.nearest)
+                blurTarget = texture
+            }
+            guard let blurTarget else { return false }
+            let target = SDL_GetRenderTarget(rawRenderer)
+            try renderer.setTarget(blurTarget)
+            try renderer.setDrawColorFloat(red: 0, green: 0, blue: 0, alpha: 0)
+            try renderer.clear()
+            // The image's pixels in the layer, blurred across to the same pixels.
+            let across = vertexBuffer.map { vertex in
+                SDLRenderer.Vertex(x: vertex.textureX * size.x, y: vertex.textureY * size.y,
+                    color: .init(red: 1, green: 1, blue: 1, alpha: 1), textureX: vertex.textureX, textureY: vertex.textureY)
+            }
+            try source.setBlendMode([])
+            try source.setColorModulation(red: UInt8(255), green: 255, blue: 255)
+            try source.setAlphaModulation(UInt8(255))
+            if shader.begin(filter, alongY: false, textureSize: size) {
+                try renderer.drawGeometry(texture: source, vertices: across, indices: indexBuffer)
+                shader.end()
+            }
+            SDL_SetRenderTarget(rawRenderer, target)
+            source = blurTarget
+        }
+        try setLayerBlendMode(source, batch.blendMode)
+        try source.setColorModulation(red: UInt8(255), green: 255, blue: 255)
+        try source.setAlphaModulation(UInt8(255))
+        guard shader.begin(filter, alongY: true, textureSize: size) else { return false }
+        defer { shader.end() }
+        try renderer.drawGeometry(texture: source, vertices: vertexBuffer, indices: indexBuffer)
+        return true
     }
 
     /// Draws a light's shadows from the layer of casters the batch is textured with, if the
