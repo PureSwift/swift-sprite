@@ -21,6 +21,22 @@ public final class PinJoint: PhysicsJoint {
         }
     }
 
+    /// Whether the bodies' turn against each other is kept between the limits.
+    public var shouldEnableLimits = false {
+        didSet { jointID.map { b2RevoluteJoint_EnableLimit($0, shouldEnableLimits) } }
+    }
+
+    /// The farthest, in radians, body B may turn clockwise against body A from where it started.
+    public var lowerAngleLimit: Float = 0 {
+        didSet { updateLimits() }
+    }
+
+    /// The farthest, in radians, body B may turn counterclockwise against body A from where it
+    /// started.
+    public var upperAngleLimit: Float = 0 {
+        didSet { updateLimits() }
+    }
+
     /// - Parameter anchor: Shared pivot in world coordinates.
     public init(bodyA: PhysicsBody, bodyB: PhysicsBody, anchor: Vector2, collideConnected: Bool = false) {
         localAnchorA = PhysicsJoint.localPoint(anchor, on: bodyA)
@@ -35,6 +51,14 @@ public final class PinJoint: PhysicsJoint {
         definition.enableMotor = frictionTorque > 0
         definition.maxMotorTorque = frictionTorque
         definition.motorSpeed = 0
+        definition.enableLimit = shouldEnableLimits
+        definition.lowerAngle = min(lowerAngleLimit, upperAngleLimit)
+        definition.upperAngle = max(lowerAngleLimit, upperAngleLimit)
         return b2CreateRevoluteJoint(world, &definition)
+    }
+
+    private func updateLimits() {
+        guard let jointID else { return }
+        b2RevoluteJoint_SetLimits(jointID, min(lowerAngleLimit, upperAngleLimit), max(lowerAngleLimit, upperAngleLimit))
     }
 }
