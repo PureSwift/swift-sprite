@@ -23,6 +23,7 @@ import SpriteGraph
 import SpritePhysics
 import SpriteSDL
 import SpriteText
+import SpriteVideo
 import SpriteAudio
 
 /// Generates a checkerboard tile with the given colors.
@@ -526,8 +527,11 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
         return audioPlayer
     }
     func soundFile(named name: String) -> String? {
-        let names = URL(fileURLWithPath: name).pathExtension.isEmpty
-            ? AudioPlayer.fileExtensions.map { name + "." + $0 } : [name]
+        resourceFile(named: URL(fileURLWithPath: name).pathExtension.isEmpty
+            ? AudioPlayer.fileExtensions.map { name + "." + $0 } : [name])
+    }
+    // The first of the names in a resource folder or one of its subfolders.
+    func resourceFile(named names: [String]) -> String? {
         for folder in resourceFolders {
             let subfolders = ((try? FileManager.default.contentsOfDirectory(at: folder,
                 includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
@@ -657,6 +661,18 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
         scene.audioOutput = SceneAudioPlayer(player: player) { name in
             let path = soundFile(named: name)
             if path == nil { print("Sound \(name) not found; it won't play.") }
+            return path
+        }
+    }
+    // Video nodes show through the scene's video output, found like sounds.
+    var hasVideo = false
+    scene.enumerateDescendants { node, stop in
+        if node is VideoNode { hasVideo = true; stop = true }
+    }
+    if hasVideo {
+        scene.videoOutput = SceneVideoPlayer(backend: backend) { name in
+            let path = resourceFile(named: [name])
+            if path == nil { print("Video \(name) not found; it won't show.") }
             return path
         }
     }
