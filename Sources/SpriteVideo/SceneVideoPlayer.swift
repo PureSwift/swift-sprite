@@ -3,14 +3,19 @@
 //  SpriteVideo
 //
 
+import SpriteAudio
 import SpriteCore
 import SpriteGraph
 
 /// Shows a scene's ``VideoNode``s, decoding each node's video with a ``VideoDecoder`` into a
-/// texture of a render backend. Set it as the scene's `videoOutput` and keep a reference to it.
+/// texture of a render backend, and with an audio player, plays their sound. Set it as the
+/// scene's `videoOutput` and keep a reference to it.
 @MainActor public final class SceneVideoPlayer: SceneVideoOutput {
 
     public let backend: any SpriteRenderBackend
+
+    /// Plays the videos' sound; without one, videos are silent.
+    public let audio: AudioPlayer?
 
     /// The path of a video file named by a video node, or `nil` if there is none.
     private let videoFile: (String) -> String?
@@ -18,15 +23,19 @@ import SpriteGraph
     private struct Video {
         let decoder: VideoDecoder
         var texture: Texture?
+        var sound: VideoSound?
     }
 
     private var videos: [ObjectIdentifier: Video] = [:]
     // Nodes whose video couldn't be opened, so it isn't tried again each frame.
     private var failed: Set<ObjectIdentifier> = []
 
-    /// - Parameter videoFile: Finds the file for a video node's file name.
-    public init(backend: any SpriteRenderBackend, videoFile: @escaping (String) -> String?) {
+    /// - Parameters:
+    ///   - audio: Plays the videos' sound.
+    ///   - videoFile: Finds the file for a video node's file name.
+    public init(backend: any SpriteRenderBackend, audio: AudioPlayer? = nil, videoFile: @escaping (String) -> String?) {
         self.backend = backend
+        self.audio = audio
         self.videoFile = videoFile
     }
 
@@ -34,6 +43,11 @@ import SpriteGraph
         for video in videos.values {
             if let texture = video.texture { backend.destroyTexture(texture) }
         }
+    }
+
+    /// A node's sound, for tests.
+    func sound(of id: ObjectIdentifier) -> VideoSound? {
+        videos[id]?.sound
     }
 
     public func update(_ current: [VideoPlayback]) -> [ObjectIdentifier: VideoFrame] {
@@ -55,6 +69,11 @@ import SpriteGraph
                     continue
                 }
                 video = Video(decoder: decoder)
+                // A video plays without sound when its sound can't be played.
+                if let audio { video.sound = (try? VideoSound(path: path, player: audio)) ?? nil }
+            }
+            if let sound = video.sound {
+                do { try sound.update(playback) } catch { video.sound = nil }
             }
             do {
                 if let pixels = try video.decoder.frame(at: playback.time) {
