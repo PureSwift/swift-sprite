@@ -145,6 +145,7 @@ open class Scene: Node {
         context.viewTransform = view
         context.viewportSize = viewport
         context.layers = []
+        context.lights = gatherLights(view: view, viewport: viewport)
         // The scene's own transform is the root; children are drawn relative to it.
         render(into: &context, parentTransform: .identity, parentAlpha: 1, parentZ: 0)
         var frame = context.batcher.makeFrame(viewTransform: view)

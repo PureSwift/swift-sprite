@@ -28,6 +28,7 @@ public struct SpriteKitSceneArchive: Sendable {
         case reference = "SKReferenceNode"
         case audio = "SKAudioNode"
         case effect = "SKEffectNode"
+        case light = "SKLightNode"
     }
 
     public struct TextureReference: Hashable, Sendable {
@@ -77,6 +78,10 @@ public struct SpriteKitSceneArchive: Sendable {
         var referenceName: String?
         var audioName: String?
         var effectsEnabled = false
+        var lightingBitMask: UInt32 = 0
+        var normalTexture: TextureReference?
+        var normalTextureRect = Rect.unit
+        var light: ArchiveLight?
         var autoplayLooped = true
         var scaledHierarchy = false
     }
@@ -148,12 +153,23 @@ public struct SpriteKitSceneArchive: Sendable {
                 }
             }
             let constraints = try graph.array(fields["_constraints"]).map { try ArchiveConstraint($0, graph: graph) }
-            for key in ["_shader", "_filter", "_normalTexture", "_warpGeometry", "_attributedText"] {
+            for key in ["_shader", "_filter", "_warpGeometry", "_attributedText"] {
                 guard try graph.isEmpty(fields[key]) else {
                     throw SceneArchiveError.unsupported("\(className).\(key)")
                 }
             }
-            for key in ["_xRotation", "_yRotation", "_lightingBitMask", "_shadowCastBitMask", "_shadowedBitMask"] {
+            if className != "SKSpriteNode", try !graph.isEmpty(fields["_normalTexture"]) {
+                throw SceneArchiveError.unsupported("\(className)._normalTexture")
+            }
+            // Sprites can be lit; shadows aren't drawn.
+            if className != "SKSpriteNode", try graph.number(fields["_lightingBitMask"], default: 0) != 0 {
+                throw SceneArchiveError.unsupported("\(className)._lightingBitMask")
+            }
+            if try graph.number(fields["_shadowCastBitMask"], default: 0) != 0
+                || graph.number(fields["_shadowedBitMask"], default: 0) != 0 {
+                diagnostics.append("Object \(id): shadows are not drawn.")
+            }
+            for key in ["_xRotation", "_yRotation"] {
                 guard try graph.number(fields[key], default: 0) == 0 else {
                     throw SceneArchiveError.unsupported("\(className).\(key)")
                 }
@@ -234,7 +250,15 @@ public struct SpriteKitSceneArchive: Sendable {
                 if let world = fields["_physicsWorld"], try !graph.isNull(world) {
                     record.physicsWorld = try ArchivePhysicsWorld(world, graph: graph)
                 }
+            case "SKLightNode":
+                record.light = try ArchiveLight(fields, graph: graph)
             case "SKSpriteNode":
+                record.lightingBitMask = try graph.bitMask(fields["_lightingBitMask"], default: 0)
+                if try !graph.isNull(fields["_normalTexture"]) {
+                    let normal = try ArchiveTexture(fields["_normalTexture"]!, graph: graph)
+                    record.normalTexture = normal.reference
+                    record.normalTextureRect = normal.rect
+                }
                 record.size = try graph.rect(fields["_bounds"], default: .zero).size
                 guard record.size.x >= 0, record.size.y >= 0 else { throw SceneArchiveError.invalid("Invalid sprite size") }
                 record.anchor = try graph.vector(fields["_anchorPoint"], default: [0.5, 0.5])
@@ -368,6 +392,10 @@ public struct SpriteKitSceneArchive: Sendable {
                     sprite.colorBlendFactor = record.colorBlend
                     sprite.centerRect = record.centerRect
                     sprite.blendMode = record.blend
+                    sprite.lightingBitMask = record.lightingBitMask
+                    if let reference = record.normalTexture {
+                        sprite.normalTexture = try resolveTexture(reference, rect: record.normalTextureRect)
+                    }
                     node = sprite
                 case "SKLabelNode":
                     if fonts[record.fontName] == nil, !record.text.isEmpty {
@@ -403,6 +431,10 @@ public struct SpriteKitSceneArchive: Sendable {
                     guard let emitter = record.emitter else { throw SceneArchiveError.invalid("Missing emitter settings") }
                     node = emitter.makeEmitter(texture: texture)
                 case "SKCameraNode": node = Camera()
+                case "SKLightNode":
+                    let light = LightNode()
+                    record.light?.apply(to: light)
+                    node = light
                 case "SKEffectNode":
                     let effect = EffectNode()
                     effect.shouldEnableEffects = record.effectsEnabled

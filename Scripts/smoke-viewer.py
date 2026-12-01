@@ -122,6 +122,12 @@ def main():
             pixel = png_pixel(effects, *point)[:3]
             if any(abs(value - target) > 2 for value, target in zip(pixel, expected)):
                 raise RuntimeError(f'{label} overlap drew {pixel} instead of {expected}')
+        # Lit sprites need SDL's GPU renderer; the software renderer draws them unlit.
+        lit = root / 'lit.png'
+        check('lit sprites without shaders', ['--sks', fixtures / 'Lighting/lighting.sks', '--frames', '3',
+                                             '--screenshot', lit])
+        if png_pixel(lit, 250, 190)[:3] != (255, 255, 255):
+            raise RuntimeError(f'Lit sprites must draw unlit without shaders, not {png_pixel(lit, 250, 190)}')
         check('screenshot requires frames', ['--shapes', '--screenshot', screenshot], '--screenshot requires')
         check('screenshot requires path', ['--shapes', '--frames', '3', '--screenshot'], '--screenshot requires')
 

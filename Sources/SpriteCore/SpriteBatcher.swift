@@ -26,6 +26,70 @@ public enum SpriteShader: Hashable, Sendable {
     ///
     /// Backends without programmable shading may fall back to ``standard``.
     case distanceField(smoothing: Float)
+    /// Texture color lit by point lights, as SpriteKit lights sprites with a `lightingBitMask`.
+    ///
+    /// Backends without programmable shading fall back to ``standard``.
+    case lit(Lighting)
+}
+
+/// Point lights shining on a lit sprite, in render target pixels, as ``SpriteShader/lit(_:)``
+/// draws them.
+///
+/// Each light sits ``height`` pixels above the sprite. A pixel's color is its texture color
+/// times the ambient light plus each light's color scaled by how squarely the light faces the
+/// surface, with a white highlight where the light reflects toward the viewer. Past a light's
+/// falloff radius, its contribution fades with the square of the distance.
+public struct Lighting: Hashable, Sendable {
+
+    /// How far above the sprites lights shine from, as a fraction of the render target's
+    /// shorter side, as measured from SpriteKit.
+    public static let heightFraction: Float = 0.255
+
+    /// How far above the sprite the lights shine from, in pixels.
+    public var height: Float
+
+    /// The most lights that reach one sprite; further lights are left out.
+    public static let maximumLights = 8
+
+    public struct Light: Hashable, Sendable {
+        /// Render target pixels, y down.
+        public var position: Vector2
+        public var color: Color
+        /// The distance in pixels within which the light is at full strength, or `nil` for no
+        /// falloff.
+        public var falloffRadius: Float?
+
+        public init(position: Vector2, color: Color, falloffRadius: Float? = nil) {
+            self.position = position
+            self.color = color
+            self.falloffRadius = falloffRadius
+        }
+    }
+
+    /// Light reaching the sprite from every direction.
+    public var ambient: Color
+
+    public var lights: [Light]
+
+    /// A normal map: red, green and blue hold the surface direction's x, y and z, from -1 at
+    /// 0 to 1 at 255. Without one the sprite faces straight out of the screen.
+    public var normalTexture: Texture?
+
+    /// The sprite's texture region as unit coordinates, so the whole normal map covers it.
+    public var textureRect: Rect
+
+    /// The sprite's rotation on screen, counterclockwise in radians, which turns its normals.
+    public var rotation: Float
+
+    public init(ambient: Color, lights: [Light], height: Float, normalTexture: Texture? = nil,
+                textureRect: Rect = .unit, rotation: Float = 0) {
+        self.ambient = ambient
+        self.height = height
+        self.lights = Array(lights.prefix(Self.maximumLights))
+        self.normalTexture = normalTexture
+        self.textureRect = textureRect
+        self.rotation = rotation
+    }
 }
 
 /// Single textured quad submitted to a ``SpriteBatcher``.

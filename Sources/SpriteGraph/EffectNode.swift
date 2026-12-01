@@ -41,6 +41,7 @@ open class EffectNode: Node {
         inner.viewportSize = context.viewportSize
         inner.clip = context.clip
         inner.layers = context.layers
+        inner.lights = context.lights
         inner.transform = world
         inner.alpha = 1
         inner.zPosition = 0

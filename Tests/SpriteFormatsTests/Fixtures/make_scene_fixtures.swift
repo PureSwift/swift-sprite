@@ -905,3 +905,71 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
     try PropertyListSerialization.data(fromPropertyList: effectArchive, format: format, options: 0)
         .write(to: directory.appendingPathComponent("effect-nodes." + suffix))
 }
+
+// Lit sprites in their own folder with their images, so the SpriteKit comparison finds them:
+// a white and an orange sprite under two lights with falloff, and two sprites with a normal map
+// of vertical ridges, one rotated, under a red light without falloff; one sprite stays unlit.
+func writeLightingFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Lighting")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    func png(_ name: String, _ pixel: (Int, Int) -> (UInt8, UInt8, UInt8)) throws {
+        var pixels = [UInt8](repeating: 255, count: 64 * 64 * 4)
+        for y in 0 ..< 64 {
+            for x in 0 ..< 64 {
+                let (red, green, blue) = pixel(x, y)
+                pixels.replaceSubrange((y * 64 + x) * 4 ..< (y * 64 + x) * 4 + 3, with: [red, green, blue])
+            }
+        }
+        let context = CGContext(data: &pixels, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 256,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let image = NSBitmapImageRep(cgImage: context.makeImage()!)
+        try image.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent(name + ".png"))
+    }
+    try png("white") { _, _ in (255, 255, 255) }
+    try png("orange") { _, _ in (255, 160, 64) }
+    try png("ridges") { x, _ in
+        let tilt = sin(Double(x) / 64 * 2 * .pi * 3) * 0.7
+        return (UInt8((sin(tilt) * 0.5 + 0.5) * 255), 128, UInt8((cos(tilt) * 0.5 + 0.5) * 255))
+    }
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.1, alpha: 1)
+    func sprite(_ name: String, _ image: String, at position: CGPoint, size: CGSize, mask: UInt32,
+                normal: String? = nil, rotation: CGFloat = 0) {
+        let sprite = SKSpriteNode(texture: SKTexture(imageNamed: image), size: size)
+        sprite.name = name
+        sprite.position = position
+        sprite.zRotation = rotation
+        sprite.lightingBitMask = mask
+        sprite.normalTexture = normal.map { SKTexture(imageNamed: $0) }
+        scene.addChild(sprite)
+    }
+    sprite("white", "white", at: CGPoint(x: 250, y: 450), size: CGSize(width: 460, height: 300), mask: 1)
+    sprite("orange", "orange", at: CGPoint(x: 720, y: 450), size: CGSize(width: 400, height: 300), mask: 1)
+    sprite("ridges", "white", at: CGPoint(x: 250, y: 150), size: CGSize(width: 400, height: 220), mask: 2, normal: "ridges")
+    sprite("turned", "white", at: CGPoint(x: 720, y: 150), size: CGSize(width: 300, height: 200), mask: 2, normal: "ridges",
+           rotation: 0.6)
+    sprite("unlit", "white", at: CGPoint(x: 480, y: 320), size: CGSize(width: 60, height: 60), mask: 0)
+    func light(_ name: String, at position: CGPoint, falloff: CGFloat, color: NSColor, ambient: NSColor = .black,
+               category: UInt32) {
+        let light = SKLightNode()
+        light.name = name
+        light.position = position
+        light.falloff = falloff
+        light.lightColor = color
+        light.ambientColor = ambient
+        light.categoryBitMask = category
+        scene.addChild(light)
+    }
+    light("lamp", at: CGPoint(x: 300, y: 480), falloff: 1, color: .white, ambient: NSColor(white: 0.15, alpha: 1), category: 1)
+    light("warm", at: CGPoint(x: 760, y: 420), falloff: 0.5, color: NSColor(srgbRed: 1, green: 0.8, blue: 0.6, alpha: 1),
+          category: 1)
+    light("red", at: CGPoint(x: 500, y: 150), falloff: 0, color: NSColor(srgbRed: 1, green: 0.3, blue: 0.3, alpha: 1),
+          category: 2)
+    let archive = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: archive, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("lighting." + suffix))
+    }
+}
+try writeLightingFixture()
