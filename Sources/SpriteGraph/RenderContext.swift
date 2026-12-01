@@ -23,6 +23,15 @@ public struct RenderContext {
     /// World-space area geometry is limited to by enclosing ``CropNode``s, or `nil` for none.
     public internal(set) var clip: ClipRegion?
 
+    /// Scene-to-pixel transform of the frame being built.
+    public internal(set) var viewTransform: Matrix3x3 = .identity
+
+    /// Size in pixels of the render target.
+    public internal(set) var viewportSize: Vector2 = .zero
+
+    /// Offscreen layers drawn by ``EffectNode``s so far this frame.
+    var layers: [RenderLayer] = []
+
     public init(batcher: SpriteBatcher = SpriteBatcher()) {
         self.batcher = batcher
     }
