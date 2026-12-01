@@ -25,6 +25,13 @@ import SDL3Swift
             [255, 255, 205, 255, 128, 128, 0, 128, 0, 0, 0, 0])
     }
 
+    @Test func shadowUniformsMatchTheShadersLayout() {
+        let shadow = ShadowCasting(lightPosition: [10, 20], color: Color(red: 0.5, green: 0, blue: 0, alpha: 0.25),
+            casterBounds: Rect(x: 1, y: 2, width: 3, height: 4))
+        // Light and target size, color, caster bounds as minimum and maximum.
+        #expect(ShadowShader.uniforms(for: shadow, size: [960, 640]) == [10, 20, 960, 640, 0.5, 0, 0, 0.25, 1, 2, 4, 6])
+    }
+
     @Test func litSpriteUniformsMatchTheShadersLayout() {
         let normal = Texture(id: TextureID(rawValue: 2), textureSize: [64, 64], region: Rect(x: 32, y: 0, width: 32, height: 64))
         let lighting = Lighting(ambient: Color(red: 0.1, green: 0.2, blue: 0.3, alpha: 1),
