@@ -17,6 +17,8 @@ public final class SDLRenderBackend: SpriteRenderBackend {
     private var screenChannelTextures: [TextureID?: [SDLTexture]] = [:]
     // Render targets for a frame's offscreen layers, reused from frame to frame.
     private var layerTargets: [SDLTexture] = []
+    // The same targets, for drawing them with shaders.
+    private var layerTargetPointers: [UnsafeMutablePointer<SDL_Texture>] = []
     private var layerTargetSize: Vector2 = .zero
     // Renderers without custom blend modes add into layers without accumulating alpha.
     private var supportsLayerAddBlendMode = true
@@ -47,6 +49,7 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         screenTextures.removeAll()
         screenChannelTextures.removeAll()
         layerTargets.removeAll()
+        layerTargetPointers.removeAll()
         litSpriteShader = nil
         openGLShading = nil
         whiteTexture = nil
@@ -105,14 +108,19 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         let size = drawableSize
         if layerTargetSize != size {
             layerTargets.removeAll()
+            layerTargetPointers.removeAll()
             layerTargetSize = size
         }
         for (index, layer) in frame.layers.enumerated() {
             if index == layerTargets.count {
-                let target = try SDLTexture(renderer: renderer, format: .rgba32, access: .target,
-                    width: max(1, Int(size.x)), height: max(1, Int(size.y)))
+                guard let pointer = window.rawRenderer.flatMap({ SDL_CreateTexture($0, SDL_PIXELFORMAT_ABGR8888,
+                          SDL_TEXTUREACCESS_TARGET, Int32(max(1, size.x)), Int32(max(1, size.y))) }) else {
+                    throw SDLError("render", message: "Cannot create a layer render target")
+                }
+                let target = SDLTexture(unsafePointer: pointer)
                 try target.setScaleMode(.nearest)
                 layerTargets.append(target)
+                layerTargetPointers.append(pointer)
             }
             try renderer.setTarget(layerTargets[index])
             try renderer.setDrawColorFloat(red: 0, green: 0, blue: 0, alpha: 0)
@@ -146,6 +154,14 @@ public final class SDLRenderBackend: SpriteRenderBackend {
         for batch in frame.batches where !batch.indexRange.isEmpty {
             let texture: SDLTexture?
             let vertices: [SDLRenderer.Vertex]
+            // An effect node's or scene's image drawn with a shader.
+            if let layer = batch.texture.layerIndex, case .custom = batch.shader,
+               layerTargetPointers.indices.contains(layer), let shading = openGLShader(),
+               shading.drawImage(batch, of: frame, image: layerTargetPointers[layer], imageSize: layerTargetSize,
+                   size: intoLayer ? layerTargetSize : drawableSize, intoTexture: intoLayer,
+                   pixels: { self.texturePixels[$0] }, filtering: { self.textureFiltering[$0] ?? .linear }) {
+                continue
+            }
             if let layer = batch.texture.layerIndex {
                 // An offscreen layer, already premultiplied, as are the composite's vertex colors.
                 // Its quad is a pixel-aligned rectangle, copied rather than drawn as triangles so
