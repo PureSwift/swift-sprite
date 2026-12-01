@@ -1,3 +1,4 @@
+import CSDL3
 import SDL3Swift
 import SpriteCore
 
@@ -29,7 +30,10 @@ public final class SDLWindow {
             if hidden { options.insert(.hidden) }
             let window = try SDL3Swift.SDLWindow(title: title, width: width, height: height, options: options)
             ownedWindow = window
-            ownedRenderer = try SDLRenderer(window: window)
+            // SDL's gpu driver runs custom fragment shaders, which lighting needs; without it, or
+            // when SDL_RENDER_DRIVER names a driver, SDL picks as usual.
+            ownedRenderer = try Self.gpuDriver.flatMap { try? SDLRenderer(window: window, driver: $0) }
+                ?? SDLRenderer(window: window)
             // VSync is best-effort, as in the original backend.
             try? renderer.setVSync(vsync ? .every(1) : .disabled)
         } catch {
@@ -45,6 +49,24 @@ public final class SDLWindow {
         ownedRenderer = nil
         ownedWindow = nil
         SDL.quit(subSystems: [.video])
+    }
+
+    /// The `SDL_Renderer`, found through the window, for SDL calls the wrapper doesn't cover.
+    var rawRenderer: OpaquePointer? {
+        guard let ownedWindow, let window = SDL_GetWindowFromID(SDL_WindowID(ownedWindow.id)) else { return nil }
+        return SDL_GetRenderer(window)
+    }
+
+    /// The name of SDL's driver for the renderer, such as `gpu`, `metal` or `software`.
+    public var rendererName: String {
+        renderer.name
+    }
+
+    /// SDL's gpu render driver, unless SDL_RENDER_DRIVER chooses a driver or SDL lacks it.
+    private static var gpuDriver: SDLRenderer.Driver? {
+        guard SDL_getenv("SDL_RENDER_DRIVER") == nil else { return nil }
+        return (0 ..< Int(SDL_GetNumRenderDrivers())).lazy.map { SDLRenderer.Driver(rawValue: $0) }
+            .first { $0.name == "gpu" }
     }
 
     public var title: String {
