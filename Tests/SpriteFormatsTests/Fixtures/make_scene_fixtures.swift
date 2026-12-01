@@ -851,3 +851,57 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
     try PropertyListSerialization.data(fromPropertyList: audioArchive, format: format, options: 0)
         .write(to: directory.appendingPathComponent("audio-nodes." + suffix))
 }
+
+// Effect nodes without filters: each column pairs a red and a blue square that overlap, in a
+// plain node or an effect node with different opacity and blend modes, over a green background.
+func effectScene() -> SKScene {
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(srgbRed: 0, green: 0.5, blue: 0, alpha: 1)
+    func group(_ name: String, at position: CGPoint, effect: Bool = true, alpha: CGFloat = 1, blend: SKBlendMode = .alpha,
+               childBlend: SKBlendMode = .alpha, childAlpha: CGFloat = 1, rotation: CGFloat = 0, scale: CGFloat = 1) -> SKNode {
+        let node: SKNode = effect ? SKEffectNode() : SKNode()
+        (node as? SKEffectNode)?.blendMode = blend
+        node.name = name
+        node.position = position
+        node.alpha = alpha
+        node.zRotation = rotation
+        node.setScale(scale)
+        for (color, x) in [(NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1), -15.0), (NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1), 15.0)] {
+            let square = SKSpriteNode(color: color, size: CGSize(width: 60, height: 40))
+            square.position = CGPoint(x: x, y: 0)
+            square.blendMode = childBlend
+            square.alpha = childAlpha
+            node.addChild(square)
+        }
+        scene.addChild(node)
+        return node
+    }
+    _ = group("plainAlpha", at: CGPoint(x: 80, y: 560), effect: false, alpha: 0.5)
+    _ = group("groupAlpha", at: CGPoint(x: 240, y: 560), alpha: 0.5)
+    _ = group("groupAdd", at: CGPoint(x: 400, y: 560), blend: .add)
+    _ = group("childrenAdd", at: CGPoint(x: 560, y: 560), childBlend: .add)
+    _ = group("childAlpha", at: CGPoint(x: 720, y: 560), childAlpha: 0.5)
+    _ = group("groupMultiply", at: CGPoint(x: 880, y: 560), blend: .multiply)
+    _ = group("groupScreen", at: CGPoint(x: 80, y: 400), blend: .screen)
+    _ = group("groupReplace", at: CGPoint(x: 240, y: 400), blend: .replace, childAlpha: 0.5)
+    let disabled = group("disabled", at: CGPoint(x: 400, y: 400), alpha: 0.5) as! SKEffectNode
+    disabled.shouldEnableEffects = false
+    _ = group("transformed", at: CGPoint(x: 600, y: 380), alpha: 0.5, rotation: 0.5, scale: 1.5)
+    let outer = group("nested", at: CGPoint(x: 160, y: 200), alpha: 0.5)
+    let inner = SKEffectNode()
+    inner.alpha = 0.5
+    inner.position = CGPoint(x: 0, y: -50)
+    let square = SKSpriteNode(color: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1), size: CGSize(width: 40, height: 40))
+    inner.addChild(square)
+    let overlap = SKSpriteNode(color: NSColor(srgbRed: 1, green: 1, blue: 0, alpha: 1), size: CGSize(width: 40, height: 40))
+    overlap.position = CGPoint(x: 20, y: 10)
+    inner.addChild(overlap)
+    outer.addChild(inner)
+    return scene
+}
+let effectArchive = try tilePlist(effectScene())
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: effectArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("effect-nodes." + suffix))
+}
