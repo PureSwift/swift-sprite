@@ -204,6 +204,49 @@ public struct SpritePolygon: Sendable {
     }
 }
 
+/// Textured triangles submitted to a ``SpriteBatcher``, such as a warped sprite.
+public struct SpriteMesh: Sendable {
+
+    public var texture: Texture
+
+    /// Corners in world space, three per triangle.
+    public var positions: [Vector2]
+
+    /// Texture coordinates of the corners, with v = 0 at the top of the image.
+    public var texCoords: [Vector2]
+
+    public var color: Color
+
+    public var zPosition: Float
+
+    public var blendMode: BlendMode
+
+    public var shader: SpriteShader
+
+    /// World-space area the mesh is limited to, or `nil` for no clipping.
+    public var clip: ClipRegion?
+
+    public init(
+        texture: Texture = .none,
+        positions: [Vector2],
+        texCoords: [Vector2],
+        color: Color = .white,
+        zPosition: Float = 0,
+        blendMode: BlendMode = .alpha,
+        shader: SpriteShader = .standard,
+        clip: ClipRegion? = nil
+    ) {
+        self.texture = texture
+        self.positions = positions
+        self.texCoords = texCoords
+        self.color = color
+        self.zPosition = zPosition
+        self.blendMode = blendMode
+        self.shader = shader
+        self.clip = clip
+    }
+}
+
 /// Vertex emitted by the batcher, in render target pixel space.
 public struct SpriteVertex: Equatable, Sendable {
 
@@ -286,11 +329,13 @@ public struct SpriteBatcher: Sendable {
     private enum Item: Sendable {
         case quad(SpriteQuad)
         case polygon(SpritePolygon)
+        case mesh(SpriteMesh)
 
         var zPosition: Float {
             switch self {
             case .quad(let quad): quad.zPosition
             case .polygon(let polygon): polygon.zPosition
+            case .mesh(let mesh): mesh.zPosition
             }
         }
 
@@ -298,6 +343,7 @@ public struct SpriteBatcher: Sendable {
             switch self {
             case .quad(let quad): quad.texture.id
             case .polygon: Texture.none.id
+            case .mesh(let mesh): mesh.texture.id
             }
         }
 
@@ -305,6 +351,7 @@ public struct SpriteBatcher: Sendable {
             switch self {
             case .quad(let quad): quad.blendMode
             case .polygon(let polygon): polygon.blendMode
+            case .mesh(let mesh): mesh.blendMode
             }
         }
     }
@@ -326,6 +373,11 @@ public struct SpriteBatcher: Sendable {
     /// Submits a convex polygon, drawn untextured as a triangle fan.
     public mutating func submit(_ polygon: SpritePolygon) {
         items.append(.polygon(polygon))
+    }
+
+    /// Submits textured triangles, drawn with one batch where the state allows.
+    public mutating func submit(_ mesh: SpriteMesh) {
+        items.append(.mesh(mesh))
     }
 
     public mutating func removeAll() {
@@ -384,6 +436,16 @@ public struct SpriteBatcher: Sendable {
                 let pieces = polygon.clip.map { $0.clip(corners) } ?? [corners]
                 for piece in pieces {
                     emit(piece, color: polygon.color, texture: Texture.none.id, blendMode: polygon.blendMode, shader: .standard)
+                }
+            case .mesh(let mesh):
+                for start in stride(from: 0, to: min(mesh.positions.count, mesh.texCoords.count) - 2, by: 3) {
+                    let corners = (start ..< start + 3).map {
+                        ClipPoint(position: mesh.positions[$0], texCoord: mesh.texCoords[$0])
+                    }
+                    let pieces = mesh.clip.map { $0.clip(corners) } ?? [corners]
+                    for piece in pieces {
+                        emit(piece, color: mesh.color, texture: mesh.texture.id, blendMode: mesh.blendMode, shader: mesh.shader)
+                    }
                 }
             }
         }
