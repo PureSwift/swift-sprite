@@ -8,7 +8,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 
 | Module | Description |
 | --- | --- |
-| `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
+| `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `WarpGeometryGrid`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
 | `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), `LightNode`s for lit sprites, composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, `VideoNode`s, `FieldNode`s, and `EffectNode`s that flatten their children. |
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, pin / fixed / distance / spring joints, and force fields. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
@@ -306,6 +306,33 @@ emits no particles unless an emitter is advanced in code, so emitter shaders wer
 probing SpriteKit's inputs to them rather than by comparing fixtures. Shape node shaders aren't
 supported, and scene archives don't keep them.
 
+### Warp geometry
+
+A `WarpGeometryGrid` distorts a sprite or an effect node's image, like `SKWarpGeometryGrid`:
+each grid point takes the image at its source position to its destination position.
+Positions are fractions of the image with y running up, listed row by row from the bottom.
+
+```swift
+var points = WarpGeometryGrid(columns: 2, rows: 2).destinationPositions
+points[4] = [0.7, 0.6]  // pull the middle up and to the right
+flag.warpGeometry = WarpGeometryGrid(columns: 2, rows: 2).replacingDestinationPositions(points)
+flag.run(.warp(to: WarpGeometryGrid(columns: 2, rows: 2), duration: .seconds(1)))
+```
+
+As measured from SpriteKit:
+- Each grid cell is cut into `2^subdivisionLevels` pieces each way (2 levels by default, and
+  at most 8 pieces), with corners interpolated bilinearly between the cell's corners.
+- Each piece is split into triangles from its lower left corner to its upper right.
+- A sprite's grid spans its frame. An effect node's grid spans the image of its children,
+  wherever the node itself is.
+- `warp(to:duration:)` moves each point in a straight line, and a node with no grid takes the
+  target at once.
+- `animate(withWarps:times:restore:)` passes smoothly through each grid at its time, and with
+  `restore` puts the original grid back at the end.
+
+A fixture of warped sprites, one of them in the middle of a warp action, matches SpriteKit to
+a mean channel difference of 0.05. A warp takes the place of a sprite's `centerRect` slicing.
+
 ### Effect nodes
 
 An `EffectNode` draws its children into an offscreen image, then draws that image with its
@@ -507,7 +534,8 @@ their reference nodes and targets in the archive. Effect nodes are restored with
 mode, whether effects are enabled, and their shader; a scene with effects enabled draws through
 its shader, if it has one, and otherwise as usual.
 Light nodes, with their shadow colors, and sprites' lighting and shadow masks and normal maps
-are restored. Sprite shaders are restored with their
+are restored, and so are sprites' warp grids and subdivision levels and warp actions; SpriteKit
+doesn't archive an effect node's warp. Sprite shaders are restored with their
 uniforms, attributes and each sprite's attribute values, sharing one `Shader` where the archive
 does, and so are emitter, effect node and scene shaders; a shader archived by file name is read through `makeNode`'s `shaderResolver`, and
 `sprite-viewer` finds `.fsh` files in the scene's resource folders. As SpriteKit decodes `vec4`
@@ -877,10 +905,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 62 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 63 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics and field fixtures,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics and field fixtures, warped sprites,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.
