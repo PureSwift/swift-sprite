@@ -41,6 +41,16 @@ open class Sprite: Node {
     /// one, lit sprites face straight out of the screen.
     public var normalTexture: Texture?
 
+    /// The categories of ``LightNode``s this sprite casts shadows from: what the sprite's
+    /// opaque pixels hide from the light, among everything at a z position of `0` or below, is
+    /// mixed with the light's ``LightNode/shadowColor``, as in SpriteKit. Backends without
+    /// programmable shading draw no shadows.
+    public var shadowCastBitMask: UInt32 = 0
+
+    /// SpriteKit's mask of lights whose shadows fall on the sprite. SpriteKit shadows what is
+    /// at a z position of `0` or below regardless, and so does this.
+    public var shadowedBitMask: UInt32 = 0
+
     /// A custom fragment shader to draw with in place of the default shading and lighting.
     public var shader: Shader?
 
