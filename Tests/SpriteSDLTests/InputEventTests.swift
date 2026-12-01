@@ -32,8 +32,8 @@ import SDL3Swift
                      Lighting.Light(position: [30, 40], color: .white)],
             height: 163, normalTexture: normal, textureRect: Rect(x: 0, y: 0, width: 0.5, height: 1), rotation: .pi / 2)
         let values = LitSpriteShader.uniforms(for: lighting)
-        // ambient and height, 8 lights of two vectors, normal mapping, parameters.
-        #expect(values.count == 4 + 64 + 4 + 4)
+        // ambient and height, 8 lights of two vectors, normal mapping, parameters, distance scale.
+        #expect(values.count == 4 + 64 + 4 + 4 + 4)
         #expect(Array(values[0 ..< 4]) == [0.1, 0.2, 0.3, 163])
         #expect(Array(values[4 ..< 12]) == [10, 20, 50, 0, 1, 0, 0, 0])
         #expect(Array(values[12 ..< 20]) == [30, 40, 0, 0, 1, 1, 1, 0])
@@ -41,6 +41,7 @@ import SDL3Swift
         // The sprite's half of its texture maps onto the normal map's right half.
         #expect(Array(values[68 ..< 72]) == [1, 1, 0.5, 0])
         #expect(abs(values[72]) < 1e-6 && values[73] == 1 && values[74] == 2 && values[75] == 1)
+        #expect(Array(values[76 ..< 80]) == [1, 1, 0, 0])
     }
 
     private func convert(_ event: SDLEvent) -> InputEvent? {
