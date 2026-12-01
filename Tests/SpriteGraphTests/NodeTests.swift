@@ -240,4 +240,19 @@ func approx(_ a: Float, _ b: Float, tolerance: Float = 1e-4) -> Bool {
         scene.addChild(parent)
         #expect(scene.makeFrame(viewportSize: [10, 10]).vertices.isEmpty)
     }
+
+    @Test func resumeUnpausesPausedDescendantsLikeSpriteKit() {
+        // Measured with SpriteKit: unpausing a paused scene unpauses each paused child, and
+        // stops at children that were running, leaving paused nodes beneath them paused.
+        let scene = Node()
+        let child = Node(), grandchild = Node(), running = Node(), beneathRunning = Node()
+        scene.addChild(child)
+        child.addChild(grandchild)
+        scene.addChild(running)
+        running.addChild(beneathRunning)
+        for node in [scene, child, grandchild, beneathRunning] { node.isPaused = true }
+        scene.resume()
+        #expect(!scene.isPaused && !child.isPaused && !grandchild.isPaused && !running.isPaused)
+        #expect(beneathRunning.isPaused)
+    }
 }
