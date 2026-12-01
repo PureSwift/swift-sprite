@@ -263,7 +263,7 @@ import SpritePhysics
         #expect(throws: SceneArchiveError.self) { try body([[0, 0], [10, 0], [0, 10]], curve: true) }
         #expect(try body([[0, 0], [10, 0], [0, 10]]).shape == .polygon([[0, 0], [10, 0], [0, 10]]))
         for type: Double in [5, 6] {
-            for points: [Vector2] in [[], [[0, 0]], [[0, 0], [0, 0], [10, 0]],
+            for points: [Vector2] in [[], [[0, 0]], [[0, 0], [0, 0]],
                 [[0, 0], [10, 0], [0, 1_000_001]], Array(repeating: [0, 0], count: 1026)] {
                 #expect(throws: SceneArchiveError.self) { try body(points, shapeType: type) }
             }
@@ -275,17 +275,23 @@ import SpritePhysics
         #expect(try body(concave, shapeType: 6).shape == .edgeLoop(concave))
         #expect(try body([[0, 0], [10, 0]], shapeType: 5).shape == .edgeChain([[0, 0], [10, 0]]))
         #expect(throws: SceneArchiveError.self) { try body([[0, 0], [10, 0]], shapeType: 6) }
+        // SpriteKit flattens curves into points that can repeat, which make no edge.
+        #expect(try body([[0, 0], [0, 0], [10, 0], [10, 0]], shapeType: 5).shape == .edgeChain([[0, 0], [10, 0]]))
         let closed: [Vector2] = [[0, 0], [10, 0], [0, 10], [0, 0]]
         #expect(try body(closed, shapeType: 5).shape == .edgeChain(closed))
         #expect(try body(closed, shapeType: 6).shape == .edgeLoop(Array(closed.dropLast())))
     }
 
-    @Test func rejectsScaledPhysicsHierarchy() throws {
-        for name in ["SKScene", "SKNode"] {
-            let data = try mutated(name, changes: ["_xScale": 2])
-            #expect(throws: SceneArchiveError.unsupported("Physics bodies under scaled nodes")) {
-                try SpriteKitSceneArchive.decode(data)
-            }
+    @MainActor @Test func scalesBodiesByAncestorsOnly() throws {
+        // Under a scene scaled twice across, a circle of radius 12 takes the root mean square
+        // of the scales; a node's own scale leaves its body alone, as SpriteKit's decoding does.
+        let scaledScene = try SpriteKitSceneArchive.decode(mutated("SKScene", changes: ["_xScale": 2])).makeNode()
+        guard case let .circle(radius, center) = scaledScene.childNode(withName: "circle")?.physicsBody?.shape else {
+            Issue.record("Expected a circle")
+            return
         }
+        #expect(abs(radius - 12 * (2.5 as Float).squareRoot()) < 1e-4 && center == [4, 3])
+        let scaledNode = try SpriteKitSceneArchive.decode(mutated("SKNode", changes: ["_xScale": 2])).makeNode()
+        #expect(scaledNode.childNode(withName: "circle")?.physicsBody?.shape == .circle(radius: 12, center: [2, 3]))
     }
 }
