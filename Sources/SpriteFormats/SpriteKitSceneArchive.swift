@@ -92,6 +92,7 @@ public struct SpriteKitSceneArchive: Sendable {
         var videoName: String?
         var field: ArchiveField?
         var warp: WarpGeometryGrid?
+        var filter: EffectFilter?
         var subdivisionLevels = 2
         var effectsEnabled = false
         var lightingBitMask: UInt32 = 0
@@ -194,10 +195,12 @@ public struct SpriteKitSceneArchive: Sendable {
                 }
                 attributeValues = try ArchiveShader.attributeValues(fields["_attributeValues"], graph: graph)
             }
-            for key in ["_filter", "_attributedText"] {
-                guard try graph.isEmpty(fields[key]) else {
-                    throw SceneArchiveError.unsupported("\(className).\(key)")
-                }
+            guard try graph.isEmpty(fields["_attributedText"]) else {
+                throw SceneArchiveError.unsupported("\(className)._attributedText")
+            }
+            // Only effect nodes draw through a filter.
+            if className != "SKEffectNode", try !graph.isEmpty(fields["_filter"]) {
+                throw SceneArchiveError.unsupported("\(className)._filter")
             }
             // Only sprites archive a warp grid.
             if className != "SKSpriteNode", try !graph.isEmpty(fields["_warpGeometry"]) {
@@ -260,6 +263,7 @@ public struct SpriteKitSceneArchive: Sendable {
             switch className {
             case "SKEffectNode":
                 record.blend = try graph.blend(fields["_blendMode"])
+                if try !graph.isEmpty(fields["_filter"]) { record.filter = try graph.effectFilter(fields["_filter"]) }
             case "SKAudioNode":
                 guard try graph.isNull(fields["_audioURL"]) else {
                     throw SceneArchiveError.unsupported("URL-based audio node")
@@ -512,6 +516,7 @@ public struct SpriteKitSceneArchive: Sendable {
                     let effect = EffectNode()
                     effect.shouldEnableEffects = record.effectsEnabled
                     effect.blendMode = record.blend
+                    effect.filter = record.filter
                     node = effect
                 case "SKAudioNode":
                     guard let name = record.audioName else { throw SceneArchiveError.invalid("Missing audio node filename") }
