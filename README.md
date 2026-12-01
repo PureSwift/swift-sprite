@@ -853,8 +853,13 @@ Of the 297 tutorial scenes, 292 have a mean difference under 1 and 286 have unde
 pixels differing. CatNap's physics levels match within a mean difference of 0.45, and over
 120 frames bodies stay within a few points of SpriteKit's. One exception: a block resting on a
 tilted seesaw, at the edge of sliding, slides faster than in SpriteKit, whatever the number of
-solver substeps. PestControl's animated tiles keep the same timing but switch about a frame
-earlier than SpriteKit's, which also switches once on its second frame. Two loose CatNap levels
+solver substeps. Animated tiles switch frames when SpriteKit does,
+as measured: an animation shows its first frame for one update and its second from the next,
+then changes once a whole `timePerFrame` has passed since the last change, so each frame lasts
+a whole number of updates. SpriteKit sometimes holds a frame one update longer, as it measures
+time in single precision, and draws frames an animation swaps in from a compiled atlas a pixel
+off, so PestControl's bugs still differ while their later frames show; over 40 frames its mean
+difference averages 2.81, down from 3.86. Two loose CatNap levels
 stretch the missing-image placeholder across the whole scene, which magnifies small offsets.
 Label scenes draw their fonts at the same positions as SpriteKit, within a pixel.
 
