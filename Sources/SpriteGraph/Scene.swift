@@ -171,6 +171,7 @@ open class Scene: Node {
         context.effectImages = []
         context.effectCount = 0
         context.lights = gatherLights(view: view, viewport: viewport)
+        context.shadows = gatherShadows(view: view, viewport: viewport, layers: &context.layers)
         context.time = elapsedTime
         let shading = shouldEnableEffects ? shader?.shading(attributeValues: attributeValues, time: elapsedTime) : nil
         // A shaded scene draws into an image that includes its background.
@@ -183,6 +184,7 @@ open class Scene: Node {
         }
         // The scene's own transform is the root; children are drawn relative to it.
         render(into: &context, parentTransform: .identity, parentAlpha: 1, parentZ: 0)
+        context.drawShadows()
         var frame = context.batcher.makeFrame(viewTransform: view)
         frame.layers = context.layers
         context.layers = []
