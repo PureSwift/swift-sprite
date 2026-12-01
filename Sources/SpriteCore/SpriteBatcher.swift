@@ -222,6 +222,10 @@ public struct SpriteMesh: Sendable {
 
     public var color: Color
 
+    /// Each corner's color, in place of ``color``, for a mesh that shades from one to another.
+    /// A clipped mesh uses ``color``.
+    public var colors: [Color]?
+
     public var zPosition: Float
 
     public var blendMode: BlendMode
@@ -236,6 +240,7 @@ public struct SpriteMesh: Sendable {
         positions: [Vector2],
         texCoords: [Vector2],
         color: Color = .white,
+        colors: [Color]? = nil,
         zPosition: Float = 0,
         blendMode: BlendMode = .alpha,
         shader: SpriteShader = .standard,
@@ -245,6 +250,7 @@ public struct SpriteMesh: Sendable {
         self.positions = positions
         self.texCoords = texCoords
         self.color = color
+        self.colors = colors
         self.zPosition = zPosition
         self.blendMode = blendMode
         self.shader = shader
@@ -398,11 +404,13 @@ public struct SpriteBatcher: Sendable {
         frame.vertices.reserveCapacity(items.count * 4)
         frame.indices.reserveCapacity(items.count * 6)
 
-        func emit(_ points: [ClipPoint], color: Color, texture: TextureID, blendMode: BlendMode, shader: SpriteShader) {
+        func emit(_ points: [ClipPoint], color: Color, colors: [Color]? = nil, texture: TextureID, blendMode: BlendMode,
+                  shader: SpriteShader) {
             guard points.count >= 3 else { return }
             let base = UInt32(frame.vertices.count)
-            for point in points {
-                frame.vertices.append(SpriteVertex(position: viewTransform.transform(point: point.position), color: color, texCoord: point.texCoord))
+            for (index, point) in points.enumerated() {
+                frame.vertices.append(SpriteVertex(position: viewTransform.transform(point: point.position),
+                    color: colors.map { $0[index] } ?? color, texCoord: point.texCoord))
             }
             let start = frame.indices.count
             for corner in 1 ..< points.count - 1 {
@@ -446,6 +454,11 @@ public struct SpriteBatcher: Sendable {
                 for start in stride(from: 0, to: min(mesh.positions.count, mesh.texCoords.count) - 2, by: 3) {
                     let corners = (start ..< start + 3).map {
                         ClipPoint(position: mesh.positions[$0], texCoord: mesh.texCoords[$0])
+                    }
+                    if let colors = mesh.colors, mesh.clip == nil, start + 2 < colors.count {
+                        emit(corners, color: mesh.color, colors: Array(colors[start ..< start + 3]), texture: mesh.texture.id,
+                             blendMode: mesh.blendMode, shader: mesh.shader)
+                        continue
                     }
                     let pieces = mesh.clip.map { $0.clip(corners) } ?? [corners]
                     for piece in pieces {
