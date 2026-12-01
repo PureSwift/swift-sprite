@@ -85,6 +85,11 @@ public struct Lighting: Hashable, Sendable {
     /// The sprite's rotation on screen, counterclockwise in radians, which turns its normals.
     public var rotation: Float
 
+    /// How much a pixel across and a pixel down count toward a light's distance, compared to
+    /// a light's height: `(1, 1)` unless SpriteKit's lighting would stretch distances, as it
+    /// does when an effect node of another shape drew last.
+    public var distanceScale: Vector2 = .one
+
     public init(ambient: Color, lights: [Light], height: Float, normalTexture: Texture? = nil,
                 textureRect: Rect = .unit, rotation: Float = 0) {
         self.ambient = ambient
