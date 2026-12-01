@@ -59,6 +59,7 @@ public struct Action: Sendable {
         case colorize(Color?, blendFactor: Float)
         case animate([Texture], resize: Bool, restore: Bool)
         case setTexture(Texture, resize: Bool)
+        case warp([WarpGeometryGrid], times: [Double], restore: Bool)
         case hide(Bool)
         case wait
         case run(Block)
@@ -263,6 +264,22 @@ public extension Action {
 
     /// Animates the node's playback speed to a nonnegative target.
     /// The node's current speed also controls this action's progress.
+    /// Moves a ``Warpable`` node's grid to `grid` over the duration, as SpriteKit does: points
+    /// move in straight lines, and a node without a grid, or with one of another size, takes
+    /// `grid` at once.
+    static func warp(to grid: WarpGeometryGrid, duration: Duration) -> Action {
+        Action(.warp([grid], times: [duration.seconds], restore: false), duration: duration)
+    }
+
+    /// Moves a ``Warpable`` node's grid through `grids`, reaching each at its time in seconds
+    /// from the start, then, with `restore`, puts back the grid it had. Returns `nil` unless
+    /// there is one time for each grid, in order.
+    static func animate(withWarps grids: [WarpGeometryGrid], times: [Double], restore: Bool) -> Action? {
+        guard !grids.isEmpty, grids.count == times.count, times.allSatisfy({ $0 >= 0 && $0.isFinite }),
+              zip(times, times.dropFirst()).allSatisfy({ $0 <= $1 }) else { return nil }
+        return Action(.warp(grids, times: times, restore: restore), seconds: times[times.count - 1])
+    }
+
     static func changeSpeed(to value: Float, duration: Duration) -> Action {
         Action(.changeSpeed(max(value, 0), relative: false), duration: duration)
     }
