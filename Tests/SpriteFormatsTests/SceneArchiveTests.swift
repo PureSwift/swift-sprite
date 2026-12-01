@@ -113,12 +113,14 @@ import SpriteGraph
         #expect(root.children.first?.children.first?.children.first is Sprite)
     }
 
-    @MainActor @Test func rejectsPhysicsUnderScaledReferences() throws {
-        let archive = try referenceArchive("physics", scale: 2)
+    @MainActor @Test func scalesPhysicsUnderScaledReferences() throws {
         let target = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("SceneArchives/physics.sks")))
-        #expect(throws: SceneArchiveError.unsupported("Physics bodies under scaled reference nodes")) {
-            try archive.makeNode(referenceResolver: { _ in target })
-        }
+        let plain = try referenceArchive("physics").makeNode(referenceResolver: { _ in target })
+        let scaled = try referenceArchive("physics", scale: 2).makeNode(referenceResolver: { _ in target })
+        let original = try #require(plain.childNode(withName: "//circle")?.physicsBody?.shape)
+        // The reference node's scale, twice across, scales the bodies in the scene it references.
+        #expect(scaled.childNode(withName: "//circle")?.physicsBody?.shape == original.scaled(by: [2, 1]))
+        #expect(original != original.scaled(by: [2, 1]))
     }
 
     @MainActor @Test(arguments: ["sks", "xml"])
