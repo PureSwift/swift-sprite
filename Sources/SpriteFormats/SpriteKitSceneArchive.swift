@@ -26,6 +26,7 @@ public struct SpriteKitSceneArchive: Sendable {
         case emitter = "SKEmitterNode"
         case tileMap = "SKTileMapNode"
         case reference = "SKReferenceNode"
+        case audio = "SKAudioNode"
     }
 
     public struct TextureReference: Hashable, Sendable {
@@ -68,10 +69,13 @@ public struct SpriteKitSceneArchive: Sendable {
         var tileMap: ArchiveTileMap?
         var emitter: ArchiveEmitter?
         var target: Int?
+        var constraints: [ArchiveConstraint] = []
         var actions: [ArchiveNodeAction] = []
         var physicsBody: ArchivePhysicsBody?
         var physicsWorld: ArchivePhysicsWorld?
         var referenceName: String?
+        var audioName: String?
+        var autoplayLooped = true
         var scaledHierarchy = false
     }
 
@@ -141,8 +145,8 @@ public struct SpriteKitSceneArchive: Sendable {
                     diagnostics.append("Object \(id): reach constraints are not imported.")
                 }
             }
-            for key in ["_constraints",
-                        "_shader", "_filter", "_normalTexture", "_warpGeometry", "_attributedText"] {
+            let constraints = try graph.array(fields["_constraints"]).map { try ArchiveConstraint($0, graph: graph) }
+            for key in ["_shader", "_filter", "_normalTexture", "_warpGeometry", "_attributedText"] {
                 guard try graph.isEmpty(fields[key]) else {
                     throw SceneArchiveError.unsupported("\(className).\(key)")
                 }
@@ -161,6 +165,7 @@ public struct SpriteKitSceneArchive: Sendable {
                 diagnostics.append("Object \(id): userData is not imported.")
             }
             var record = Record(id: id, className: className)
+            record.constraints = constraints
             record.actions = try actionDecoder.actions(fields)
             if let body = fields["_PKPhysicsBody"], try !graph.isNull(body) {
                 guard seenBodies.insert(try graph.reference(body, field: "_PKPhysicsBody")).inserted else {
@@ -184,6 +189,15 @@ public struct SpriteKitSceneArchive: Sendable {
             record.speed = try graph.number(fields["_speed"], default: 1)
             record.children = try graph.array(fields["_children"]).map { try graph.reference($0, field: "_children") }
             switch className {
+            case "SKAudioNode":
+                guard try graph.isNull(fields["_audioURL"]) else {
+                    throw SceneArchiveError.unsupported("URL-based audio node")
+                }
+                guard let name = try graph.string(fields["_audioName"]), !name.isEmpty else {
+                    throw SceneArchiveError.invalid("Missing audio node filename")
+                }
+                record.audioName = name
+                record.autoplayLooped = try graph.boolean(fields["_autoplayLooped"], default: true)
             case "SKReferenceNode":
                 guard try graph.isNull(fields["_referenceURL"]) else {
                     throw SceneArchiveError.unsupported("URL-based reference node")
@@ -274,6 +288,9 @@ public struct SpriteKitSceneArchive: Sendable {
         for record in records {
             if let target = record.target, !seen.contains(target) {
                 throw SceneArchiveError.invalid("Emitter target must reference a node in the archive tree")
+            }
+            guard record.constraints.allSatisfy({ $0.nodeIDs.allSatisfy(seen.contains) }) else {
+                throw SceneArchiveError.invalid("Constraints must reference nodes in the archive tree")
             }
             if let camera = record.camera, !records.contains(where: { $0.id == camera && $0.className == "SKCameraNode" }) {
                 throw SceneArchiveError.invalid("Scene camera must reference a camera in the node tree")
@@ -376,6 +393,11 @@ public struct SpriteKitSceneArchive: Sendable {
                     guard let emitter = record.emitter else { throw SceneArchiveError.invalid("Missing emitter settings") }
                     node = emitter.makeEmitter(texture: texture)
                 case "SKCameraNode": node = Camera()
+                case "SKAudioNode":
+                    guard let name = record.audioName else { throw SceneArchiveError.invalid("Missing audio node filename") }
+                    let audio = AudioNode(fileNamed: name)
+                    audio.autoplayLooped = record.autoplayLooped
+                    node = audio
                 default: node = Node()
                 }
                 node.name = record.name
@@ -406,6 +428,7 @@ public struct SpriteKitSceneArchive: Sendable {
                     guard let node = nodes[child] else { throw SceneArchiveError.invalid("Missing child") }
                     parent.addChild(node)
                 }
+                parent.constraints = record.constraints.compactMap { $0.makeConstraint(nodes: nodes) }
                 if let emitter = parent as? ParticleEmitter, let target = record.target {
                     emitter.targetNode = nodes[target]
                 }

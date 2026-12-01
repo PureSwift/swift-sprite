@@ -9,12 +9,12 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | Module | Description |
 | --- | --- |
 | `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
-| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), and composable value-type `Action`s. |
+| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, and `AudioNode`s. |
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype), and `FontCatalog` finds faces by PostScript or family name in font folders. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+). |
-| `SpriteAudio` | Sound effect playback through SDL_mixer (`SDL3Mixer`): `AudioPlayer` decodes WAV, AIFF, MP3, Ogg Vorbis and FLAC files and mixes overlapping plays. |
+| `SpriteAudio` | Sound playback through SDL_mixer: `AudioPlayer` decodes WAV, AIFF, MP3, Ogg Vorbis and FLAC files and mixes overlapping plays, and `SceneAudioPlayer` plays a scene's audio nodes. |
 | `sprite-viewer` | SDL3 demo and inspector for scenes and the batch renderer. |
 
 ## Requirements
@@ -125,6 +125,26 @@ simplifies the outline to within a pixel and splits it into convex polygons Box2
 as SpriteKit does. Of 40 tutorial sprites, 35 trace within 3% of SpriteKit's area and 38
 within 5%. The other two are a 57x10 sprite and an image whose SpriteKit pieces overlap, adding
 up to more than the image's area. Tracing a 2048x1536 image takes under a second.
+
+### Constraints
+
+Constraints limit a node's position and rotation each frame, after actions and physics, as
+SpriteKit's `SKConstraint`s do:
+
+```swift
+turret.constraints = [.orient(to: player, offset: ConstraintRange(constantValue: -.pi / 2))]
+drone.constraints = [.distance(ConstraintRange(lowerLimit: 50, upperLimit: 120), to: player)]
+cameraNode.constraints = [.positionX(ConstraintRange(lowerLimit: 480, upperLimit: 1568))]
+```
+
+Each node applies its constraints in order, parents before children, then the scene's
+`didApplyConstraints()` runs. They work in the node's parent's coordinates; position and
+rotation limits can use a `referenceNode`'s instead. Orientation faces +x toward the target,
+reporting angles from 0 to 2π, and its offset range limits the node's rotation relative to
+that; rotation ranges don't wrap. A constrained physics body keeps its velocity. The tests
+check these rules against SpriteKit. SpriteKit's rotation limit with a rotated reference node
+sets the rotation to the reference's plus the lower limit even when it is already within
+range; the engine leaves it unchanged.
 
 ### Asset loading
 
@@ -279,7 +299,8 @@ without one it remains unsupported.
 
 Reach constraints (joint angle limits for inverse kinematics) are skipped, since the engine
 has no reach actions; limits other than SpriteKit's unrestricted defaults are reported in
-`diagnostics`. Other constraints, effects, lighting,
+`diagnostics`. Position, distance, orientation and rotation constraints are restored, including
+their reference nodes and targets in the archive. Effects, lighting,
 attributed labels, embedded image data, and rotated/trimmed textures are unsupported.
 User data is omitted with entries in `diagnostics`.
 Circle, rectangle, convex counterclockwise polygon, and compound physics bodies are restored with
@@ -425,6 +446,31 @@ let root = try archive.makeNode(
 play into a device that discards samples, as the tests do. Formats SDL_mixer doesn't decode,
 such as CAF and AAC, fail to load.
 
+An `AudioNode` plays a sound from a place in the scene, like `SKAudioNode`: by default it
+loops as soon as it is in the scene, which suits background music.
+
+```swift
+let music = AudioNode(fileNamed: "theme.mp3")
+scene.addChild(music)
+let alarm = AudioNode(fileNamed: "alarm.wav")
+alarm.autoplayLooped = false
+scene.addChild(alarm)
+alarm.run(.sequence([.play(), .wait(for: .seconds(2)), .changeVolume(to: 0, duration: .seconds(1)), .stop()]))
+
+scene.audioOutput = SceneAudioPlayer(player: try AudioPlayer()) { name in soundsFolder.appendingPathComponent(name).path }
+```
+
+At the end of each frame the scene describes its audio nodes to its `audioOutput`, and
+`SceneAudioPlayer` plays each on its own SDL_mixer track. A node that leaves the scene stops;
+`play()`, `pause()` and `stop()` (or the actions of the same names) control it, and volume,
+stereo pan and playback rate can be set or animated with `changeVolume`, `stereoPan` and
+`changePlaybackRate` actions. With a scene `listener`, positional nodes pan fully to one side
+half the scene's width from it, and beyond their `referenceDistance` (200 points) their volume
+falls off as the reference distance over the distance. SpriteKit's own falloff could not be
+measured, so positional levels are not calibrated to it. Archived `SKAudioNode`s keep their
+sound name and `autoplayLooped`; archives don't store whether a node is positional or the
+scene's listener.
+
 Standalone editor `Actions.sks` libraries can be loaded independently of a scene:
 
 ```swift
@@ -528,7 +574,7 @@ swift run sprite-viewer --sks Tests/SpriteFormatsTests/Fixtures/SceneArchives/cu
 ```
 
 Supported targets are `SKScene`, `SKNode`, `SKSpriteNode`, `SKCameraNode`,
-`SKLabelNode`, `SKEmitterNode`, `SKTileMapNode`, and `SKReferenceNode`.
+`SKLabelNode`, `SKEmitterNode`, `SKTileMapNode`, `SKReferenceNode`, and `SKAudioNode`.
 Mappings require `--sks`; duplicate names, built-in name overrides, and unknown targets
 are rejected before opening a window. The viewer prints substitution diagnostics;
 custom gameplay behavior is not restored.
@@ -565,13 +611,14 @@ The viewer plays archived sound actions. Like a resource bundle's, sound files a
 the scene's folder, up to three parent folders and the folders directly inside them (such as
 a `Sounds` folder), adding an extension SDL_mixer decodes when the name has none. A sound
 that isn't found or can't be decoded, or a missing audio device, is reported once and stays
-silent. Use `--mute` with `--sks` to skip audio: it reports each muted sound once and
-preserves archived action waits without loading audio files.
+silent. Audio nodes are found and played the same way. Use `--mute` with `--sks` to skip
+audio: it reports each muted sound and audio node once and preserves archived action waits
+without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 53 checks cover custom classes, references, sound actions (played, missing
-and muted), screenshots, screen blending, source/compiled atlases,
+audio driver, its 56 checks cover custom classes, references, sound actions and audio nodes
+(played, missing and muted), screenshots, screen blending, source/compiled atlases,
 asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,

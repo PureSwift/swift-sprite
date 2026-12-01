@@ -48,6 +48,10 @@ open class Node {
     /// Multiplier applied to actions on this node and its descendants.
     public var speed: Float = 1
 
+    /// Limits on this node's position and rotation, applied in order each frame after actions
+    /// and physics.
+    public var constraints: [Constraint] = []
+
     public private(set) weak var parent: Node?
 
     public private(set) var children: [Node] = []

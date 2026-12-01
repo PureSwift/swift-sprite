@@ -77,7 +77,7 @@ swift-sprite/
 │   ├── SpriteFormats/        # Codecs: PNG (swift-png), .atlas/.atlasc, .xcassets image sets, Tiled (.tmx / .tsx), Aseprite (.json), .sks archives
 │   ├── SpriteText/           # TrueType/OpenType label fonts rasterized with FreeType (swift-freetype), font lookup by name
 │   ├── SpriteSDL/            # SDL3 windowing, touch/gamepad/mouse input, OpenGL/GLES/Vulkan 2D batch renderer
-│   └── SpriteAudio/          # Sound effect playback through SDL_mixer (SDL3Mixer)
+│   └── SpriteAudio/          # Sound effects and scene audio nodes played through SDL_mixer
 ├── Scripts/
 │   └── compare-spritekit.py  # macOS: renders scenes with sprite-viewer and SpriteKit, ranks differences
 ├── Tools/
