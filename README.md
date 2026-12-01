@@ -10,7 +10,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | --- | --- |
 | `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
 | `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), and composable value-type `Action`s. |
-| `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape`, `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
+| `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype), and `FontCatalog` finds faces by PostScript or family name in font folders. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+). |
@@ -111,6 +111,20 @@ scene.physicsWorld.onContactBegin = { contact in
     scene.addChild(sparks)
 }
 ```
+
+A body can follow a sprite's outline, like `SKPhysicsBody(texture:alphaThreshold:size:)`:
+
+```swift
+let rock = Sprite(texture: rockTexture)
+rock.physicsBody = PhysicsBody(outlineOf: rockPixels, alphaThreshold: 0.5, size: rock.size)
+```
+
+`PhysicsShape(outlineOf:alphaThreshold:size:tolerance:)` traces the image's largest region
+with alpha above the threshold through the centers of its edge pixels, fills its holes,
+simplifies the outline to within a pixel and splits it into convex polygons Box2D accepts,
+as SpriteKit does. Of 40 tutorial sprites, 35 trace within 3% of SpriteKit's area and 38
+within 5%. The other two are a 57x10 sprite and an image whose SpriteKit pieces overlap, adding
+up to more than the image's area. Tracing a 2048x1536 image takes under a second.
 
 ### Asset loading
 
@@ -298,9 +312,9 @@ or explicitly transforming its parent moves the pivot. Unpinning releases it, an
 removing the body cleans up its internal anchor. Pinning does not physically couple
 the body to a dynamic parent; use an explicit `PinJoint` for that behavior.
 
-Unsupported texture-derived geometry, curved paths, nonconvex volume polygons, archived joints,
-charged bodies, and physics bodies under scaled nodes are
-currently rejected. Field masks and internal collision skin radii are not imported;
+Texture bodies load as the convex polygons SpriteKit traced, which archives store instead of
+the image. Curved paths, nonconvex volume polygons, archived joints, charged bodies, and
+physics bodies under scaled nodes are currently rejected. Field masks and internal collision skin radii are not imported;
 field nodes are unsupported and the engine uses its own collision geometry. Physics
 fixtures cover binary/XML decoding and simulation without requiring SpriteKit at test time.
 

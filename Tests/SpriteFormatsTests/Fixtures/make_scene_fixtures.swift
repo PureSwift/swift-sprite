@@ -762,3 +762,28 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
     try PropertyListSerialization.data(fromPropertyList: bracketArchive, format: format, options: 0)
         .write(to: directory.appendingPathComponent("bracket-actions." + suffix))
 }
+
+// A body traced from an L-shaped image: a 20-pixel column on the left of a 64x48 image and an
+// 18-row bar along its bottom. SpriteKit archives the traced convex polygons, not the image.
+func textureBodyArchive() throws -> [String: Any] {
+    let width = 64, height = 48
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    for y in 0 ..< height {
+        for x in 0 ..< width where x < 20 || y >= 30 {
+            pixels.replaceSubrange((y * width + x) * 4 ..< (y * width + x) * 4 + 4, with: [255, 255, 255, 255])
+        }
+    }
+    let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    let traced = SKTexture(cgImage: context.makeImage()!)
+    let textureScene = SKScene(size: CGSize(width: 200, height: 200))
+    let textureNode = SKSpriteNode(color: .white, size: CGSize(width: 64, height: 48))
+    textureNode.physicsBody = SKPhysicsBody(texture: traced, size: textureNode.size)
+    textureScene.addChild(textureNode)
+    return try tilePlist(textureScene)
+}
+let textureBody = try textureBodyArchive()
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: textureBody, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("texture-physics." + suffix))
+}

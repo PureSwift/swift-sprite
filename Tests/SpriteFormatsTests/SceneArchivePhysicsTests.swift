@@ -133,6 +133,36 @@ import SpritePhysics
         }
     }
 
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func loadsTextureBodiesAsTracedPolygons(format: String) throws {
+        // SpriteKit archives a texture body as the convex polygons it traced from the image.
+        let archive = try SpriteKitSceneArchive.decode(Data(contentsOf:
+            Fixtures.url("SceneArchives/texture-physics." + format)))
+        let scene = try #require(archive.makeNode() as? Scene)
+        let body = try #require(scene.children.first?.physicsBody)
+        guard case let .compound(shapes) = body.shape else {
+            Issue.record("Expected compound body")
+            return
+        }
+        let points = shapes.flatMap { shape -> [Vector2] in
+            if case let .polygon(points) = shape { points } else { [] }
+        }
+        #expect(shapes.count == 3 && points.count == 11)
+        // Stored in meters, so compared within rounding.
+        func near(_ value: Float?, _ target: Float) -> Bool { value.map { abs($0 - target) < 0.001 } ?? false }
+        #expect(near(points.map(\.x).min(), -32) && near(points.map(\.x).max(), 31))
+        #expect(near(points.map(\.y).min(), -24) && near(points.map(\.y).max(), 23))
+        // The engine traces the same image to within a few percent of SpriteKit's area.
+        var image = PixelBuffer(width: 64, height: 48)
+        for y in 0 ..< 48 {
+            for x in 0 ..< 64 where x < 20 || y >= 30 {
+                image.pixels.replaceSubrange((y * 64 + x) * 4 ..< (y * 64 + x) * 4 + 4, with: [255, 255, 255, 255])
+            }
+        }
+        let traced = try #require(PhysicsBody(outlineOf: image))
+        #expect(abs(traced.area - body.area) / body.area < 0.03)
+    }
+
     private func mutated(_ className: String, changes: [String: Any], fixture: String = "physics") throws -> Data {
         let data = try Data(contentsOf: Fixtures.url("SceneArchives/" + fixture + ".xml"))
         // Use XML UID dictionaries so tests can change object fields without private UID APIs.
