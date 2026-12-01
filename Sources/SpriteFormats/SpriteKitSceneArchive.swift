@@ -80,6 +80,8 @@ public struct SpriteKitSceneArchive: Sendable {
         var audioName: String?
         var effectsEnabled = false
         var lightingBitMask: UInt32 = 0
+        var shadowCastBitMask: UInt32 = 0
+        var shadowedBitMask: UInt32 = 0
         var normalTexture: TextureReference?
         var normalTextureRect = Rect.unit
         var light: ArchiveLight?
@@ -185,13 +187,11 @@ public struct SpriteKitSceneArchive: Sendable {
             if className != "SKSpriteNode", try !graph.isEmpty(fields["_normalTexture"]) {
                 throw SceneArchiveError.unsupported("\(className)._normalTexture")
             }
-            // Sprites can be lit; shadows aren't drawn.
-            if className != "SKSpriteNode", try graph.number(fields["_lightingBitMask"], default: 0) != 0 {
-                throw SceneArchiveError.unsupported("\(className)._lightingBitMask")
-            }
-            if try graph.number(fields["_shadowCastBitMask"], default: 0) != 0
-                || graph.number(fields["_shadowedBitMask"], default: 0) != 0 {
-                diagnostics.append("Object \(id): shadows are not drawn.")
+            // Sprites can be lit and cast shadows.
+            for key in ["_lightingBitMask", "_shadowCastBitMask", "_shadowedBitMask"] where className != "SKSpriteNode" {
+                guard try graph.number(fields[key], default: 0) == 0 else {
+                    throw SceneArchiveError.unsupported("\(className).\(key)")
+                }
             }
             for key in ["_xRotation", "_yRotation"] {
                 guard try graph.number(fields[key], default: 0) == 0 else {
@@ -280,6 +280,8 @@ public struct SpriteKitSceneArchive: Sendable {
                 record.light = try ArchiveLight(fields, graph: graph)
             case "SKSpriteNode":
                 record.lightingBitMask = try graph.bitMask(fields["_lightingBitMask"], default: 0)
+                record.shadowCastBitMask = try graph.bitMask(fields["_shadowCastBitMask"], default: 0)
+                record.shadowedBitMask = try graph.bitMask(fields["_shadowedBitMask"], default: 0)
                 if try !graph.isNull(fields["_normalTexture"]) {
                     let normal = try ArchiveTexture(fields["_normalTexture"]!, graph: graph)
                     record.normalTexture = normal.reference
@@ -423,6 +425,8 @@ public struct SpriteKitSceneArchive: Sendable {
                     sprite.centerRect = record.centerRect
                     sprite.blendMode = record.blend
                     sprite.lightingBitMask = record.lightingBitMask
+                    sprite.shadowCastBitMask = record.shadowCastBitMask
+                    sprite.shadowedBitMask = record.shadowedBitMask
                     if let reference = record.normalTexture {
                         sprite.normalTexture = try resolveTexture(reference, rect: record.normalTextureRect)
                     }
