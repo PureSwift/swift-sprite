@@ -9,7 +9,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | Module | Description |
 | --- | --- |
 | `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
-| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, and `AudioNode`s. |
+| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, and `EffectNode`s that flatten their children. |
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype), and `FontCatalog` finds faces by PostScript or family name in font folders. |
@@ -125,6 +125,29 @@ simplifies the outline to within a pixel and splits it into convex polygons Box2
 as SpriteKit does. Of 40 tutorial sprites, 35 trace within 3% of SpriteKit's area and 38
 within 5%. The other two are a 57x10 sprite and an image whose SpriteKit pieces overlap, adding
 up to more than the image's area. Tracing a 2048x1536 image takes under a second.
+
+### Effect nodes
+
+An `EffectNode` draws its children into an offscreen image, then draws that image with its
+own opacity and blend mode, like `SKEffectNode` without a filter:
+
+```swift
+let ghost = EffectNode()
+ghost.alpha = 0.5          // fades the group as one picture
+ghost.blendMode = .add     // and adds it to what is behind
+ghost.addChild(body)
+ghost.addChild(eyes)
+```
+
+Overlapping children fade together instead of showing through each other, and the children's
+own blending happens against the transparent image, as in SpriteKit. Frames list these images
+as `SpriteFrame.layers`, innermost first; the SDL backend renders each into a render target the
+size of the window and copies the children's pixels onto the frame with premultiplied blending.
+`shouldEnableEffects = false` draws the node like a plain node. Core Image filters and shaders
+aren't supported, and `shouldRasterize` has no effect: the image is redrawn every frame. On
+SDL's software renderer, children with additive blending inside an effect node add color
+without opacity, and a screen-blended effect node is approximated by addition. A fixture with
+each case matches SpriteKit to a mean channel difference of 0.02.
 
 ### Constraints
 
@@ -300,8 +323,10 @@ without one it remains unsupported.
 Reach constraints (joint angle limits for inverse kinematics) are skipped, since the engine
 has no reach actions; limits other than SpriteKit's unrestricted defaults are reported in
 `diagnostics`. Position, distance, orientation and rotation constraints are restored, including
-their reference nodes and targets in the archive. Effects, lighting,
-attributed labels, embedded image data, and rotated/trimmed textures are unsupported.
+their reference nodes and targets in the archive. Effect nodes are restored with their blend
+mode and whether effects are enabled; a scene with effects enabled but no filter draws as usual.
+Filters, shaders, lighting, attributed labels, embedded image data, and rotated/trimmed
+textures are unsupported.
 User data is omitted with entries in `diagnostics`.
 Circle, rectangle, convex counterclockwise polygon, and compound physics bodies are restored with
 local centers, mass, friction, restitution, damping, velocity, dynamic/gravity/rotation
@@ -597,7 +622,8 @@ time. A completed run prints `Rendered N frames.`.
 Add `--screenshot out.png` (with `--frames`) to save the last frame as a PNG. The window
 stays hidden and renders at one pixel per point, so a screenshot is 960x640 on any display.
 Applications can capture frames the same way: set `SDLRenderBackend.capturesFrames`, read
-`capturedFrame` after rendering, and write it with `PixelBuffer.pngData()`. `PNGEncoder`
+`capturedFrame` after rendering, and write it with `PixelBuffer.pngData()`; captured frames
+are opaque, as the window shows them. `PNGEncoder`
 writes uncompressed RGBA PNGs, which are larger than compressed files but readable anywhere.
 
 After building the viewer, run:
@@ -617,7 +643,7 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 56 checks cover custom classes, references, sound actions and audio nodes
+audio driver, its 57 checks cover custom classes, references, effect nodes, sound actions and audio nodes
 (played, missing and muted), screenshots, screen blending, source/compiled atlases,
 asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
