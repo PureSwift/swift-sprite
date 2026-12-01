@@ -699,7 +699,9 @@ swift build --product sprite-viewer
 python3 Scripts/compare-spritekit.py "$(swift build --show-bin-path)/sprite-viewer"
 ```
 
-Pass scene files or folders to compare; the default is the tutorial samples. The script
+Pass scene files or folders to compare; the default is the tutorial samples. A step that
+takes longer than `--timeout` seconds (120 by default), as `actool` occasionally does, fails
+only its scene. The script
 needs Xcode. It builds `Scripts/spritekit-reference.swift`, which renders each scene
 offscreen with `SKRenderer` after the same number of 1/60 second frames. Images resolve the
 way they would in the scene's app: the script compiles the asset catalogs the viewer would
