@@ -22,6 +22,8 @@ layout(set = 3, binding = 0, std140) uniform Lighting {
     vec4 normalMapping;
     // Rotation cosine and sine, light count, and 1 with a normal map.
     vec4 parameters;
+    // xy: how much a pixel across and down counts toward a light's distance.
+    vec4 distanceScale;
 };
 
 // Measured from SpriteKit: lights add a white highlight where they reflect toward the viewer.
@@ -42,7 +44,8 @@ void main() {
     for (int index = 0; index < count; index++) {
         vec4 placement = lights[2 * index];
         // Pixel rows run down; the surface's y runs up.
-        vec3 toLight = vec3(placement.x - gl_FragCoord.x, gl_FragCoord.y - placement.y, ambient.a);
+        vec3 toLight = vec3((placement.x - gl_FragCoord.x) * distanceScale.x,
+                            (gl_FragCoord.y - placement.y) * distanceScale.y, ambient.a);
         float distance = length(toLight);
         vec3 direction = toLight / distance;
         float ratio = placement.z / distance;
