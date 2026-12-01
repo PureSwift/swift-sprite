@@ -223,7 +223,19 @@ textured and untextured sprites, float and matrix uniforms, a texture uniform, a
 additive blending and a shader that fails to compile matches SpriteKit to a mean channel
 difference of 0.08 on macOS and on Linux. `SKRenderer`, which the comparison renders with,
 always gives `u_time` as zero; in an `SKView` it counts seconds from when the scene is
-presented. Shape, effect node, emitter and scene shaders aren't supported yet.
+presented.
+
+Emitters, effect nodes and scenes take a `shader` too, with `setValue(_:forAttribute:)`.
+Particles read it as sprites do. An effect node's shader draws its flattened image:
+`u_texture` is the image, premultiplied, `v_tex_coord` runs from 0 to 1 across it with y up,
+and `v_color_mix` is the node's alpha in every channel. A scene's shader, used when its
+`shouldEnableEffects` is set as in SpriteKit, draws the whole rendered scene, background
+included, with `v_tex_coord` across the screen. The OpenGL renderer copies the part of the
+offscreen image the shader reads into a texture of its own. Fixtures with an effect node
+shader and a scene shader match SpriteKit to 0.05 and 0.08 on macOS and Linux. `SKRenderer`
+emits no particles unless an emitter is advanced in code, so emitter shaders were checked by
+probing SpriteKit's inputs to them rather than by comparing fixtures. Shape node shaders aren't
+supported, and scene archives don't keep them.
 
 ### Effect nodes
 
@@ -423,14 +435,15 @@ Reach constraints (joint angle limits for inverse kinematics) are skipped, since
 has no reach actions; limits other than SpriteKit's unrestricted defaults are reported in
 `diagnostics`. Position, distance, orientation and rotation constraints are restored, including
 their reference nodes and targets in the archive. Effect nodes are restored with their blend
-mode and whether effects are enabled; a scene with effects enabled but no filter draws as usual.
+mode, whether effects are enabled, and their shader; a scene with effects enabled draws through
+its shader, if it has one, and otherwise as usual.
 Light nodes and sprites' lighting masks and normal maps are restored; shadow masks are
 reported in `diagnostics`, as shadows aren't drawn. Sprite shaders are restored with their
 uniforms, attributes and each sprite's attribute values, sharing one `Shader` where the archive
-does; a shader archived by file name is read through `makeNode`'s `shaderResolver`, and
+does, and so are emitter, effect node and scene shaders; a shader archived by file name is read through `makeNode`'s `shaderResolver`, and
 `sprite-viewer` finds `.fsh` files in the scene's resource folders. As SpriteKit decodes `vec4`
-uniforms as zero, so does the loader, noting each in `diagnostics`. Filters, other nodes'
-shaders, attributed labels,
+uniforms as zero, so does the loader, noting each in `diagnostics`. Filters, attributed
+labels,
 embedded image data, and rotated/trimmed
 textures are unsupported.
 User data is omitted with entries in `diagnostics`.
