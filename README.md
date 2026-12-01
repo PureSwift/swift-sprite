@@ -9,11 +9,11 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | Module | Description |
 | --- | --- |
 | `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
-| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, and `EffectNode`s that flatten their children. |
+| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), `LightNode`s for lit sprites, composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, and `EffectNode`s that flatten their children. |
 | `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, and pin / fixed / distance / spring joints. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype) and shapes text with [swift-harfbuzz](https://github.com/PureSwift/swift-harfbuzz), and `FontCatalog` finds faces by PostScript or family name in font folders. |
-| `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+). |
+| `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+), with lit sprites drawn by a fragment shader on SDL's GPU renderer. |
 | `SpriteAudio` | Sound playback through SDL_mixer: `AudioPlayer` decodes WAV, AIFF, MP3, Ogg Vorbis and FLAC files and mixes overlapping plays, and `SceneAudioPlayer` plays a scene's audio nodes. |
 | `sprite-viewer` | SDL3 demo and inspector for scenes and the batch renderer. |
 
@@ -30,9 +30,10 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 - HarfBuzz for `SpriteText` and `sprite-viewer`
   - macOS: `brew install harfbuzz`
   - Linux: `apt install libharfbuzz-dev`
-- SDL3 for `SpriteSDL` and `sprite-viewer`
+- SDL 3.4 or later for `SpriteSDL` and `sprite-viewer`
   - macOS: `brew install sdl3`
-  - Linux: `apt install libsdl3-dev`
+  - Linux: build [SDL](https://github.com/libsdl-org/SDL) 3.4 from source with CMake where the
+    distribution ships an older SDL3 (Debian 13 and current Ubuntu ship 3.2)
 - SDL3_mixer for `SpriteAudio` and `sprite-viewer`
   - macOS: `brew install sdl3_mixer`
   - Linux: SDL3_mixer requires SDL 3.4, and Debian 13 and current Ubuntu ship SDL 3.2 without
@@ -137,6 +138,40 @@ simplifies the outline to within a pixel and splits it into convex polygons Box2
 as SpriteKit does. Of 40 tutorial sprites, 35 trace within 3% of SpriteKit's area and 38
 within 5%. The other two are a 57x10 sprite and an image whose SpriteKit pieces overlap, adding
 up to more than the image's area. Tracing a 2048x1536 image takes under a second.
+
+### Lights
+
+A `LightNode` lights sprites whose `lightingBitMask` shares a bit with its `categoryBitMask`, like
+`SKLightNode`, and a sprite's `normalTexture` gives its surface the bumps the light picks out:
+
+```swift
+let lamp = LightNode()
+lamp.position = player.position
+lamp.falloff = 1
+lamp.ambientColor = Color(red: 0.15, green: 0.15, blue: 0.15, alpha: 1)
+scene.addChild(lamp)
+
+wall.lightingBitMask = 1
+wall.normalTexture = try backend.makeTexture(wallNormals, filtering: .linear)
+```
+
+A lit pixel is its color times the ambient light plus each light's color, scaled by how
+squarely the light faces the surface, plus a white highlight where the light reflects toward
+the viewer. As in SpriteKit, lighting distances follow the render target rather than the
+scene: lights shine from 0.255 of its shorter side above the sprites, and a falloff of `f`
+keeps a light at full strength out to 0.495 / `f` of that side, beyond which it fades with the
+square of the distance. These constants, the highlight's strength and sharpness, and the
+behavior of sprites no enabled light reaches (they draw unlit) were measured from SpriteKit;
+a fixture with falloff, ambient light, normal maps, a rotated sprite and several lights matches
+it to a mean channel difference of 0.70. Up to 8 lights reach a sprite. Shadows aren't drawn.
+
+Lighting needs a fragment shader, which SDL runs on its GPU renderer from SDL 3.4; the shader
+ships for Metal and Vulkan (SPIR-V), so Direct3D 12 draws lit sprites unlit. `SDLRenderBackend` windows use that renderer when SDL offers it,
+unless `SDL_RENDER_DRIVER` chooses another; elsewhere, as with the software renderer, lit
+sprites draw unlit. On macOS the tutorial scenes compare with SpriteKit on the GPU renderer as
+they did on SDL's Metal renderer, within 0.13 of each scene's mean difference. The shader's source is in `Shaders/`, in GLSL for SPIR-V and in Metal;
+`Scripts/compile-shaders.sh` compiles and embeds them (it needs `glslangValidator`,
+`brew install glslang`).
 
 ### Effect nodes
 
@@ -337,7 +372,9 @@ has no reach actions; limits other than SpriteKit's unrestricted defaults are re
 `diagnostics`. Position, distance, orientation and rotation constraints are restored, including
 their reference nodes and targets in the archive. Effect nodes are restored with their blend
 mode and whether effects are enabled; a scene with effects enabled but no filter draws as usual.
-Filters, shaders, lighting, attributed labels, embedded image data, and rotated/trimmed
+Light nodes and sprites' lighting masks and normal maps are restored; shadow masks are
+reported in `diagnostics`, as shadows aren't drawn. Filters, shaders, attributed labels,
+embedded image data, and rotated/trimmed
 textures are unsupported.
 User data is omitted with entries in `diagnostics`.
 Circle, rectangle, convex counterclockwise polygon, and compound physics bodies are restored with
@@ -655,7 +692,8 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 57 checks cover custom classes, references, effect nodes, sound actions and audio nodes
+audio driver, its 58 checks cover custom classes, references, effect nodes, lit sprites without
+shaders, sound actions and audio nodes
 (played, missing and muted), screenshots, screen blending, source/compiled atlases,
 asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics fixtures,
 and invalid options or resources. Temporary derived archives stay outside the repository.
