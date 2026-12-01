@@ -91,6 +91,8 @@ public struct SpriteKitSceneArchive: Sendable {
         var audioName: String?
         var videoName: String?
         var field: ArchiveField?
+        var warp: WarpGeometryGrid?
+        var subdivisionLevels = 2
         var effectsEnabled = false
         var lightingBitMask: UInt32 = 0
         var shadowCastBitMask: UInt32 = 0
@@ -192,10 +194,14 @@ public struct SpriteKitSceneArchive: Sendable {
                 }
                 attributeValues = try ArchiveShader.attributeValues(fields["_attributeValues"], graph: graph)
             }
-            for key in ["_filter", "_warpGeometry", "_attributedText"] {
+            for key in ["_filter", "_attributedText"] {
                 guard try graph.isEmpty(fields[key]) else {
                     throw SceneArchiveError.unsupported("\(className).\(key)")
                 }
+            }
+            // Only sprites archive a warp grid.
+            if className != "SKSpriteNode", try !graph.isEmpty(fields["_warpGeometry"]) {
+                throw SceneArchiveError.unsupported("\(className)._warpGeometry")
             }
             if className != "SKSpriteNode", try !graph.isEmpty(fields["_normalTexture"]) {
                 throw SceneArchiveError.unsupported("\(className)._normalTexture")
@@ -304,6 +310,12 @@ public struct SpriteKitSceneArchive: Sendable {
             case "SKLightNode":
                 record.light = try ArchiveLight(fields, graph: graph)
             case "SKSpriteNode":
+                if try !graph.isNull(fields["_warpGeometry"]) { record.warp = try graph.warpGrid(fields["_warpGeometry"]) }
+                let levels = try graph.number(fields["_subdivisionLevels"], default: 2)
+                guard levels >= 0, levels <= 64, levels.rounded() == levels else {
+                    throw SceneArchiveError.invalid("Invalid subdivision levels")
+                }
+                record.subdivisionLevels = Int(levels)
                 record.lightingBitMask = try graph.bitMask(fields["_lightingBitMask"], default: 0)
                 record.shadowCastBitMask = try graph.bitMask(fields["_shadowCastBitMask"], default: 0)
                 record.shadowedBitMask = try graph.bitMask(fields["_shadowedBitMask"], default: 0)
@@ -452,6 +464,8 @@ public struct SpriteKitSceneArchive: Sendable {
                     sprite.lightingBitMask = record.lightingBitMask
                     sprite.shadowCastBitMask = record.shadowCastBitMask
                     sprite.shadowedBitMask = record.shadowedBitMask
+                    sprite.warpGeometry = record.warp
+                    sprite.subdivisionLevels = record.subdivisionLevels
                     if let reference = record.normalTexture {
                         sprite.normalTexture = try resolveTexture(reference, rect: record.normalTextureRect)
                     }
