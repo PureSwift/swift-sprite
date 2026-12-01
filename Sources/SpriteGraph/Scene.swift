@@ -66,6 +66,9 @@ open class Scene: Node {
     /// Called after physics is simulated each frame.
     open func didSimulatePhysics() { }
 
+    /// Called after node constraints are applied each frame.
+    open func didApplyConstraints() { }
+
     /// Called at the end of each ``advance(by:)``.
     open func didFinishUpdate() { }
 
@@ -74,7 +77,8 @@ open class Scene: Node {
 
     // MARK: - Update loop
 
-    /// Advances the scene by one frame: `update`, actions, physics, then `didFinishUpdate`.
+    /// Advances the scene by one frame: `update`, actions, physics, constraints, then
+    /// `didFinishUpdate`.
     public func advance(by deltaTime: Duration) {
         guard !isPaused else { return }
         update(deltaTime)
@@ -83,6 +87,8 @@ open class Scene: Node {
         didEvaluateActions()
         simulatePhysics(seconds: seconds)
         didSimulatePhysics()
+        applyConstraints()
+        didApplyConstraints()
         didFinishUpdate()
     }
 
@@ -147,5 +153,14 @@ extension Duration {
     var seconds: Double {
         let (seconds, attoseconds) = components
         return Double(seconds) + Double(attoseconds) * 1e-18
+    }
+}
+
+extension Node {
+
+    /// Applies each node's constraints, parents before their children.
+    func applyConstraints() {
+        for constraint in constraints { constraint.apply(to: self) }
+        for child in children { child.applyConstraints() }
     }
 }
