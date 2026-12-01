@@ -180,3 +180,34 @@ func convexHull(_ points: [Vector2]) -> [Vector2] {
     }
     return Array(half(unique).dropLast() + half(unique.reversed()).dropLast())
 }
+
+public extension PhysicsShape {
+
+    /// The shape stretched by a scale along each axis, as SpriteKit scales a body by its node's
+    /// ancestors: a circle's radius by the root mean square of the two scales, and points,
+    /// centers and sizes along each axis. A mirroring scale keeps polygons and edge chains wound
+    /// the same way.
+    func scaled(by scale: Vector2) -> PhysicsShape {
+        let mirrors = scale.x * scale.y < 0
+        func points(_ points: [Vector2]) -> [Vector2] {
+            let scaled = points.map { $0 * scale }
+            return mirrors ? scaled.reversed() : scaled
+        }
+        switch self {
+        case let .circle(radius, center):
+            return .circle(radius: radius * ((scale.x * scale.x + scale.y * scale.y) / 2).squareRoot(), center: center * scale)
+        case let .rectangle(size, center):
+            return .rectangle(size: Vector2(abs(size.x * scale.x), abs(size.y * scale.y)), center: center * scale)
+        case let .polygon(corners):
+            return .polygon(points(corners))
+        case let .edge(start, end):
+            return .edge(from: start * scale, to: end * scale)
+        case let .edgeChain(chain):
+            return .edgeChain(points(chain))
+        case let .edgeLoop(loop):
+            return .edgeLoop(points(loop))
+        case let .compound(shapes):
+            return .compound(shapes.map { $0.scaled(by: scale) })
+        }
+    }
+}
