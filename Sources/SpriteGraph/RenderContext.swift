@@ -42,6 +42,9 @@ public struct RenderContext {
     /// Effect nodes visited so far this frame.
     var effectCount = 0
 
+    /// Lights' shadows this frame.
+    var shadows: [SceneShadow] = []
+
     /// The scene's ``Scene/elapsedTime`` this frame, which custom shaders read as `u_time`.
     public internal(set) var time: Double = 0
 
