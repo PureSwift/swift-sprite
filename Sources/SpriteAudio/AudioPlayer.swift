@@ -14,7 +14,7 @@ import SDL3Swift
     /// Extensions SDL_mixer decodes, tried in order for a sound named without one.
     public static let fileExtensions = ["wav", "mp3", "ogg", "flac", "aiff", "aif"]
 
-    let mixer: OpaquePointer
+    package let mixer: OpaquePointer
     private var sounds: [String: Sound] = [:]
 
     /// Opens the default playback device. Throws when no audio device is available.
