@@ -3,6 +3,13 @@
 //  SpriteGraph
 //
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
 import SpriteCore
 
 /// Mutable running state of an ``Action`` on a specific node.
@@ -42,6 +49,16 @@ extension Action {
             return interpolating(from: { $0.position }) { node, start, t in
                 let target = Vector2(x ?? start.x, y ?? start.y)
                 node.position = start + (target - start) * t
+            }
+        case let .follow(path, asOffset, orientToPath):
+            let length = path.length
+            return interpolating(from: { $0.position }) { node, start, t in
+                guard let (point, direction) = path.point(at: length * t) else { return }
+                node.position = asOffset ? start + point : point
+                // SpriteKit turns the node only once the action is under way.
+                if orientToPath, t > 0, let direction {
+                    node.zRotation = atan2f(direction.y, direction.x) - .pi / 2
+                }
             }
         case let .rotate(by: radians):
             return incremental { node, step in node.zRotation += radians * step }

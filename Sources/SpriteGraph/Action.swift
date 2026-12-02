@@ -26,12 +26,13 @@ public struct Action: Sendable {
         case easeOut
         case easeInEaseOut
 
-        /// Maps linear progress `t` in `0...1` to eased progress.
+        /// Maps linear progress `t` in `0...1` to eased progress, along SpriteKit's measured curves:
+        /// ease-in is `t²(2 − t)`, ease-out mirrors it, and ease-in-ease-out is `t²(3 − 2t)`.
         public func apply(_ t: Double) -> Double {
             switch self {
             case .linear: t
-            case .easeIn: t * t
-            case .easeOut: t * (2 - t)
+            case .easeIn: t * t * (2 - t)
+            case .easeOut: 1 - (1 - t) * (1 - t) * (1 + t)
             case .easeInEaseOut: t * t * (3 - 2 * t)
             }
         }
@@ -46,6 +47,7 @@ public struct Action: Sendable {
     indirect enum Kind: Sendable {
         case move(by: Vector2)
         case moveTo(x: Float?, y: Float?)
+        case follow(FollowPath, asOffset: Bool, orientToPath: Bool)
         case rotate(by: Float)
         case rotateTo(Float, shortestUnitArc: Bool)
         case scale(by: Vector2)
@@ -139,6 +141,28 @@ public extension Action {
 
     static func moveTo(y: Float, duration: Duration) -> Action {
         Action(.moveTo(x: nil, y: y), duration: duration)
+    }
+
+    /// Moves the node along `path` at an even pace over the duration, as SpriteKit's
+    /// `follow(_:asOffset:orientToPath:duration:)` does.
+    ///
+    /// Only the path's first subpath is followed, including its closing segment when closed;
+    /// curves are followed by their length. With `asOffset`, the path's points are added to the
+    /// node's position when the action starts, so a path that doesn't start at the origin first
+    /// moves the node to its start; otherwise they're positions in the parent. With
+    /// `orientToPath`, the node turns so its positive y-axis points along the path. An empty
+    /// path leaves the node where it is.
+    static func follow(_ path: Path, asOffset: Bool = true, orientToPath: Bool = true, duration: Duration) -> Action {
+        Action(.follow(FollowPath(path), asOffset: asOffset, orientToPath: orientToPath), duration: duration)
+    }
+
+    /// Follows `path` at `speed` points per second, taking as long as the path's length needs.
+    /// A speed of zero or less never moves past the path's start, as in SpriteKit, so the action
+    /// has no ``duration``.
+    static func follow(_ path: Path, asOffset: Bool = true, orientToPath: Bool = true, speed: Float) -> Action {
+        let follow = FollowPath(path)
+        let seconds = speed > 0 ? Double(follow.length / speed) : .infinity
+        return Action(.follow(follow, asOffset: asOffset, orientToPath: orientToPath), seconds: seconds)
     }
 
     static func rotate(by radians: Float, duration: Duration) -> Action {
@@ -423,6 +447,99 @@ public extension Action {
 
     static func repeatForever(_ action: Action) -> Action {
         Action(.repeat(action, count: nil), seconds: .infinity)
+    }
+}
+
+/// A path's first subpath as straight segments, measured along its length, for following.
+struct FollowPath: Sendable {
+
+    /// The points to pass through, in order; one alone for a path that only moves.
+    let points: [Vector2]
+
+    /// The distance along the path to each point.
+    let distances: [Float]
+
+    var length: Float { distances.last ?? 0 }
+
+    init(_ path: Path) {
+        var points: [Vector2] = []
+        var current = Vector2.zero, start = Vector2.zero
+        var moved: Vector2?
+        func begin() { if points.isEmpty { points = [current] } }
+        // Curves are cut finely enough that the direction along them matches SpriteKit's.
+        func steps(_ controls: [Vector2]) -> Int {
+            var length: Float = 0
+            for (from, to) in zip(controls, controls.dropFirst()) { length += ((to - from) * (to - from)).sum().squareRoot() }
+            return length.isFinite ? min(max(Int((length * 2).rounded(.up)), 16), 4096) : 16
+        }
+        elements: for element in path.elements {
+            switch element {
+            case let .move(point):
+                if points.count > 1 { break elements }
+                points = []
+                current = point
+                start = point
+                moved = point
+            case let .line(point):
+                begin()
+                points.append(point)
+                current = point
+            case let .quadCurve(point, control):
+                begin()
+                let count = steps([current, control, point])
+                for step in 1 ... count {
+                    let t = Float(step) / Float(count), u = 1 - t
+                    points.append(current * (u * u) + control * (2 * u * t) + point * (t * t))
+                }
+                current = point
+            case let .curve(point, control1, control2):
+                begin()
+                let count = steps([current, control1, control2, point])
+                for step in 1 ... count {
+                    let t = Float(step) / Float(count), u = 1 - t
+                    points.append(current * (u * u * u) + control1 * (3 * u * u * t) + control2 * (3 * u * t * t)
+                        + point * (t * t * t))
+                }
+                current = point
+            case .close:
+                if points.count > 1 {
+                    if points.last != start { points.append(start) }
+                    break elements
+                }
+                points = []
+                current = start
+            }
+        }
+        if points.count < 2 { points = moved.map { [$0] } ?? [] }
+        var distances: [Float] = points.isEmpty ? [] : [0]
+        for (from, to) in zip(points, points.dropFirst()) {
+            distances.append(distances[distances.count - 1] + ((to - from) * (to - from)).sum().squareRoot())
+        }
+        self.points = points
+        self.distances = distances
+    }
+
+    /// The point `distance` along the path, and the direction of the segment it's on: the
+    /// earlier one at a corner, and none on a path without length.
+    func point(at distance: Float) -> (point: Vector2, direction: Vector2?)? {
+        guard let first = points.first else { return nil }
+        guard length > 0 else { return (first, nil) }
+        let target = min(max(distance, 0), length)
+        // The first point at or past the distance, after the start.
+        var low = 1, high = points.count - 1
+        while low < high {
+            let middle = (low + high) / 2
+            if distances[middle] < target { low = middle + 1 } else { high = middle }
+        }
+        // Segments without length have no direction: use the one with length that reaches the point.
+        var index = low
+        while distances[index] == distances[index - 1] {
+            index += distances[index] == 0 ? 1 : -1
+        }
+        let span = distances[index] - distances[index - 1]
+        let fraction = min(max((target - distances[index - 1]) / span, 0), 1)
+        let from = points[index - 1], to = points[index]
+        return (from + (to - from) * fraction, to - from)
     }
 }
 

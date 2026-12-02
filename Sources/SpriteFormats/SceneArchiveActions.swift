@@ -329,6 +329,11 @@ struct ArchiveActionDecoder {
             }
             deferred = .runOnChild(try decode(child), childName)
             action = .wait(for: .zero)
+        case "SKFollowPath":
+            // A reversed follow is archived with its path forwards, and SpriteKit plays it forwards.
+            let path = try graph.isNull(fields["_cgPath"]) ? Path() : try graph.archivedPath(fields["_cgPath"])
+            action = .follow(path, asOffset: try flag("_isOffset", true), orientToPath: try flag("_orient", true),
+                             duration: duration)
         case "SKWait": action = .wait(for: duration)
         case "SKHide", "SKRemove":
             guard seconds == 0 else { throw SceneArchiveError.unsupported("Retimed instantaneous action") }

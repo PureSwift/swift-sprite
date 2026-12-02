@@ -650,7 +650,8 @@ import SpriteCore
         let eased = Node()
         eased.run(.moveTo(x: 100, duration: .seconds(1)).timingMode(.easeIn))
         step(eased, seconds: 0.5)
-        #expect(approx(eased.position.x, 25))
+        // SpriteKit's ease-in, t²(2 − t), is 37.5% of the way at half time.
+        #expect(approx(eased.position.x, 37.5))
         step(eased, seconds: 0.5)
         #expect(approx(eased.position.x, 100))
 
@@ -660,6 +661,19 @@ import SpriteCore
         fast.run(action)
         step(fast, seconds: 0.5)
         #expect(approx(fast.position.x, 50))
+    }
+
+    @Test func timingCurvesMatchSpriteKit() {
+        // Measured from SKAction.moveBy at a quarter, half and three quarters of its duration.
+        let measured: [(Action.TimingMode, [Double])] = [
+            (.easeIn, [0.109375, 0.375, 0.703125]),
+            (.easeOut, [0.296875, 0.625, 0.890625]),
+            (.easeInEaseOut, [0.15625, 0.5, 0.84375]),
+        ]
+        for (mode, values) in measured {
+            #expect(zip([0.25, 0.5, 0.75], values).allSatisfy { abs(mode.apply($0) - $1) < 1e-9 })
+            #expect(mode.apply(0) == 0 && mode.apply(1) == 1)
+        }
     }
 
     @Test func nodeSpeedAndPauseAffectDescendants() {

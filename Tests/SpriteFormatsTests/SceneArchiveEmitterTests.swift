@@ -189,9 +189,11 @@ import SpriteGraph
 
     @Test func rejectsUnsupportedEmitterFeatures() throws {
         let graph = try graph()
-        for key in ["_particleAction", "_particleColorSequence", "_particleSpeedSequence"] {
+        for key in ["_particleColorSequence", "_particleSpeedSequence"] {
             #expect(throws: SceneArchiveError.self) { try ArchiveEmitter([key: .string("unsupported")], graph: graph) }
         }
+        // SpriteKit doesn't run particle actions, so an emitter with one loads; the scene notes it.
+        #expect(throws: Never.self) { try ArchiveEmitter(["_particleAction": .string("unrun")], graph: graph) }
         for key in ["_fieldBitMask", "_emissionDistance"] {
             #expect(throws: SceneArchiveError.self) { try ArchiveEmitter([key: .number(1)], graph: graph) }
         }

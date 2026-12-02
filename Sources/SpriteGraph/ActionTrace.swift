@@ -18,6 +18,7 @@ extension Action: CustomStringConvertible {
         let time = seconds.isFinite ? " \(seconds)s" : ""
         switch kind {
         case .move, .moveTo: return "move" + time
+        case .follow: return "follow" + time
         case .rotate, .rotateTo: return "rotate" + time
         case .scale, .scaleTo, .scaleToSize: return "scale" + time
         case .fade, .fadeTo: return "fade" + time

@@ -2003,3 +2003,60 @@ func writeEmitterColorFixture() throws {
     }
 }
 try writeEmitterColorFixture()
+
+// Sprites following paths: an offset path that turns them, an absolute curve, a closed
+// rectangle, a cubic at a set speed, an eased path, a reversed path (archived forwards), and an
+// ellipse forever. The emitter's particle action is one SpriteKit never runs.
+func writeFollowPathFixture() throws {
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.backgroundColor = NSColor(white: 0.15, alpha: 1)
+    func arrow(_ name: String, _ color: NSColor, at point: CGPoint, running action: SKAction) {
+        let sprite = SKSpriteNode(color: color, size: CGSize(width: 24, height: 48))
+        sprite.name = name
+        sprite.position = point
+        let tip = SKSpriteNode(color: .white, size: CGSize(width: 24, height: 12))
+        tip.position = CGPoint(x: 0, y: 18)
+        sprite.addChild(tip)
+        sprite.run(action)
+        scene.addChild(sprite)
+    }
+    let ell = CGMutablePath()
+    ell.move(to: .zero)
+    ell.addLine(to: CGPoint(x: 200, y: 0))
+    ell.addLine(to: CGPoint(x: 200, y: 200))
+    arrow("ell", .red, at: CGPoint(x: 80, y: 80), running: .follow(ell, asOffset: true, orientToPath: true, duration: 2))
+    let curve = CGMutablePath()
+    curve.move(to: CGPoint(x: 380, y: 80))
+    curve.addQuadCurve(to: CGPoint(x: 580, y: 80), control: CGPoint(x: 380, y: 380))
+    arrow("curve", .green, at: .zero, running: .follow(curve, asOffset: false, orientToPath: true, duration: 1.5))
+    let box = CGPath(rect: CGRect(x: 0, y: 0, width: 160, height: 100), transform: nil)
+    arrow("box", .blue, at: CGPoint(x: 680, y: 80), running: .follow(box, asOffset: true, orientToPath: false, duration: 3))
+    let cubic = CGMutablePath()
+    cubic.move(to: .zero)
+    cubic.addCurve(to: CGPoint(x: 240, y: 0), control1: CGPoint(x: 0, y: 200), control2: CGPoint(x: 240, y: 200))
+    arrow("cubic", .yellow, at: CGPoint(x: 80, y: 380), running: .follow(cubic, speed: 120))
+    let eased = SKAction.follow(ell, asOffset: true, orientToPath: true, duration: 2)
+    eased.timingMode = .easeInEaseOut
+    arrow("eased", .orange, at: CGPoint(x: 400, y: 380), running: eased)
+    let line = CGMutablePath()
+    line.move(to: CGPoint(x: 20, y: 0))
+    line.addLine(to: CGPoint(x: 20, y: -150))
+    arrow("reversed", .purple, at: CGPoint(x: 660, y: 560),
+          running: SKAction.follow(line, asOffset: true, orientToPath: true, duration: 1).reversed())
+    let ellipse = CGPath(ellipseIn: CGRect(x: -60, y: -40, width: 120, height: 80), transform: nil)
+    arrow("orbit", .cyan, at: CGPoint(x: 860, y: 420),
+          running: .repeatForever(.follow(ellipse, asOffset: true, orientToPath: true, duration: 2)))
+    let emitter = SKEmitterNode()
+    emitter.name = "sparks"
+    emitter.position = CGPoint(x: 480, y: 600)
+    emitter.particleBirthRate = 10
+    emitter.particleLifetime = 1
+    emitter.particleAction = .moveBy(x: 0, y: -100, duration: 1)
+    scene.addChild(emitter)
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: directory.appendingPathComponent("follow-actions." + suffix))
+    }
+}
+try writeFollowPathFixture()

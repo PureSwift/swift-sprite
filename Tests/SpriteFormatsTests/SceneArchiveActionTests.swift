@@ -279,7 +279,8 @@ import SpriteGraph
         #expect(try node("forever").position == [10, 0])
         #expect(try node("hide").isHidden && !node("unhide").isHidden)
         #expect(try node("remove").parent == nil)
-        #expect(try node("unkeyed").position == [5, 0])
+        // SpriteKit's ease-in is 37.5% of the way at half time.
+        #expect(try node("unkeyed").position == [7.5, 0])
         #expect(independent.children.first?.position == .zero)
         scene.advance(by: .seconds(2))
         #expect(try node("move").position == [12, 24])
@@ -763,5 +764,30 @@ import SpriteGraph
             var decoder = ArchiveActionDecoder(graph: graph)
             #expect(throws: SceneArchiveError.self) { try decoder.actions(fields) }
         }
+    }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresFollowPaths(format: String) throws {
+        let archive = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("SceneArchives/follow-actions." + format)))
+        let scene = try #require(archive.makeNode() as? Scene)
+        // SpriteKit never runs particle actions, so the emitter's is noted and left out.
+        #expect(archive.diagnostics.map { String($0.drop { $0 != ":" }.dropFirst(2)) }
+            == ["particle action is not run, as SpriteKit doesn't run particle actions."])
+        func near(_ a: Vector2, _ b: Vector2) -> Bool { abs(a.x - b.x) < 0.01 && abs(a.y - b.y) < 0.01 }
+        let ell = try #require(scene.childNode(withName: "ell")), curve = try #require(scene.childNode(withName: "curve"))
+        let box = try #require(scene.childNode(withName: "box")), orbit = try #require(scene.childNode(withName: "orbit"))
+        let reversed = try #require(scene.childNode(withName: "reversed"))
+        for _ in 0 ..< 60 { scene.advance(by: .seconds(1.0 / 60)) }
+        // Offset from the start, turned along the path.
+        #expect(near(ell.position, [280, 80]) && abs(ell.zRotation + .pi / 2) < 1e-5)
+        // Unturned around the closed rectangle: a third of the way along its 520 points.
+        #expect(abs(box.position.x - 840) < 0.01 && abs(box.position.y - (80 + 520.0 / 3 - 160)) < 0.01 && box.zRotation == 0)
+        // The reversed path is archived forwards, and plays forwards as in SpriteKit.
+        #expect(near(reversed.position, [680, 410]) && abs(reversed.zRotation + .pi) < 1e-5)
+        for _ in 0 ..< 60 { scene.advance(by: .seconds(1.0 / 60)) }
+        // Positions in the scene, at the end of the curve.
+        #expect(near(curve.position, [580, 80]) && !curve.hasActions)
+        #expect(near(ell.position, [280, 280]) && !ell.hasActions)
+        #expect(orbit.hasActions)
     }
 }

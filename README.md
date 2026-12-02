@@ -374,6 +374,37 @@ As measured from SpriteKit:
 A fixture of warped sprites, one of them in the middle of a warp action, matches SpriteKit to
 a mean channel difference of 0.05. A warp takes the place of a sprite's `centerRect` slicing.
 
+### Following paths
+
+`Action.follow` moves a node along a `Path`, like `SKAction.follow`:
+
+```swift
+var route = Path()
+route.move(to: .zero)
+route.addQuadCurve(to: [300, 0], control: [150, 200])
+boat.run(.follow(route, duration: .seconds(3)))           // offset from the boat, turning it
+gull.run(.follow(route, asOffset: false, orientToPath: false, speed: 120))
+```
+
+As measured from SpriteKit:
+- The node moves at an even pace along the path's length, curves included.
+- Only the first subpath is followed, with its closing segment when it's closed.
+- With `asOffset` (the default), the path's points are added to the node's position when the
+  action starts, so a path that doesn't start at the origin first moves the node to its start,
+  and each repetition starts from where the last one ended. Otherwise the points are positions
+  in the parent.
+- With `orientToPath` (the default), the node turns so its positive y-axis points along the
+  path, once the action is under way. At a corner, the earlier segment's direction holds.
+- `follow(_:speed:)` takes the path's length over the speed; a speed of zero or less never
+  moves past the start, so the action has no duration.
+- Timing modes and action speed apply as they do to other actions.
+
+SpriteKit crashes on an empty path; here it's a wait. A fixture of sprites following lines,
+curves, a closed rectangle, an eased path and an orbit matches SpriteKit to a mean channel
+difference of at most 0.08 over 200 frames. Along SpriteKit's own curves, positions are within
+0.2 points and rotations within 0.005 radians; at its end, SpriteKit can stop a fraction of a
+point short of a cubic curve's last point, where this engine reaches it.
+
 ### Effect nodes
 
 An `EffectNode` draws its children into an offscreen image, then draws that image with its
@@ -681,9 +712,10 @@ fixtures cover binary/XML decoding and simulation without requiring SpriteKit at
 Archived actions support relative/absolute movement (including single-axis movement),
 color-and-blend or blend-only colorization,
 Z rotation, two-axis scaling, single-axis absolute scaling, scaling sprites to a display size, absolute/relative sprite resizing (including independent width/height targets), fading, node-speed changes, waits, hide/unhide, removal, sequences, groups,
-finite repeats, repeat-forever, relative and root-relative child-path action dispatch with current/parent traversal, `SKAnimate` texture flipbooks and instantaneous texture replacement, and `SKPlaySound` callbacks. The ordered action list and keys are restored without
+finite repeats, repeat-forever, `SKFollowPath` paths, relative and root-relative child-path action dispatch with current/parent traversal, `SKAnimate` texture flipbooks and instantaneous texture replacement, and `SKPlaySound` callbacks. The ordered action list and keys are restored without
 duplicating keyed actions. Each `makeNode()` creates independent playback state, and
-standard timing modes use the engine's easing curves. Size-based scaling resolves the
+standard timing modes follow SpriteKit's measured curves: ease-in is `t²(2 − t)`, ease-out
+mirrors it as `1 − (1 − t)²(1 + t)`, and ease-in-ease-out is `t²(3 − 2t)`. Size-based scaling resolves the
 sprite's base size when playback starts; zero-sized dimensions retain their scale,
 and nonsprite nodes are unaffected.
 
@@ -723,9 +755,11 @@ standard error, e.g. `sprite: hero runs sequence [move 2.0s, wait 0.5s, block] a
 Actions start from their archived descriptions. Reversed relative movement, Z rotation,
 resizing, two-axis scaling, and relative speed changes use the reversed deltas or reciprocal factors stored
 by SpriteKit. The fixture SDK resets reversed speed-action duration to zero; playback
-honors the stored duration, including explicitly assigned durations. Reversed sequences and groups retain their archived child order. Other reversed actions, detectable partially
+honors the stored duration, including explicitly assigned durations. Reversed sequences and groups retain their archived child order.
+A reversed follow-path action is archived with its path forwards, and SpriteKit plays it
+forwards when loaded, as this importer does. Other reversed actions, detectable partially
 executed state, retimed composites/flipbooks, single-axis relative scaling,
-paths, archived executable callbacks, and custom classes are unsupported. Native fixtures
+archived executable callbacks, and custom classes are unsupported. Native fixtures
 do not encode node or action speed; omitted runtime state cannot be recovered. Node speed and
 pause settings still apply. Speed actions animate an absolute speed or multiply the
 starting speed; they advance using the node's current inherited speed each frame.
@@ -853,8 +887,11 @@ past it, so a channel of 0.3 draws as 76/255 and a red pushed past 1 wraps to da
 Particle Z ranges and speeds change nothing in SpriteKit, which draws every particle
 at the emitter's particle Z, so they're read and ignored.
 
-Particle actions, speed/rotation keyframes, fields, and emission distance are
-currently unsupported. Imported emitters start with no live particles and retain the
+SpriteKit doesn't run particle actions: as measured in a running `SKView`, a particle's
+movement, rotation, scale, alpha, color, size and texture stay as the emitter set them, whatever
+the action. An archived particle action is left out and noted in `diagnostics`.
+
+Speed/rotation keyframes, fields, and emission distance are currently unsupported. Imported emitters start with no live particles and retain the
 engine's 10,000-live-particle cap; simulation is not intended to reproduce SpriteKit's
 random particle stream exactly.
 
@@ -1024,10 +1061,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 71 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 72 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, tile layouts, emitter colors, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, tile layouts, emitter colors, follow paths, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.
