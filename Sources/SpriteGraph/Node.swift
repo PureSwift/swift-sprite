@@ -48,6 +48,10 @@ open class Node {
     /// Multiplier applied to actions on this node and its descendants.
     public var speed: Float = 1
 
+    /// Values the app keeps with the node, as `SKNode.userData` holds them; `nil` until set.
+    /// Scene archives restore the user data the Scene Editor saved.
+    public var userData: [String: UserDataValue]?
+
     /// Limits on this node's position and rotation, applied in order each frame after actions
     /// and physics.
     public var constraints: [Constraint] = []

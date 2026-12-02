@@ -25,6 +25,10 @@ import HarfBuzzSwift
         #expect(font.size == 32)
         #expect(font.baseline > 24 && font.baseline < 40)
         #expect(font.lineHeight > font.baseline)
+        // The ascent, descent and line gap make the line.
+        #expect(font.descent > 4 && font.descent < 12)
+        #expect(font.lineHeight >= font.baseline + font.descent - 0.001)
+        #expect(font.makeFont(texture: Texture(id: TextureID(rawValue: 1), textureSize: [1, 1])).descent == font.descent)
         // The subset maps printable ASCII only.
         #expect(font.glyphs.count == 95)
         #expect(font.glyphs["é"] == nil)

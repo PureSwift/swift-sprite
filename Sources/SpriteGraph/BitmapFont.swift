@@ -49,6 +49,10 @@ public struct BitmapFont: Sendable {
     /// Distance from the top of a line to its baseline, in font pixels.
     public var baseline: Float
 
+    /// Distance from the baseline to the bottom of the font's lowest glyphs, in font pixels. The
+    /// rest of ``lineHeight`` is the font's line gap.
+    public var descent: Float
+
     /// Nominal size in font pixels that corresponds to ``Label/fontSize``.
     public var size: Float
 
@@ -66,6 +70,7 @@ public struct BitmapFont: Sendable {
         glyphs: [Character: Glyph],
         lineHeight: Float,
         baseline: Float,
+        descent: Float? = nil,
         size: Float? = nil,
         kerning: [KerningPair: Float] = [:],
         distanceFieldSmoothing: Float? = nil,
@@ -75,6 +80,7 @@ public struct BitmapFont: Sendable {
         self.glyphs = glyphs
         self.lineHeight = lineHeight
         self.baseline = baseline
+        self.descent = descent ?? lineHeight - baseline
         self.size = size ?? lineHeight
         self.kerning = kerning
         self.distanceFieldSmoothing = distanceFieldSmoothing

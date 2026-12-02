@@ -400,6 +400,35 @@ for name in atlasDirectories.keys.sorted() {
         decodedAtlases[name] = try await SpriteKitAtlas.decode(at: directory)
     }
 }
+// Like SpriteKit's from its bundle, atlases the scene names that weren't given with --atlas are
+// found as Name.atlasc or Name.atlas in the scene's folder or up to three parent folders, or in
+// folders directly inside them. They're decoded before the window opens, as given ones are:
+// awaiting once SDL's OpenGL renderer exists leaves its frames black on Linux.
+if !arguments.contains("--tmx"), let option = arguments.firstIndex(of: "--sks"), arguments.indices.contains(option + 1),
+   let sceneData = try? Data(contentsOf: URL(fileURLWithPath: arguments[option + 1])),
+   let sceneArchive = try? SpriteKitSceneArchive.decode(sceneData, customNodeClasses: nodeClassMappings) {
+    var folders: [URL] = []
+    var folder = URL(fileURLWithPath: arguments[option + 1]).deletingLastPathComponent()
+    for _ in 0..<4 {
+        folders.append(folder)
+        folder = folder.deletingLastPathComponent()
+    }
+    let searched = folders.flatMap { folder in
+        [folder] + ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+    for atlasName in sceneArchive.atlasNames {
+        let atlasURL = URL(fileURLWithPath: atlasName)
+        let name = ["atlas", "atlasc"].contains(atlasURL.pathExtension)
+            ? atlasURL.deletingPathExtension().lastPathComponent : atlasURL.lastPathComponent
+        guard decodedAtlases[name] == nil else { continue }
+        let candidates = searched.flatMap { [$0.appendingPathComponent(name + ".atlasc"), $0.appendingPathComponent(name + ".atlas")] }
+        if let directory = candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) }) {
+            decodedAtlases[name] = try await SpriteKitAtlas.decode(at: directory)
+        }
+    }
+}
 var uploadedAtlases: [ViewerAtlasKey: [TextureAtlas]] = [:]
 // Custom shaders run only in SDL's OpenGL renderer, so scenes with them open there.
 let drawsShaders: Bool = {
@@ -498,10 +527,15 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
             }, recursive: false)
             fontCatalog = FontCatalog([projectFonts, try FontCatalog(directories: FontCatalog.systemDirectories)])
         }
-        let font: BitmapFont
+        var font: BitmapFont
         if let face = fontCatalog?.face(named: name) {
             font = try BitmapFont.rasterized(path: face.path, faceIndex: face.index,
                 pixelSize: labelFontSizes[name] ?? 32, backend: backend)
+            // As measured from SpriteKit, AppKit spaces lines of its legacy Mac fonts at 1.2 times
+            // their ascent and descent, whatever their tables say.
+            if ["Helvetica", "Times", "Courier", "Palatino"].contains(face.familyName) {
+                font.lineHeight = 1.2 * (font.baseline + font.descent)
+            }
         } else {
             if debugFont == nil { debugFont = try BitmapFont.debug(backend: backend) }
             print("Font \(name.isEmpty ? "(unnamed)" : name) not found; using the built-in bitmap font.")
@@ -574,12 +608,15 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
             missingImages[reference.filtering] = texture
             return texture
         }
+        if let image = reference.image {
+            return try backend.makeTexture(image, filtering: reference.filtering)
+        }
         if let atlasName = reference.atlasName {
             let atlasURL = URL(fileURLWithPath: atlasName)
             let name = ["atlas", "atlasc"].contains(atlasURL.pathExtension)
                 ? atlasURL.deletingPathExtension().lastPathComponent : atlasURL.lastPathComponent
             guard let decoded = decodedAtlases[name] else {
-                return try missing("Atlas \(atlasName) not found; drawing placeholders. Supply it with --atlas.")
+                return try missing("Atlas \(atlasName) not found beside the scene; drawing placeholders. Supply it with --atlas.")
             }
             let key = ViewerAtlasKey(name: name, filtering: reference.filtering)
             if uploadedAtlases[key] == nil {

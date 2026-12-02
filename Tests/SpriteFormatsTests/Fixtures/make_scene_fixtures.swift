@@ -1679,3 +1679,180 @@ func writeShapeFixture() throws {
     }
 }
 try writeShapeFixture()
+
+// Textures SpriteKit archives without a file: one made from an image, whose pixels the archive
+// keeps, and entries of a compiled atlas that the atlas trims and rotates.
+func writeTextureFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Textures")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    // SKTextureAtlas(named:) looks in the main bundle, which for a script is the toolchain.
+    let atlases = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("SpriteKit")
+    class FixtureBundle: NSObject {
+        nonisolated(unsafe) static var url: URL?
+        @objc class func fixtureBundle() -> Bundle { Bundle(url: url!)! }
+    }
+    FixtureBundle.url = atlases
+    method_exchangeImplementations(class_getClassMethod(Bundle.self, #selector(getter: Bundle.main))!,
+        class_getClassMethod(FixtureBundle.self, #selector(FixtureBundle.fixtureBundle))!)
+    defer {
+        method_exchangeImplementations(class_getClassMethod(Bundle.self, #selector(getter: Bundle.main))!,
+            class_getClassMethod(FixtureBundle.self, #selector(FixtureBundle.fixtureBundle))!)
+    }
+    let atlas = SKTextureAtlas(named: "sample")
+    var loaded = false
+    atlas.preload { loaded = true }
+    while !loaded { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    // A 12 by 8 image: a gradient across, a half transparent band along the top, and a red
+    // corner at the bottom left.
+    let context = CGContext(data: nil, width: 12, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    for x in 0 ..< 12 {
+        context.setFillColor(CGColor(srgbRed: CGFloat(x) / 11, green: 0.6, blue: 1 - CGFloat(x) / 11, alpha: 1))
+        context.fill(CGRect(x: x, y: 0, width: 1, height: 6))
+        context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.5))
+        context.fill(CGRect(x: x, y: 6, width: 1, height: 2))
+    }
+    context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+    let pixelated = SKTexture(cgImage: context.makeImage()!)
+    pixelated.filteringMode = .nearest
+    // Pixel data runs from the bottom row: a 4 by 2 image, opaque green below, clear blue above.
+    let data = Data([0, 255, 0, 255, 0, 200, 0, 255, 0, 150, 0, 255, 0, 100, 0, 255,
+                     0, 0, 128, 128, 0, 0, 96, 128, 0, 0, 64, 128, 0, 0, 32, 128])
+    let raw = SKTexture(data: data, size: CGSize(width: 4, height: 2))
+    raw.filteringMode = .nearest
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.15, alpha: 1)
+    let sprites: [(String, SKTexture, CGSize, CGPoint)] = [
+        ("pixelated", pixelated, CGSize(width: 240, height: 160), CGPoint(x: 180, y: 460)),
+        ("raw", raw, CGSize(width: 160, height: 80), CGPoint(x: 480, y: 460)),
+        ("smooth", SKTexture(cgImage: context.makeImage()!), CGSize(width: 180, height: 120), CGPoint(x: 760, y: 460)),
+        ("corner", atlas.textureNamed("corner"), CGSize(width: 128, height: 128), CGPoint(x: 160, y: 180)),
+        ("tall", atlas.textureNamed("tall"), CGSize(width: 48, height: 192), CGPoint(x: 400, y: 180)),
+        ("wide", atlas.textureNamed("wide"), CGSize(width: 240, height: 120), CGPoint(x: 680, y: 180)),
+    ]
+    for (name, texture, size, position) in sprites {
+        let sprite = SKSpriteNode(texture: texture, size: size)
+        sprite.name = name
+        sprite.position = position
+        scene.addChild(sprite)
+    }
+    // The atlas page's path is this machine's; keep only its name.
+    var plist = try tilePlist(scene)
+    plist["$objects"] = (plist["$objects"] as! [Any]).map { object in
+        guard let path = object as? String, path.hasSuffix("sample.atlasc/sample.1.png") else { return object }
+        return "sample.1.png"
+    }
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("textures." + suffix))
+    }
+}
+try writeTextureFixture()
+
+// Labels with attributed text: runs in their own fonts, sizes, colors and kerning, paragraph
+// styles over several lines, a tinted label, and a long hidden run.
+func writeAttributedLabelFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Labels")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    func runs(_ parts: [(String, String, CGFloat, NSColor)], _ extra: [NSAttributedString.Key: Any] = [:]) -> NSMutableAttributedString {
+        let text = NSMutableAttributedString()
+        for (string, font, size, color) in parts {
+            var attributes: [NSAttributedString.Key: Any] = [.font: NSFont(name: font, size: size)!, .foregroundColor: color]
+            attributes.merge(extra) { $1 }
+            text.append(NSAttributedString(string: string, attributes: attributes))
+        }
+        return text
+    }
+    let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+    let orange = NSColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1)
+    let cyan = NSColor(srgbRed: 0, green: 1, blue: 1, alpha: 1)
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(srgbRed: 0.1, green: 0.1, blue: 0.2, alpha: 1)
+    func add(_ name: String, _ text: NSAttributedString, at point: CGPoint, lines: Int = 1,
+             _ horizontal: SKLabelHorizontalAlignmentMode = .left, _ vertical: SKLabelVerticalAlignmentMode = .baseline) -> SKLabelNode {
+        let label = SKLabelNode(attributedText: text)
+        label.name = name
+        label.position = point
+        label.numberOfLines = lines
+        label.horizontalAlignmentMode = horizontal
+        label.verticalAlignmentMode = vertical
+        scene.addChild(label)
+        return label
+    }
+    _ = add("mixed", runs([("Big", "Menlo-Regular", 48, orange), ("small", "Menlo-Regular", 20, cyan),
+        ("Mid", "Helvetica", 32, white)]), at: CGPoint(x: 40, y: 540))
+    _ = add("centered", runs([("Top", "Menlo-Regular", 40, white), ("mid", "Helvetica", 24, cyan)]),
+        at: CGPoint(x: 720, y: 560), .center, .center)
+    let kerned = runs([("Kern", "Menlo-Regular", 32, white)], [.kern: 8])
+    kerned.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 0, length: 2))
+    _ = add("kerned", kerned, at: CGPoint(x: 40, y: 420))
+    _ = add("green", runs([("Green", "Helvetica", 30, NSColor(srgbRed: 0.2, green: 0.9, blue: 0.3, alpha: 1))]),
+        at: CGPoint(x: 920, y: 420), .right, .top)
+    let right = NSMutableParagraphStyle()
+    right.alignment = .right
+    right.lineSpacing = 6
+    _ = add("paragraph", runs([("Café au lait\nand ", "Menlo-Regular", 26, white), ("more", "Helvetica", 34, orange)],
+        [.paragraphStyle: right]), at: CGPoint(x: 40, y: 200), lines: 0)
+    let center = NSMutableParagraphStyle()
+    center.alignment = .center
+    _ = add("stacked", runs([("One line\n", "Menlo-Regular", 22, cyan), ("two", "Menlo-Regular", 40, white)],
+        [.paragraphStyle: center]), at: CGPoint(x: 480, y: 200), lines: 0, .center, .top)
+    let tinted = add("tinted", runs([("Tinted", "Menlo-Regular", 36, NSColor(srgbRed: 0.5, green: 1, blue: 1, alpha: 1))]),
+        at: CGPoint(x: 700, y: 120))
+    tinted.color = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+    tinted.colorBlendFactor = 0.5
+    let hidden = add("long", runs([(String(repeating: "a", count: 200), "Menlo-Regular", 10, white),
+        ("b", "Helvetica", 10, white)]), at: CGPoint(x: 0, y: 0))
+    hidden.isHidden = true
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("attributed." + suffix))
+    }
+}
+try writeAttributedLabelFixture()
+
+// Nodes with user data of every kind the Scene Editor saves (booleans, integers, floats,
+// strings and colors) and others an app can keep: data, arrays, dictionaries and values user
+// data doesn't hold.
+func writeUserDataFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("UserData")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.userData = ["timeLimit": 45]
+    let fish = SKSpriteNode(color: .orange, size: CGSize(width: 64, height: 32))
+    fish.name = "fish"
+    fish.position = CGPoint(x: 320, y: 320)
+    fish.userData = [
+        "active": false,
+        "caught": true,
+        "life": 10,
+        "speed": 4.5,
+        "kind": "piranha",
+        "tint": NSColor(srgbRed: 1, green: 0.5, blue: 0.25, alpha: 0.75),
+        "shade": NSColor(white: 0.5, alpha: 1),
+        "bytes": Data([1, 2, 255]),
+        "path": [1, "two", ["three": 3.0]] as NSArray,
+        "limits": ["low": -2, "high": 2.5, "named": NSMutableString(string: "mutable")] as NSDictionary,
+        "when": Date(timeIntervalSinceReferenceDate: 0),
+        "gaps": [NSNull(), 1] as NSArray,
+    ]
+    fish.userData![7] = "number key"
+    scene.addChild(fish)
+    let empty = SKNode()
+    empty.name = "empty"
+    empty.userData = [:]
+    scene.addChild(empty)
+    let plain = SKNode()
+    plain.name = "plain"
+    scene.addChild(plain)
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("userdata." + suffix))
+    }
+}
+try writeUserDataFixture()

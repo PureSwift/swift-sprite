@@ -101,10 +101,19 @@ The tutorial scenes' fonts (Helvetica Neue, Chalkduster and Avenir Next) kern th
 `kern` tables, so shaping draws them as before; fonts that kern only in `GPOS`, such as Inter,
 now kern.
 
-A label's `alignsToGlyphBounds` aligns its drawn glyphs instead of its advances and line
-metrics, as `SKLabelNode` does: each line's glyphs start or end a pixel from the origin or
-are centered on it, and the same applies vertically for center, top and bottom alignment.
-Scene archive labels use it.
+A label's `alignsToGlyphBounds` lays text out as `SKLabelNode` does, as measured. On one
+line (`numberOfLines` of 1) it aligns the drawn glyphs instead of advances and line metrics:
+they start or end a pixel from the origin or are centered on it, the same applies vertically
+for center, top and bottom alignment, newlines are dropped and nothing wraps. With more lines
+the text is a block two points wider than its widest line and two points taller than its
+lines, each its font's rounded ascent, descent and line gap tall with its baseline its descent
+above its bottom; the alignment modes place the block, baseline alignment as bottom alignment
+does, and explicit lines aren't limited. Scene archive labels use it.
+
+`attributedText` draws runs of text (`Label.TextRun`) in their own fonts, sizes, colors and
+kerning, multiplied by the label's `color`. Runs share a baseline, and a line is as tall as its
+tallest run, counting the newline that ends it. A run's paragraph `alignment` places its lines
+within a block of several lines, and its `lineSpacing` goes below them.
 
 ### Physics & particles
 
@@ -588,11 +597,31 @@ doesn't archive an effect node's warp. Sprite shaders are restored with their
 uniforms, attributes and each sprite's attribute values, sharing one `Shader` where the archive
 does, and so are emitter, effect node and scene shaders; a shader archived by file name is read through `makeNode`'s `shaderResolver`, and
 `sprite-viewer` finds `.fsh` files in the scene's resource folders. As SpriteKit decodes `vec4`
-uniforms as zero, so does the loader, noting each in `diagnostics`. Filters, attributed
-labels,
-embedded image data, and rotated/trimmed
-textures are unsupported.
-User data is omitted with entries in `diagnostics`.
+uniforms as zero, so does the loader, noting each in `diagnostics`.
+
+Labels with attributed text load as runs with each one's font and size, color, kerning, and
+paragraph alignment and line spacing; text without a font is Helvetica at 12 points, and
+without a color is black, as in SpriteKit. As measured, the runs keep their colors whatever the
+label's font color, multiplied by its `color` as far as its `colorBlendFactor`. Other attributes,
+such as underlines, shadows and other paragraph settings, aren't drawn and are noted in
+`diagnostics`; so are system colors, which draw with the components the archive keeps for them.
+`labelFonts` lists every run's font at the largest size it is used at.
+
+A texture made from an image or from pixel data keeps its pixels in the archive, as an
+uncompressed TIFF; `TIFFDecoder` reads it, and the texture reference carries the image for the
+resolver to upload. SpriteKit keeps neither pixels nor a name for part of such a texture, so
+that fails to load. A texture from an atlas names its atlas and entry, with SpriteKit's own
+trimming and rotation of the entry in its page; the resolver supplies the entry whole and
+upright, and those are ignored. A part of an atlas texture, which SpriteKit measures across its
+whole page, loads as the whole entry. `atlasNames` lists the atlases an archive's textures name.
+
+A node's `userData` holds `UserDataValue`s, and archives restore what the Scene Editor saves:
+booleans, numbers, strings and colors, as well as data, arrays and dictionaries an app keeps
+there. Colors keep the components of their own color space. Integers and floating-point
+numbers are both numbers, as `NSNumber` holds them; `intValue` reads a whole one. Other values,
+such as dates and `NSNull`, and entries whose key isn't a string, are left out and noted in
+`diagnostics`.
+
 Circle, rectangle, convex counterclockwise polygon, and compound physics bodies are restored with
 local centers, mass, friction, restitution, damping, velocity, dynamic/gravity/rotation
 flags, and all 32 bits of collision/contact masks. Scene gravity and simulation speed
@@ -864,7 +893,7 @@ system's fonts, each rasterized at the largest size it is used at. A font that i
 is replaced by the built-in bitmap font, with a message.
 Images that aren't loose files come from `.xcassets` catalogs in the scene's folder or up
 to three parent folders, nearest first, matching the layout of an Xcode project.
-For named atlas textures, supply source or compiled atlas directories explicitly:
+Atlas directories can also be given explicitly, as source or compiled folders:
 
 ```sh
 swift run sprite-viewer --sks scene.sks --atlas Characters.atlas --atlas Backgrounds.atlasc
@@ -872,9 +901,10 @@ swift run sprite-viewer --sks scene.sks --atlas Characters.atlas --atlas Backgro
 
 Each atlas is registered under its folder name without the extension. Duplicate names
 are rejected. Uploads are cached per atlas and filtering mode and shared with referenced
-scenes. Compiled atlas rotation and trim padding are restored by the atlas decoder;
-unsupported rotation or trimming encoded directly on an archived texture still fails.
-Like SpriteKit, the viewer draws a placeholder for a missing atlas or texture entry and
+scenes. Compiled atlas rotation and trim padding are restored by the atlas decoder.
+An atlas the scene names that isn't given with `--atlas` is found as `Name.atlasc` or
+`Name.atlas` in the folders searched for resources or their subfolders, as SpriteKit finds it
+in its bundle. Images the archive holds are drawn from its own pixels. Like SpriteKit, the viewer draws a placeholder for a missing atlas or texture entry and
 names each one once.
 For custom classes the archive doesn't map to a SpriteKit class, repeat
 `--class CustomName=SKNodeClass` as needed:
@@ -971,10 +1001,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 66 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 69 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.
@@ -1055,7 +1085,10 @@ time in single precision, and draws frames an animation swaps in from a compiled
 off, so PestControl's bugs still differ while their later frames show; over 40 frames its mean
 difference averages 2.81, down from 3.86. Two loose CatNap levels
 stretch the missing-image placeholder across the whole scene, which magnifies small offsets.
-Label scenes draw their fonts at the same positions as SpriteKit, within a pixel.
+Label scenes draw their fonts at the same positions as SpriteKit, within a pixel, and so do
+attributed labels and labels of several lines. Font metrics are the face's own, unrounded, as
+Core Text has them; the viewer gives Helvetica, Times, Courier and Palatino lines 1.2 times their
+ascent and descent, as AppKit does for its legacy Mac fonts.
 
 `actool` occasionally rejects the DropCharge asset catalog's app icon set; those 2 scenes
 then can't be compared.

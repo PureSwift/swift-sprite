@@ -98,6 +98,13 @@ def main():
 
         check('warped sprites', scene_options(fixtures / 'Warp/warp.sks'))
         check('shape nodes', scene_options(fixtures / 'Shapes/shapes.sks'))
+        check('attributed labels', scene_options(fixtures / 'Labels/attributed.sks'))
+        check('user data', scene_options(fixtures / 'UserData/userdata.sks'),
+              message='userData entry when (NSDate) is not imported.')
+        # The atlas beside the fixtures is found without --atlas, and image data needs no file.
+        textures = check('archived textures', scene_options(fixtures / 'Textures/textures.sks'))
+        if 'not found' in textures:
+            raise RuntimeError(f'Archived textures must all resolve\n{textures}')
         # Filters need SDL's GPU or OpenGL renderer; the software renderer draws images unfiltered.
         check('filters without shaders', scene_options(fixtures / 'Filters/filters.sks'))
 
@@ -197,7 +204,7 @@ def main():
         for extension in ['atlas', 'atlasc']:
             check(extension, scene_options(scene) + ['--atlas', fixtures / ('SpriteKit/sample.' + extension)])
         check('missing atlas', scene_options(scene),
-              message='Atlas sample not found; drawing placeholders. Supply it with --atlas.')
+              message='Atlas sample not found beside the scene; drawing placeholders. Supply it with --atlas.')
         check('missing atlas argument', scene_options(scene) + ['--atlas'], '--atlas requires')
         check('duplicate atlas name', scene_options(scene) + [
             '--atlas', fixtures / 'SpriteKit/sample.atlas', '--atlas', fixtures / 'SpriteKit/sample.atlasc'],
