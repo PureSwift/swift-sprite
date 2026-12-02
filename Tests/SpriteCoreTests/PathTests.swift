@@ -95,13 +95,32 @@ import Testing
         path.addLine(to: [10, 10])
         // The corner's outside is down and to the right; its cut, 2 points out, fades over the
         // same 0.8 points in and 0.4 points out as the sides.
-        let (positions, coverage) = path.fadingStrokeTriangles(lineWidth: 4, inner: 1.2, outer: 2.4, join: .miter,
+        let (positions, coverage, _) = path.fadingStrokeTriangles(lineWidth: 4, inner: 1.2, outer: 2.4, join: .miter,
                                                                miterLimit: 0.5)
         let bisector = Vector2(1, -1) / Float(2).squareRoot()
         let reach = zip(positions, coverage).map { (($0.0 - [10, 0]) * bisector).sum() }
         #expect(abs((reach.max() ?? 0) - 2.4) < 1e-4)
         let whole = zip(reach, coverage).filter { $0.1 == 1 }.map(\.0)
         #expect(abs((whole.max() ?? 0) - 1.2) < 1e-4)
+    }
+
+    @Test func strokeCoordinatesRunAlongThePath() {
+        var path = Path()
+        path.move(to: [0, 0])
+        path.addLine(to: [30, 0])
+        path.addLine(to: [30, 20])
+        let (positions, _, coordinates) = path.fadingStrokeTriangles(lineWidth: 10, inner: 5, outer: 5, cap: .square)
+        for (position, coordinate) in zip(positions, coordinates) {
+            if position.y < -1e-3 || (position.x < 25 && position.y > -5) {
+                // Along the first segment, square cap included: right side y 0, left side y 1.
+                #expect(abs(coordinate.x - position.x) < 1e-4 && abs(coordinate.y - (position.y + 5) / 10) < 1e-4)
+            } else if position.y > 1e-3, position.x > 25 || position.y > 5 {
+                // The second carries on the distance, and the corner's join takes 30 in a bevel.
+                #expect(abs(coordinate.x - (30 + position.y)) < 1e-4 || abs(coordinate.x - 30) < 1e-4)
+            }
+        }
+        // The square cap reaches half the width before the start.
+        #expect(coordinates.map(\.x).min() == -5 && abs((coordinates.map(\.x).max() ?? 0) - 55) < 1e-4)
     }
 
     @Test func clippingConvexPolygonsKeepsTheOverlap() {
