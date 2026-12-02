@@ -807,4 +807,33 @@ import SpriteGraph
             #expect(fields.map(\.falloff) == [0, 2, 0])
         }
     }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresReachActions(format: String) throws {
+        let archive = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("SceneArchives/reach-actions." + format)))
+        let scene = try #require(archive.makeNode() as? Scene)
+        #expect(archive.diagnostics.isEmpty)
+        let limited = try #require(scene.childNode(withName: "limited"))
+        #expect(limited.reachConstraints == ReachConstraints(lowerAngleLimit: -1, upperAngleLimit: 1))
+        // SpriteKit's joint rotations a quarter of the way through and once done, reaching for the
+        // scene's origin, as SpriteKit archives reaches without their targets.
+        let measured: [(Double, [String: [Float]])] = [
+            (0.75, ["free": [-0.99651, -0.01877, 0.00539], "limited": [-0.5, -0.83725, 0.0029],
+                    "eased": [-0.76493, -0.28974, 0.51291], "speed": [-0.94677, -0.01022, 0.00406]]),
+            (3, ["free": [-1.99303, -0.03755, 0.01078], "limited": [-1, -1.67449, 0.00579],
+                 "eased": [-2.41756, -0.91573, 1.62106], "speed": [-2.87963, -0.03109, 0.01235]]),
+        ]
+        var elapsed = 0.0
+        for (time, arms) in measured {
+            while elapsed < time - 1e-9 {
+                scene.advance(by: .seconds(1.0 / 120))
+                elapsed += 1.0 / 120
+            }
+            for (arm, rotations) in arms {
+                let joints = try [arm, arm + "-1", arm + "-2"].map { try #require(scene.childNode(withName: "//" + $0)) }
+                #expect(zip(joints.map(\.zRotation), rotations).allSatisfy { abs($0 - $1) < 0.001 }, "\(arm) at \(time)")
+            }
+        }
+        #expect(try #require(scene.childNode(withName: "//speed-hand")).hasActions == false)
+    }
 }

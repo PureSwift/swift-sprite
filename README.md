@@ -457,6 +457,39 @@ difference of at most 0.08 over 200 frames. Along SpriteKit's own curves, positi
 0.2 points and rotations within 0.005 radians; at its end, SpriteKit can stop a fraction of a
 point short of a cubic curve's last point, where this engine reaches it.
 
+### Reaching
+
+`Action.reach` bends a chain of nodes so its last node touches a point or another node, like
+`SKAction.reach(to:rootNode:duration:)`. Each ancestor from the node's parent up to the root is
+a joint that turns, and `reachConstraints` keeps a joint's rotation within limits:
+
+```swift
+elbow.reachConstraints = ReachConstraints(lowerAngleLimit: 0, upperAngleLimit: 2.5)
+hand.run(.reach(to: [480, 600], rootNode: shoulder, duration: .seconds(1)))
+hand.run(.reach(to: ball, rootNode: shoulder, velocity: 200))
+```
+
+As measured from SpriteKit:
+- The joints' turns are worked out when the action starts, with the target where it is then,
+  and each joint turns evenly to its end, the shorter way. The reaching node doesn't turn.
+- They're worked out by cyclic coordinate descent: from the node's parent up to the root, each
+  joint turns to point the node at the target. A turn under 0.0045 radians is skipped, and it
+  stops when a pass skips every joint or the node comes within a point of the target, so it can
+  stop short. A target out of reach stretches the chain toward it.
+- Limits apply after each turn. SpriteKit's default limits, a full turn apart, leave a joint free.
+- At a speed, the duration is worked out when the action is made, from the chain down the
+  root's first children: the distance its last node moves over the first seven eighths of its
+  turns, at the speed.
+- Without a root, every ancestor is a joint, but a scene doesn't turn. A root that isn't an
+  ancestor, or is the node itself, turns nothing.
+
+SpriteKit archives reach actions without their targets or roots, so archived ones reach for the
+scene's origin with every ancestor, as they do in SpriteKit. In a fixture of arms reaching, freely,
+with limits, eased and at a speed, every joint is within 0.001 radians of SpriteKit's, and the
+frames match it to a mean channel difference of at most 0.07. In the tests, SpriteKit's solved
+poses for chains of two to four joints are matched within 0.001 radians and its durations at a
+speed within 0.0001 seconds.
+
 ### Effect nodes
 
 An `EffectNode` draws its children into an offscreen image, then draws that image with its
@@ -668,9 +701,7 @@ archives in a reference resolver. An unmapped class loads as the SpriteKit class
 Editor recorded in the node's `_originalClass` field, also reported in `diagnostics`;
 without one it remains unsupported.
 
-Reach constraints (joint angle limits for inverse kinematics) are skipped, since the engine
-has no reach actions; limits other than SpriteKit's unrestricted defaults are reported in
-`diagnostics`. Position, distance, orientation and rotation constraints are restored, including
+Reach constraints (joint angle limits for reach actions) are restored. Position, distance, orientation and rotation constraints are restored, including
 their reference nodes and targets in the archive. Effect nodes are restored with their blend
 mode, whether effects are enabled, and their shader; a scene with effects enabled draws through
 its shader, if it has one, and otherwise as usual.
@@ -764,7 +795,7 @@ fixtures cover binary/XML decoding and simulation without requiring SpriteKit at
 Archived actions support relative/absolute movement (including single-axis movement),
 color-and-blend or blend-only colorization,
 Z rotation, two-axis scaling, single-axis absolute scaling, scaling sprites to a display size, absolute/relative sprite resizing (including independent width/height targets), fading, node-speed changes, waits, hide/unhide, removal, sequences, groups,
-finite repeats, repeat-forever, `SKFollowPath` paths, `SKStrength` and `SKFalloff` field changes, relative and root-relative child-path action dispatch with current/parent traversal, `SKAnimate` texture flipbooks and instantaneous texture replacement, and `SKPlaySound` callbacks. The ordered action list and keys are restored without
+finite repeats, repeat-forever, `SKFollowPath` paths, `SKReach` reaches, `SKStrength` and `SKFalloff` field changes, relative and root-relative child-path action dispatch with current/parent traversal, `SKAnimate` texture flipbooks and instantaneous texture replacement, and `SKPlaySound` callbacks. The ordered action list and keys are restored without
 duplicating keyed actions. Each `makeNode()` creates independent playback state, and
 standard timing modes follow SpriteKit's measured curves: ease-in is `t²(2 − t)`, ease-out
 mirrors it as `1 − (1 − t)²(1 + t)`, and ease-in-ease-out is `t²(3 − 2t)`. Size-based scaling resolves the
@@ -1114,10 +1145,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 74 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 75 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, tile layouts, emitter colors, emitter fields, field actions, follow paths, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, tile layouts, emitter colors, emitter fields, field actions, follow paths, reach actions, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.

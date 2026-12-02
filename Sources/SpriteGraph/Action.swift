@@ -48,6 +48,7 @@ public struct Action: Sendable {
         case move(by: Vector2)
         case moveTo(x: Float?, y: Float?)
         case follow(FollowPath, asOffset: Bool, orientToPath: Bool)
+        case reach(ReachTarget, root: NodeReference?)
         case rotate(by: Float)
         case rotateTo(Float, shortestUnitArc: Bool)
         case scale(by: Vector2)
@@ -257,6 +258,49 @@ public extension Action {
         let follow = FollowPath(path)
         let seconds = speed > 0 ? Double(follow.length / speed) : .infinity
         return Action(.follow(follow, asOffset: asOffset, orientToPath: orientToPath), seconds: seconds)
+    }
+
+    /// Turns the node's ancestors, from its parent up to `rootNode`, so the node touches a point
+    /// in the scene's coordinates, like `SKAction.reach(to:rootNode:duration:)`.
+    ///
+    /// The turns are worked out when the action starts, as SpriteKit does, and each joint turns
+    /// evenly from where it was to where it ends. The node itself doesn't turn. Without a root,
+    /// every ancestor is a joint, though a scene doesn't turn. A root that isn't an ancestor turns
+    /// nothing.
+    static func reach(to point: Vector2, rootNode: Node?, duration: Duration) -> Action {
+        Action(.reach(.point(point), root: rootNode.map(NodeReference.init)), duration: duration)
+    }
+
+    /// Reaches for where `node` is when the action starts.
+    static func reach(to node: Node, rootNode: Node?, duration: Duration) -> Action {
+        Action(.reach(.node(NodeReference(node)), root: rootNode.map(NodeReference.init)), duration: duration)
+    }
+
+    /// Reaches for a point at a speed in points a second, like `SKAction.reach(to:rootNode:velocity:)`.
+    ///
+    /// As in SpriteKit, the duration is worked out now, from the chain down the root's first
+    /// children to its last node and the turns that end would take: it's the distance the end
+    /// moves over the first seven eighths of the turns, at the speed. A speed of zero never gets
+    /// under way, so the action has no duration.
+    @MainActor
+    static func reach(to point: Vector2, rootNode: Node, velocity: Float) -> Action {
+        let end = rootNode.firstDescendantLeaf
+        let solver = ReachSolver(end: end, root: rootNode)
+        let distance = solver.distance(to: solver.solve(toward: point))
+        return Action(.reach(.point(point), root: NodeReference(rootNode)),
+                      seconds: velocity == 0 ? (distance > 0 ? .infinity : 0) : Double(distance / velocity))
+    }
+
+    /// Reaches for where `node` is when the action starts, at a speed in points a second. The
+    /// duration is worked out from where `node` is now.
+    @MainActor
+    static func reach(to node: Node, rootNode: Node, velocity: Float) -> Action {
+        let end = rootNode.firstDescendantLeaf
+        let solver = ReachSolver(end: end, root: rootNode)
+        let target = ReachTarget.node(NodeReference(node))
+        let distance = target.point(in: solver.top).map { solver.distance(to: solver.solve(toward: $0)) } ?? 0
+        return Action(.reach(target, root: NodeReference(rootNode)),
+                      seconds: velocity == 0 ? (distance > 0 ? .infinity : 0) : Double(distance / velocity))
     }
 
     static func rotate(by radians: Float, duration: Duration) -> Action {

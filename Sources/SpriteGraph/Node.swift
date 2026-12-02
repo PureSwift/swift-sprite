@@ -86,6 +86,10 @@ open class Node {
         }
     }
 
+    /// The rotations this node may take as a joint of a reach action, like SpriteKit's
+    /// `reachConstraints`. Without them it may turn any way.
+    public var reachConstraints: ReachConstraints?
+
     /// Scene-space transform last exchanged with ``physicsBody``, to detect direct node moves.
     var physicsSyncedTransform: (position: Vector2, rotation: Float)?
 

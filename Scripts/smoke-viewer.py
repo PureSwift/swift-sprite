@@ -104,6 +104,7 @@ def main():
               message="particle action is not run")
         check('emitter fields', scene_options(fixtures / 'Emitters/fields.sks'))
         check('field actions', scene_options(archives / 'field-actions.sks'))
+        check('reach actions', scene_options(archives / 'reach-actions.sks'))
         check('emitter colors', scene_options(fixtures / 'Emitters/colors.sks'))
         check('user data', scene_options(fixtures / 'UserData/userdata.sks'),
               message='userData entry when (NSDate) is not imported.')

@@ -19,6 +19,7 @@ extension Action: CustomStringConvertible {
         switch kind {
         case .move, .moveTo: return "move" + time
         case .follow: return "follow" + time
+        case .reach: return "reach" + time
         case .rotate, .rotateTo: return "rotate" + time
         case .scale, .scaleTo, .scaleToSize: return "scale" + time
         case .fade, .fadeTo: return "fade" + time
