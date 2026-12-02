@@ -52,6 +52,31 @@ open class ShapeNode: Node {
     /// the line width high, as SpriteKit lays it.
     public var strokeTexture: Texture?
 
+    /// A shader drawing the fill in place of its default shading, like SpriteKit's `fillShader`.
+    /// It reads ``fillColor`` in `v_color_mix`, ``fillTexture`` (or white) in `u_texture`, and the
+    /// path's bounds in `v_tex_coord`, as SpriteKit gives them; `v_path_distance` is one and
+    /// `u_path_length` zero.
+    public var fillShader: Shader?
+
+    /// A shader drawing the stroke in place of its default shading, like SpriteKit's
+    /// `strokeShader`. As measured from SpriteKit, `v_tex_coord` runs along the stroke a line
+    /// width (or a ``strokeTexture`` tile) at a time, without repeating, and across it from 0
+    /// on its right to 1 on its left; `v_path_distance` is the distance along the path and
+    /// `u_path_length` its length; and `v_color_mix` is ``strokeColor`` faded at an antialiased
+    /// stroke's sides.
+    public var strokeShader: Shader?
+
+    /// This node's values for its shaders' attributes, by name.
+    public var attributeValues: [String: ShaderValue] = [:]
+
+    public func setValue(_ value: ShaderValue, forAttribute name: String) {
+        attributeValues[name] = value
+    }
+
+    public func value(forAttribute name: String) -> ShaderValue? {
+        attributeValues[name]
+    }
+
     public init(path: Path = Path()) {
         self.path = path
         super.init()
@@ -84,11 +109,14 @@ open class ShapeNode: Node {
         let bounds = path.isEmpty ? Rect(x: 0, y: 0, width: 1, height: 1) : path.boundingBox
         if fillColor.alpha > 0 {
             let triangles = path.fillTriangles()
-            if let fillTexture {
+            if fillTexture != nil || fillShader != nil {
+                let texture = fillTexture ?? .none
                 let corners = triangles.flatMap { $0 }
-                context.submit(texture: fillTexture, triangles: corners,
-                    texCoords: corners.map { Self.texCoord($0, bounds: bounds, texture: fillTexture) },
-                    color: fillColor, blendMode: blendMode)
+                var shading = fillShader?.shading(attributeValues: attributeValues, time: context.time)
+                shading?.pathDistance = (0, 1)
+                context.submit(texture: texture, triangles: corners,
+                    texCoords: corners.map { Self.texCoord($0, bounds: bounds, texture: texture) },
+                    color: fillColor, blendMode: blendMode, shader: shading.map(SpriteShader.custom) ?? .standard)
             } else {
                 for triangle in triangles {
                     context.submit(polygon: triangle, color: fillColor, blendMode: blendMode)
@@ -100,13 +128,20 @@ open class ShapeNode: Node {
             drawGlow(in: &context)
             return
         }
-        if isAntialiased || strokeTexture != nil {
+        if isAntialiased || strokeTexture != nil || strokeShader != nil {
             drawStrokeTriangles(in: &context)
             return
         }
         for piece in path.strokePolygons(lineWidth: lineWidth, cap: lineCap, join: lineJoin, miterLimit: miterLimit) {
             context.submit(polygon: piece, color: strokeColor, blendMode: blendMode)
         }
+    }
+
+    /// How far along a stroke one tile of `texture` reaches: the line width high across the
+    /// stroke, and as long as the texture's shape makes it.
+    static func tileLength(lineWidth: Float, texture: Texture?) -> Float {
+        guard let size = texture?.size, size.y > 0 else { return lineWidth }
+        return lineWidth * size.x / size.y
     }
 
     /// Where a point of the shape falls in a texture stretched across the path's bounds.
@@ -135,12 +170,21 @@ open class ShapeNode: Node {
         var (positions, coverage, coordinates) = path.fadingStrokeTriangles(lineWidth: lineWidth, inner: ramp.inner,
             outer: ramp.outer, cap: lineCap, join: lineJoin, miterLimit: miterLimit)
         var texCoords = Array(repeating: Vector2.zero, count: positions.count)
-        if let strokeTexture {
+        var shader = SpriteShader.standard
+        if var shading = strokeShader?.shading(attributeValues: attributeValues, time: context.time) {
+            // A shader reads the stroke's coordinates as they are, without repeating; texture
+            // coordinates run down.
+            let tileLength = Self.tileLength(lineWidth: lineWidth, texture: strokeTexture)
+            texCoords = coordinates.map { Vector2(tileLength > 0 ? $0.x / tileLength : 0, 1 - $0.y) }
+            shading.pathLength = path.length()
+            shading.pathDistance = (tileLength, 0)
+            shader = .custom(shading)
+        } else if let strokeTexture {
             (positions, coverage, texCoords) = Self.strokeTexCoords(positions: positions, coverage: coverage,
                 coordinates: coordinates, lineWidth: lineWidth, texture: strokeTexture)
         }
         context.submit(texture: strokeTexture ?? .none, triangles: positions, texCoords: texCoords, color: strokeColor,
-            colors: coverage.map { Color(red: 1, green: 1, blue: 1, alpha: $0) }, blendMode: blendMode)
+            colors: coverage.map { Color(red: 1, green: 1, blue: 1, alpha: $0) }, blendMode: blendMode, shader: shader)
     }
 
     /// Lays `texture` along a stroke as SpriteKit does, measured from it: each tile is the line
@@ -149,8 +193,7 @@ open class ShapeNode: Node {
     /// tile meets the next.
     static func strokeTexCoords(positions: [Vector2], coverage: [Float], coordinates: [Vector2], lineWidth: Float,
                                 texture: Texture) -> ([Vector2], [Float], [Vector2]) {
-        let size = texture.size
-        let tileLength = size.y > 0 ? lineWidth * size.x / size.y : lineWidth
+        let tileLength = tileLength(lineWidth: lineWidth, texture: texture)
         let uv = texture.uvRect
         var outPositions: [Vector2] = [], outCoverage: [Float] = [], outTexCoords: [Vector2] = []
         outPositions.reserveCapacity(positions.count)
@@ -160,9 +203,11 @@ open class ShapeNode: Node {
              a.tile + (b.tile - a.tile) * t)
         }
         for start in stride(from: 0, to: positions.count - 2, by: 3) {
+            // The fading parts show the texture's corner, as SpriteKit's do.
+            let fading = coverage[start ..< start + 3].contains { $0 < 1 }
             let corners: [Corner] = (start ..< start + 3).map { index in
                 (positions[index], coverage[index],
-                 Vector2(tileLength > 0 ? coordinates[index].x / tileLength : 0, coordinates[index].y))
+                 fading ? .zero : Vector2(tileLength > 0 ? coordinates[index].x / tileLength : 0, coordinates[index].y))
             }
             let us = corners.map(\.tile.x)
             // A triangle at one distance, as a join is, lies in a single tile.

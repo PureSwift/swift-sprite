@@ -254,8 +254,10 @@ final class OpenGLShading {
         case let .custom(shading):
             var time = shading.time
             gl.uniform1fv(program.location("u_time"), 1, &time)
-            var pathLength: Float = 0
+            var pathLength = shading.pathLength
             gl.uniform1fv(program.location("u_path_length"), 1, &pathLength)
+            var pathDistance = [shading.pathDistance.scale, shading.pathDistance.offset]
+            gl.uniform2fv(program.location(CustomShaderSource.pathDistanceUniform), 1, &pathDistance)
             let attributes = zip(shading.program.attributes, shading.attributes)
             for (declaration, value) in zip(shading.program.uniforms, shading.uniforms).map({ $0 }) + attributes {
                 setUniform(program.location(declaration.name), value)

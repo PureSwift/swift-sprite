@@ -15,12 +15,16 @@ enum CustomShaderSource {
     /// The pixel row of `gl_FragCoord`, counting down from the top: `x + y * gl_FragCoord.y`.
     static let fragmentRowUniform = "sprite_fragment_row"
 
+    /// Makes `v_path_distance` from the first texture coordinate: `x * coordinate + y`.
+    static let pathDistanceUniform = "sprite_path_distance"
+
     static let vertex = """
         #version 120
         attribute vec2 sprite_position;
         attribute vec4 sprite_color;
         attribute vec2 sprite_texture_coordinate;
         uniform vec4 \(transformUniform);
+        uniform vec2 \(pathDistanceUniform);
         varying vec2 v_tex_coord;
         varying vec4 v_color_mix;
         varying float v_path_distance;
@@ -29,7 +33,7 @@ enum CustomShaderSource {
             // Textures are stored bottom row first, so y runs up as in SpriteKit.
             v_tex_coord = vec2(sprite_texture_coordinate.x, 1.0 - sprite_texture_coordinate.y);
             v_color_mix = vec4(sprite_color.rgb * sprite_color.a, sprite_color.a);
-            v_path_distance = 0.0;
+            v_path_distance = sprite_texture_coordinate.x * \(pathDistanceUniform).x + \(pathDistanceUniform).y;
         }
         """
 

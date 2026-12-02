@@ -232,4 +232,45 @@ import SpriteCore
         #expect(edge.contains { abs($0.texCoord.y) < 1e-4 })
         #expect(edge.allSatisfy { abs($0.texCoord.y) < 1e-4 || $0.texCoord == [0, 1] })
     }
+
+    private func shadings(_ frame: SpriteFrame) -> [CustomShading] {
+        frame.batches.compactMap { if case let .custom(shading) = $0.shader { shading } else { nil } }
+    }
+
+    @Test func fillShadersReadThePathsBoundsAsSpriteKitsDo() throws {
+        let shader = Shader(source: "void main() { gl_FragColor = v_color_mix * a_glow; }",
+                            attributes: [ShaderProgram.Declaration(name: "a_glow", type: .float)])
+        let shape = ShapeNode(rectOf: [40, 20])
+        shape.fillColor = Color(red: 1, green: 0.5, blue: 0.25, alpha: 1)
+        shape.lineWidth = 0
+        shape.fillShader = shader
+        shape.setValue(.float(0.5), forAttribute: "a_glow")
+        let frame = frame(of: shape)
+        let shading = try #require(shadings(frame).first)
+        // A fill's path distance is one, and its path length zero, as SpriteKit gives them.
+        #expect(shading.pathDistance == (0, 1) && shading.pathLength == 0)
+        #expect(shading.attributes == [.float(0.5)])
+        // Texture coordinates span the bounds, y down; the shader reads them y up.
+        #expect(frame.vertices.first { $0.position == [30, 60] }?.texCoord == [0, 1])
+        #expect(frame.vertices.first { $0.position == [70, 40] }?.texCoord == [1, 0])
+    }
+
+    @Test func strokeShadersReadTheStrokeAsSpriteKitsDo() throws {
+        var path = Path()
+        path.move(to: [-25, 0])
+        path.addLine(to: [25, 0])
+        path.addLine(to: [25, 30])
+        let shape = ShapeNode(path: path)
+        shape.lineWidth = 10
+        shape.isAntialiased = false
+        shape.strokeShader = Shader(source: "void main() { gl_FragColor = vec4(v_path_distance / u_path_length); }")
+        let frame = frame(of: shape)
+        let shading = try #require(shadings(frame).first)
+        #expect(shading.pathLength == 80 && shading.pathDistance == (10, 0))
+        // Along the stroke a line width at a time, without repeating; across it from its right
+        // side, y 55 in the frame, to its left. Texture coordinates run down.
+        let end = frame.vertices.filter { abs($0.position.x - 75) < 1e-4 && abs($0.position.y - 55) < 1e-4 }
+        #expect(!end.isEmpty && end.allSatisfy { abs($0.texCoord.x - 5) < 1e-4 && abs($0.texCoord.y - 1) < 1e-4 })
+        #expect(frame.vertices.contains { abs($0.texCoord.x - 8) < 1e-4 })
+    }
 }

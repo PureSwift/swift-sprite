@@ -439,7 +439,7 @@ func runViewer(arguments: [String]) async throws {
               let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[option + 1])),
               let archive = try? SpriteKitSceneArchive.decode(data, customNodeClasses: nodeClassMappings) else { return false }
         return archive.usesShaders
-    }()
+    }() || arguments.contains("--shape-shaders")
     // Screenshots render offscreen at one pixel per point, so output size doesn't depend on the display.
     let window = try SpriteSDL.SDLWindow(title: "sprite-viewer", width: 960, height: 640,
         highPixelDensity: screenshotURL == nil, hidden: screenshotURL != nil,
@@ -747,6 +747,40 @@ func runViewer(arguments: [String]) async throws {
         ring.strokeColor = Color(rgba: 0xFF_E0_B0_FF)
         ring.lineWidth = 3
         scene.addChild(ring)
+    } else if CommandLine.arguments.contains("--shape-shaders") {
+        // Shapes whose shaders draw SpriteKit's inputs to them as colors, from left to right: a
+        // fill's texture coordinates and path distance; a stroke's texture coordinates and path
+        // length; a stroke's path distance; and an antialiased stroke's color.
+        scene = Scene(size: backend.drawableSize)
+        scene.scaleMode = .resizeFill
+        scene.backgroundColor = .black
+        let fill = ShapeNode(path: {
+            var path = Path()
+            path.addRect(Rect(x: 20, y: 20, width: 80, height: 80))
+            return path
+        }())
+        fill.fillColor = .white
+        fill.lineWidth = 0
+        fill.fillShader = Shader(source: "void main() { gl_FragColor = vec4(v_tex_coord, v_path_distance, 1.0); }")
+        scene.addChild(fill)
+        let sources = [
+            "void main() { gl_FragColor = vec4(v_tex_coord.x / 10.0, v_tex_coord.y, u_path_length / 200.0, 1.0); }",
+            "void main() { gl_FragColor = vec4(v_path_distance / 200.0, 0.0, 0.0, 1.0); }",
+            "void main() { gl_FragColor = v_color_mix; }",
+        ]
+        for (index, source) in sources.enumerated() {
+            var path = Path()
+            path.move(to: [20, 30])
+            path.addLine(to: [120, 30])
+            path.addLine(to: [120, 110])
+            let stroke = ShapeNode(path: path)
+            stroke.position = [Float(index + 1) * 200, 0]
+            stroke.lineWidth = 10
+            stroke.isAntialiased = index == 2
+            stroke.strokeColor = index == 2 ? Color(red: 1, green: 0.5, blue: 0.25, alpha: 1) : .white
+            stroke.strokeShader = Shader(source: source)
+            scene.addChild(stroke)
+        }
     } else {
         scene = DemoScene(size: backend.drawableSize, atlas: atlas, font: try .debug(backend: backend))
     }
@@ -801,6 +835,7 @@ struct SpriteViewer: AsyncParsableCommand {
           --class <Name=SKClass>     a custom node class's standard layout for --sks (repeatable)
           --mute                     silence --sks's audio
           --shapes                   the crop and shape node demo
+          --shape-shaders            shapes drawing their shaders' inputs
           --frames <n>               quit after n frames
           --screenshot <path.png>    with --frames, save the last frame
         """
