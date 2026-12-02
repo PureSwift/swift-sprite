@@ -2100,3 +2100,53 @@ func writeEmitterFieldFixture() throws {
     }
 }
 try writeEmitterFieldFixture()
+
+// Fields whose strength changes: a gravity field growing from nothing, a pull swelling and easing
+// forever, and a push halved at once by a reversed change. SpriteKit leaves the push's falloff
+// as it is.
+func writeFieldActionFixture() throws {
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.backgroundColor = NSColor(white: 0.1, alpha: 1)
+    let gravity = SKFieldNode.linearGravityField(withVector: vector_float3(0, -1, 0))
+    gravity.name = "gravity"
+    gravity.categoryBitMask = 1
+    gravity.strength = 0
+    gravity.run(.strength(to: 3, duration: 2))
+    scene.addChild(gravity)
+    let pull = SKFieldNode.radialGravityField()
+    pull.name = "pull"
+    pull.categoryBitMask = 2
+    pull.position = CGPoint(x: 480, y: 320)
+    pull.region = SKRegion(radius: 200)
+    let swell = SKAction.strength(by: 4, duration: 1)
+    swell.timingMode = .easeInEaseOut
+    pull.run(.repeatForever(.sequence([swell, .strength(by: 0.25, duration: 1)])))
+    scene.addChild(pull)
+    let push = SKFieldNode.linearGravityField(withVector: vector_float3(1, 0, 0))
+    push.name = "push"
+    push.categoryBitMask = 4
+    push.strength = 2
+    push.run(.group([SKAction.strength(by: 2, duration: 1).reversed(), .falloff(to: 5, duration: 1)]))
+    scene.addChild(push)
+    func emitter(_ name: String, at point: CGPoint, mask: UInt32, angle: CGFloat) {
+        let emitter = SKEmitterNode()
+        emitter.name = name
+        emitter.position = point
+        emitter.particleBirthRate = 30
+        emitter.particleLifetime = 3
+        emitter.particleSize = CGSize(width: 8, height: 8)
+        emitter.particleSpeed = 40
+        emitter.emissionAngle = angle
+        emitter.fieldBitMask = mask
+        scene.addChild(emitter)
+    }
+    emitter("falling", at: CGPoint(x: 160, y: 560), mask: 1, angle: 0)
+    emitter("pulled", at: CGPoint(x: 330, y: 320), mask: 2, angle: .pi / 2)
+    emitter("pushed", at: CGPoint(x: 120, y: 100), mask: 4, angle: .pi / 2)
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: directory.appendingPathComponent("field-actions." + suffix))
+    }
+}
+try writeFieldActionFixture()
