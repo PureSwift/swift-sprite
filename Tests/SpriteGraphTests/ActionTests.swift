@@ -323,7 +323,8 @@ import SpriteCore
         #expect(sprite.texture == frame && sprite.size == [24, 16])
         scene.run(.run(.wait(for: .seconds(1)), onNodesMatching: "sprite", withKey: "appearance"))
         scene.advance(by: .milliseconds(250))
-        #expect(sprite.texture == original && sprite.size == [12, 8])
+        // As in SpriteKit, cancelling puts back the texture but keeps the size.
+        #expect(sprite.texture == original && sprite.size == [24, 16])
         #expect(sprite.action(forKey: "appearance") != nil)
     }
 
@@ -364,7 +365,7 @@ import SpriteCore
         sprite.isPaused = true
         scene.run(.removeAction(forKey: "appearance", onNodesMatching: "sprite"))
         scene.advance(by: .milliseconds(250))
-        #expect(sprite.texture == original && sprite.size == [12, 8])
+        #expect(sprite.texture == original && sprite.size == [24, 16])
         #expect(!sprite.hasActions && sprite.isPaused)
     }
 
@@ -401,7 +402,7 @@ import SpriteCore
         sprite.name = "target"
         sprite.isPaused = true
         scene.advance(by: .milliseconds(500))
-        #expect(sprite.texture == original && sprite.size == [12, 8] && !sprite.hasActions)
+        #expect(sprite.texture == original && sprite.size == [24, 16] && !sprite.hasActions)
         scene.run(.removeAllActions(onNodesMatching: "missing"))
         scene.advance(by: .milliseconds(1))
         #expect(!scene.hasActions)
@@ -504,7 +505,8 @@ import SpriteCore
         step(sprite, seconds: 0.25)
         #expect(sprite.texture == frame && sprite.size == frame.size)
         sprite.removeAction(forKey: "flipbook")
-        #expect(sprite.texture == original && sprite.size == original.size)
+        // As in SpriteKit, cancelling puts back the texture but keeps the size.
+        #expect(sprite.texture == original && sprite.size == frame.size)
         #expect(!sprite.hasActions && !completed)
     }
 
