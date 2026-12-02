@@ -187,14 +187,103 @@ public struct Path: Equatable, Sendable {
 
     // MARK: - Tessellation
 
-    /// Triangles covering the interior of every subpath.
-    ///
-    /// Subpaths are filled independently: concave outlines work, but holes do not,
-    /// and overlapping subpaths are covered by both.
+    /// Triangles covering the path's interior by the even-odd rule, as SpriteKit fills shapes: a
+    /// point is inside when a ray from it crosses the outline an odd number of times. A subpath
+    /// inside another makes a hole whichever way it turns, where subpaths overlap is outside,
+    /// and so is the middle of a self-intersecting star. Open subpaths are closed. The triangles
+    /// don't overlap.
     public func fillTriangles(tolerance: Float = 0.25) -> [[Vector2]] {
-        flattened(tolerance: tolerance).flatMap { subpath in
-            Self.triangulate(subpath.points)
+        let outlines: [[Vector2]] = flattened(tolerance: tolerance).compactMap { subpath in
+            var points: [Vector2] = []
+            for point in subpath.points where points.last.map({ $0 != point }) ?? true { points.append(point) }
+            if points.count > 1, points.first == points.last { points.removeLast() }
+            return points.count >= 3 ? points : nil
         }
+        // One outline that doesn't cross itself is its own interior.
+        if outlines.count == 1, !Self.crossesItself(outlines[0]) {
+            return Self.triangulate(outlines[0])
+        }
+        return Self.evenOddTriangles(outlines)
+    }
+
+    /// Whether two edges of a closed outline that don't share a corner meet.
+    static func crossesItself(_ outline: [Vector2]) -> Bool {
+        let count = outline.count
+        for i in 0 ..< count {
+            for j in i + 1 ..< count where j != i + 1 && !(i == 0 && j == count - 1) {
+                if segmentsIntersect(outline[i], outline[(i + 1) % count], outline[j], outline[(j + 1) % count]) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private static func segmentsIntersect(_ a: Vector2, _ b: Vector2, _ c: Vector2, _ d: Vector2) -> Bool {
+        func cross(_ o: Vector2, _ p: Vector2, _ q: Vector2) -> Float {
+            (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x)
+        }
+        let d1 = cross(c, d, a), d2 = cross(c, d, b), d3 = cross(a, b, c), d4 = cross(a, b, d)
+        if ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)) { return true }
+        func onSegment(_ p: Vector2, _ q: Vector2, _ r: Vector2) -> Bool {
+            min(p.x, q.x) <= r.x && r.x <= max(p.x, q.x) && min(p.y, q.y) <= r.y && r.y <= max(p.y, q.y)
+        }
+        return (d1 == 0 && onSegment(c, d, a)) || (d2 == 0 && onSegment(c, d, b))
+            || (d3 == 0 && onSegment(a, b, c)) || (d4 == 0 && onSegment(a, b, d))
+    }
+
+    /// The even-odd interior of `outlines` as trapezoids, two triangles each. The outlines are cut
+    /// into horizontal slabs at every corner and crossing, so no edges cross within a slab; there,
+    /// the edges pair off from left to right, each pair bounding a trapezoid of the inside.
+    static func evenOddTriangles(_ outlines: [[Vector2]]) -> [[Vector2]] {
+        var edges: [(low: Vector2, high: Vector2)] = []
+        for outline in outlines {
+            for index in outline.indices {
+                let a = outline[index], b = outline[(index + 1) % outline.count]
+                if a.y < b.y { edges.append((a, b)) } else if b.y < a.y { edges.append((b, a)) }
+            }
+        }
+        guard !edges.isEmpty else { return [] }
+        var levels = edges.flatMap { [$0.low.y, $0.high.y] }
+        for i in edges.indices {
+            for j in i + 1 ..< edges.count {
+                if let y = crossingHeight(edges[i], edges[j]) { levels.append(y) }
+            }
+        }
+        levels.sort()
+        var cuts: [Float] = []
+        for level in levels where cuts.last.map({ level - $0 > 1e-5 }) ?? true { cuts.append(level) }
+        func x(_ edge: (low: Vector2, high: Vector2), at y: Float) -> Float {
+            let t = (y - edge.low.y) / (edge.high.y - edge.low.y)
+            return edge.low.x + (edge.high.x - edge.low.x) * min(max(t, 0), 1)
+        }
+        var triangles: [[Vector2]] = []
+        for index in 0 ..< max(cuts.count - 1, 0) {
+            let bottom = cuts[index], top = cuts[index + 1], middle = (bottom + top) / 2
+            let crossing = edges.filter { $0.low.y < middle && $0.high.y > middle }
+                .map { (bottom: x($0, at: bottom), top: x($0, at: top), middle: x($0, at: middle)) }
+                .sorted { $0.middle < $1.middle }
+            for pair in stride(from: 0, to: crossing.count - 1, by: 2) {
+                let left = crossing[pair], right = crossing[pair + 1]
+                let corners = [Vector2(left.bottom, bottom), Vector2(right.bottom, bottom),
+                               Vector2(right.top, top), Vector2(left.top, top)]
+                if right.bottom - left.bottom > 1e-6 { triangles.append([corners[0], corners[1], corners[2]]) }
+                if right.top - left.top > 1e-6 { triangles.append([corners[0], corners[2], corners[3]]) }
+            }
+        }
+        return triangles
+    }
+
+    /// The height at which two edges cross strictly between their ends, if they do.
+    private static func crossingHeight(_ a: (low: Vector2, high: Vector2), _ b: (low: Vector2, high: Vector2)) -> Float? {
+        let low = max(a.low.y, b.low.y), high = min(a.high.y, b.high.y)
+        guard high - low > 1e-6 else { return nil }
+        func x(_ edge: (low: Vector2, high: Vector2), at y: Float) -> Float {
+            edge.low.x + (edge.high.x - edge.low.x) * (y - edge.low.y) / (edge.high.y - edge.low.y)
+        }
+        let startGap = x(a, at: low) - x(b, at: low), endGap = x(a, at: high) - x(b, at: high)
+        guard (startGap < 0 && endGap > 0) || (startGap > 0 && endGap < 0) else { return nil }
+        return low + (high - low) * startGap / (startGap - endGap)
     }
 
     /// Convex polygons covering the outline of every subpath at `lineWidth`, with the given caps
