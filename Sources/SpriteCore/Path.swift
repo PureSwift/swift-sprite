@@ -286,6 +286,132 @@ public struct Path: Equatable, Sendable {
         return polygons
     }
 
+    /// Triangles covering the outline of every subpath, three corners each, with each corner's
+    /// coverage: whole out to `inner` from the path, fading to nothing at `outer`. Butt and
+    /// square ends are cut off sharply; round caps and the outsides of joins fade as the sides
+    /// do. Pieces overlap on the inside of corners, as in ``strokePolygons(lineWidth:cap:join:miterLimit:tolerance:)``.
+    public func fadingStrokeTriangles(lineWidth: Float, inner: Float, outer: Float, cap: LineCap = .butt,
+                                      join: LineJoin = .bevel, miterLimit: Float = 10,
+                                      tolerance: Float = 0.25) -> (positions: [Vector2], coverage: [Float]) {
+        var positions: [Vector2] = []
+        var coverage: [Float] = []
+        guard lineWidth > 0, outer > inner, inner >= 0 else { return (positions, coverage) }
+        let half = lineWidth / 2
+        func triangle(_ a: Vector2, _ b: Vector2, _ c: Vector2, _ ca: Float, _ cb: Float, _ cc: Float) {
+            positions += [a, b, c]
+            coverage += [ca, cb, cc]
+        }
+        /// A strip from an outline at `inner`, whole, to the same outline at `outer`, clear.
+        func fade(_ center: Vector2, _ directions: [Vector2], _ innerScale: [Float], _ outerScale: [Float]) {
+            for index in 0 ..< directions.count - 1 {
+                let a = center + directions[index] * inner * innerScale[index]
+                let b = center + directions[index + 1] * inner * innerScale[index + 1]
+                let c = center + directions[index + 1] * outer * outerScale[index + 1]
+                let d = center + directions[index] * outer * outerScale[index]
+                triangle(a, b, c, 1, 1, 0)
+                triangle(a, c, d, 1, 0, 0)
+            }
+        }
+        /// The whole part of a wedge or cap: a fan from `center` out to `inner`.
+        func fan(_ center: Vector2, _ directions: [Vector2], _ scale: [Float]) {
+            guard inner > 0 else { return }
+            for index in 0 ..< directions.count - 1 {
+                triangle(center, center + directions[index] * inner * scale[index],
+                         center + directions[index + 1] * inner * scale[index + 1], 1, 1, 1)
+            }
+        }
+        /// Unit directions around an arc, turning counterclockwise from one to the other.
+        func arc(from start: Vector2, to end: Vector2) -> [Vector2] {
+            var sweep = atan2f(end.y, end.x) - atan2f(start.y, start.x)
+            while sweep < 0 { sweep += 2 * .pi }
+            let step = outer > 0.05 ? 2 * acosf(1 - 0.05 / outer) : .pi / 2
+            let steps = max(2, Int((sweep / step - 1e-3).rounded(.up)))
+            let first = atan2f(start.y, start.x)
+            return (0 ... steps).map { step in
+                let angle = first + sweep * Float(step) / Float(steps)
+                return Vector2(cosf(angle), sinf(angle))
+            }
+        }
+        for subpath in flattened(tolerance: tolerance) {
+            var points: [Vector2] = []
+            for point in subpath.points where points.last.map({ $0 != point }) ?? true { points.append(point) }
+            if subpath.isClosed, points.count > 1, points.first == points.last { points.removeLast() }
+            guard points.count > 1 else { continue }
+            let closed = subpath.isClosed && points.count > 2
+            let count = points.count
+            let segmentCount = closed ? count : count - 1
+            func direction(_ segment: Int) -> Vector2 {
+                let delta = points[(segment + 1) % count] - points[segment]
+                return delta / (delta * delta).sum().squareRoot()
+            }
+            func leftNormal(_ direction: Vector2) -> Vector2 {
+                Vector2(-direction.y, direction.x)
+            }
+
+            for segment in 0 ..< segmentCount {
+                var a = points[segment], b = points[(segment + 1) % count]
+                let along = direction(segment)
+                if !closed, cap == .square {
+                    if segment == 0 { a -= along * half }
+                    if segment == segmentCount - 1 { b += along * half }
+                }
+                let n = leftNormal(along)
+                if inner > 0 {
+                    triangle(a + n * inner, b + n * inner, b - n * inner, 1, 1, 1)
+                    triangle(a + n * inner, b - n * inner, a - n * inner, 1, 1, 1)
+                }
+                for side in [n, -n] {
+                    triangle(a + side * inner, b + side * inner, b + side * outer, 1, 1, 0)
+                    triangle(a + side * inner, b + side * outer, a + side * outer, 1, 0, 0)
+                }
+            }
+            if !closed, cap == .round {
+                let ends = [(points[0], leftNormal(direction(0))),
+                            (points[count - 1], -leftNormal(direction(segmentCount - 1)))]
+                for (center, normal) in ends {
+                    let directions = arc(from: normal, to: -normal)
+                    let ones = [Float](repeating: 1, count: directions.count)
+                    fan(center, directions, ones)
+                    fade(center, directions, ones, ones)
+                }
+            }
+            let joins = closed ? 0 ..< count : 1 ..< max(count - 1, 1)
+            for vertex in joins {
+                let before = direction((vertex + segmentCount - 1) % segmentCount)
+                let after = direction(vertex % segmentCount)
+                let turn = before.x * after.y - before.y * after.x
+                guard abs(turn) > 1e-6 else { continue }
+                let side: Float = turn > 0 ? -1 : 1
+                let p = points[vertex]
+                let from = leftNormal(before) * side, to = leftNormal(after) * side
+                var directions: [Vector2]
+                var scale: [Float]
+                switch join {
+                case .round:
+                    directions = side > 0 ? arc(from: to, to: from) : arc(from: from, to: to)
+                    scale = [Float](repeating: 1, count: directions.count)
+                case .miter:
+                    let cosine = max(-1, min(1, -(before * after).sum()))
+                    let halfAngleSine = ((1 - cosine) / 2).squareRoot()
+                    if halfAngleSine > 0, 1 / halfAngleSine <= miterLimit {
+                        let bisector = (from + to) / ((from + to) * (from + to)).sum().squareRoot()
+                        directions = [from, bisector, to]
+                        scale = [1, 1 / halfAngleSine, 1]
+                    } else {
+                        directions = [from, to]
+                        scale = [1, 1]
+                    }
+                case .bevel:
+                    directions = [from, to]
+                    scale = [1, 1]
+                }
+                fan(p, directions, scale)
+                fade(p, directions, scale, scale)
+            }
+        }
+        return (positions, coverage)
+    }
+
     /// Ear-clipping triangulation of one simple polygon; falls back to a fan if the outline degenerates.
     static func triangulate(_ outline: [Vector2]) -> [[Vector2]] {
         var points: [Vector2] = []

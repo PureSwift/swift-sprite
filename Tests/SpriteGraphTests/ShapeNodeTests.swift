@@ -35,6 +35,7 @@ import SpriteCore
     @Test func defaultFillIsClearSoOnlyTheStrokeDraws() {
         let shape = ShapeNode(rectOf: [30, 20])
         shape.lineWidth = 2
+        shape.isAntialiased = false
         let area = triangleArea(frame(of: shape))
         // Perimeter 100 at width 2, with bevel wedges overlapping the strip corners.
         #expect(area > 190 && area < 215)
@@ -126,8 +127,65 @@ import SpriteCore
         let shape = ShapeNode(path: path)
         shape.lineWidth = 6
         shape.lineCap = .round
+        shape.isAntialiased = false
         let xs = frame(of: shape).vertices.map(\.position.x)
         // The caps' arcs reach to within a few hundredths of the line's half width.
         #expect(abs((xs.max() ?? 0) - 63) < 0.2 && abs((xs.min() ?? 0) - 37) < 0.2)
+    }
+
+    @Test func antialiasedStrokesFadeAsSpriteKitsDo() {
+        // Measured from SpriteKit: whole to 0.8 points inside the edge, gone 0.4 points outside.
+        #expect(ShapeNode.antialiasingRamp(lineWidth: 4) == (1.2, 2.4))
+        #expect(ShapeNode.antialiasingRamp(lineWidth: 10) == (4.2, 5.4))
+        // Thinner strokes are whole only near the path, and reach past their edges.
+        for (width, outer) in [(Float(0.25), Float(0.75)), (0.75, 0.75), (1, 0.85), (1.5, 1.225), (1.75, 1.3), (2, 1.4)] {
+            let ramp = ShapeNode.antialiasingRamp(lineWidth: width)
+            #expect(abs(ramp.outer - outer) < 1e-5 && abs(ramp.inner - max(0.1, width / 2 - 0.8)) < 1e-5)
+        }
+
+        var path = Path()
+        path.move(to: [0, -20])
+        path.addLine(to: [0, 20])
+        let shape = ShapeNode(path: path)
+        shape.lineWidth = 4
+        let frame = frame(of: shape)
+        let xs = frame.vertices.map(\.position.x), ys = frame.vertices.map(\.position.y)
+        #expect(abs((xs.max() ?? 0) - 52.4) < 1e-4 && abs((xs.min() ?? 0) - 47.6) < 1e-4)
+        #expect(frame.vertices.filter { abs($0.position.x - 51.2) < 1e-4 }.allSatisfy { $0.color.alpha == 1 })
+        #expect(frame.vertices.filter { abs($0.position.x - 52.4) < 1e-4 }.allSatisfy { $0.color.alpha == 0 })
+        // Butt ends are cut off sharply.
+        #expect(ys.min() == 30 && ys.max() == 70)
+    }
+
+    @Test func antialiasedRoundCapsAndJoinsFade() {
+        var path = Path()
+        path.move(to: [-10, 0])
+        path.addLine(to: [10, 0])
+        path.addLine(to: [10, 20])
+        let shape = ShapeNode(path: path)
+        shape.lineWidth = 6
+        shape.lineCap = .round
+        shape.lineJoin = .miter
+        shape.miterLimit = 10
+        let frame = frame(of: shape)
+        let outermost = frame.vertices.min { $0.position.x < $1.position.x }
+        // The start cap fades out to 3.4 points behind the start.
+        #expect(abs((outermost?.position.x ?? 0) - 36.6) < 1e-3 && outermost?.color.alpha == 0)
+        // The miter's tip fades out at the corner of the faded sides; frames run y down.
+        let tip = frame.vertices.first { abs($0.position.x - 63.4) < 1e-3 && abs($0.position.y - 53.4) < 1e-3 }
+        #expect(tip?.color.alpha == 0)
+        let whole = frame.vertices.first { abs($0.position.x - 62.2) < 1e-3 && abs($0.position.y - 52.2) < 1e-3 }
+        #expect(whole?.color.alpha == 1)
+    }
+
+    @Test func aliasedStrokesKeepHardEdges() {
+        var path = Path()
+        path.move(to: [0, -20])
+        path.addLine(to: [0, 20])
+        let shape = ShapeNode(path: path)
+        shape.lineWidth = 4
+        shape.isAntialiased = false
+        let xs = frame(of: shape).vertices.map(\.position.x)
+        #expect(xs.max() == 52 && xs.min() == 48)
     }
 }
