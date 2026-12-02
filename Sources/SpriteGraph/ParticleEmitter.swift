@@ -97,7 +97,31 @@ open class ParticleEmitter: Node {
     /// Each particle retains its sampled factor, clamped to `0...1`.
     public var particleColorBlendFactorRange: Float = 0
 
-    /// Color over normalized particle age (`0...1`), overriding ``particleColor``.
+    /// Full widths of the random starting color, channel by channel, centered on
+    /// ``particleColor``; each channel is clamped to `0...1` at birth.
+    public var particleColorRedRange: Float = 0
+    public var particleColorGreenRange: Float = 0
+    public var particleColorBlueRange: Float = 0
+    public var particleColorAlphaRange: Float = 0
+
+    /// Change in each channel of a particle's color per second.
+    ///
+    /// As measured from SpriteKit, a color pushed past `0...1` isn't clamped: its red, green and
+    /// blue, multiplied by its alpha, are kept as whole 8-bit levels that wrap around, so red
+    /// rising from 0.9 at 0.5 a second shows 0.15 after half a second. Alpha stays in `0...1`.
+    public var particleColorRedSpeed: Float = 0
+    public var particleColorGreenSpeed: Float = 0
+    public var particleColorBlueSpeed: Float = 0
+    public var particleColorAlphaSpeed: Float = 0
+
+    /// Change in a particle's blend factor per second; the factor stays in `0...1`.
+    public var particleColorBlendFactorSpeed: Float = 0
+
+    /// Blend factor over normalized particle age, overriding the blend factor properties.
+    public var particleColorBlendFactorSequence: KeyframeSequence<Float>?
+
+    /// Color over normalized particle age (`0...1`), overriding ``particleColor``, its ranges
+    /// and its speeds.
     public var particleColorSequence: KeyframeSequence<Color>?
 
     public var particleAlpha: Float = 1
@@ -217,10 +241,31 @@ open class ParticleEmitter: Node {
                 scaleSpeed: particleScaleSpeed,
                 alpha: Self.spread(particleAlpha, particleAlphaRange),
                 alphaSpeed: particleAlphaSpeed,
-                colorBlendFactor: min(max(Self.spread(particleColorBlendFactor, particleColorBlendFactorRange), 0), 1)
+                colorBlendFactor: min(max(Self.spread(particleColorBlendFactor, particleColorBlendFactorRange), 0), 1),
+                colorBlendFactorSpeed: particleColorBlendFactorSpeed,
+                color: Color(
+                    red: min(max(Self.spread(particleColor.red, particleColorRedRange), 0), 1),
+                    green: min(max(Self.spread(particleColor.green, particleColorGreenRange), 0), 1),
+                    blue: min(max(Self.spread(particleColor.blue, particleColorBlueRange), 0), 1),
+                    alpha: min(max(Self.spread(particleColor.alpha, particleColorAlphaRange), 0), 1)),
+                colorSpeed: Color(red: particleColorRedSpeed, green: particleColorGreenSpeed,
+                                  blue: particleColorBlueSpeed, alpha: particleColorAlphaSpeed)
             )
             emittedCount += 1
         }
+    }
+
+    /// A particle's color as SpriteKit's vertices hold it: alpha in `0...1`, and red, green and
+    /// blue multiplied by alpha as 8-bit levels, cut to a whole level and wrapping around.
+    static func vertexColor(_ color: Color) -> Color {
+        guard color.alpha > 0 else { return Color(red: 0, green: 0, blue: 0, alpha: 0) }
+        func level(_ value: Float) -> Float {
+            let scaled = (value * color.alpha * 255).rounded(.towardZero)
+            guard scaled.isFinite, abs(scaled) < 1e9 else { return 0 }
+            let wrapped = Int(scaled) % 256
+            return Float(wrapped < 0 ? wrapped + 256 : wrapped) / 255 / color.alpha
+        }
+        return Color(red: level(color.red), green: level(color.green), blue: level(color.blue), alpha: color.alpha)
     }
 
     /// `base` plus a uniform random offset within `±range / 2`.
@@ -246,9 +291,10 @@ open class ParticleEmitter: Node {
 
         for i in 0 ..< particles.count {
             let t = particles.age[i] / particles.lifetime[i]
-            var color = particleColorSequence?.value(at: t) ?? particleColor
-            color = Color.white.mix(with: color, fraction: particles.colorBlendFactor[i])
-            color.alpha *= max(particleAlphaSequence?.value(at: t) ?? particles.alpha[i], 0)
+            let blend = min(max(particleColorBlendFactorSequence?.value(at: t) ?? particles.colorBlendFactor[i], 0), 1)
+            var color = Color.white.mix(with: particleColorSequence?.value(at: t) ?? particles.color[i], fraction: blend)
+            color.alpha = min(max(color.alpha * (particleAlphaSequence?.value(at: t) ?? particles.alpha[i]), 0), 1)
+            color = Self.vertexColor(color)
             let scale = particleScaleSequence?.value(at: t) ?? particles.scale[i]
             guard color.alpha > 0, scale > 0 else { continue }
             let transform = Transform2D(position: particles.position[i], rotation: particles.rotation[i], scale: Vector2(repeating: scale))
