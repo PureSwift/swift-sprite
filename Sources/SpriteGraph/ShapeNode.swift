@@ -9,8 +9,9 @@ import SpriteCore
 ///
 /// Subpaths fill independently, so holes are not supported. Strokes take ``lineCap``,
 /// ``lineJoin`` and ``miterLimit`` as SpriteKit does; a ``glowWidth`` draws the stroke as a
-/// glow, and textures stretch across the path's bounds. As in SpriteKit, an antialiased stroke's
-/// sides fade out, while fills are never antialiased.
+/// glow. A fill texture stretches across the path's bounds, and a stroke texture repeats along
+/// the path. As in SpriteKit, an antialiased stroke's sides fade out, while fills are never
+/// antialiased.
 open class ShapeNode: Node {
 
     public var path: Path
@@ -47,7 +48,8 @@ open class ShapeNode: Node {
     /// A texture the fill shows, tinted by ``fillColor``, across the path's bounds.
     public var fillTexture: Texture?
 
-    /// A texture the stroke shows, tinted by ``strokeColor``.
+    /// A texture the stroke shows, tinted by ``strokeColor``, repeating along the path in tiles
+    /// the line width high, as SpriteKit lays it.
     public var strokeTexture: Texture?
 
     public init(path: Path = Path()) {
@@ -98,23 +100,12 @@ open class ShapeNode: Node {
             drawGlow(in: &context)
             return
         }
-        if isAntialiased {
-            drawAntialiasedStroke(in: &context, bounds: bounds)
+        if isAntialiased || strokeTexture != nil {
+            drawStrokeTriangles(in: &context)
             return
         }
-        let pieces = path.strokePolygons(lineWidth: lineWidth, cap: lineCap, join: lineJoin, miterLimit: miterLimit)
-        if let strokeTexture {
-            // Each convex piece as a fan of triangles.
-            let corners = pieces.flatMap { piece in
-                (1 ..< max(piece.count - 1, 1)).flatMap { [piece[0], piece[$0], piece[$0 + 1]] }
-            }
-            context.submit(texture: strokeTexture, triangles: corners,
-                texCoords: corners.map { Self.texCoord($0, bounds: bounds, texture: strokeTexture) },
-                color: strokeColor, blendMode: blendMode)
-        } else {
-            for piece in pieces {
-                context.submit(polygon: piece, color: strokeColor, blendMode: blendMode)
-            }
+        for piece in path.strokePolygons(lineWidth: lineWidth, cap: lineCap, join: lineJoin, miterLimit: miterLimit) {
+            context.submit(polygon: piece, color: strokeColor, blendMode: blendMode)
         }
     }
 
@@ -137,15 +128,78 @@ open class ShapeNode: Node {
         return (inner, outer)
     }
 
-    /// Draws the stroke with sides fading out over SpriteKit's ramp.
-    private func drawAntialiasedStroke(in context: inout RenderContext, bounds: Rect) {
-        let ramp = Self.antialiasingRamp(lineWidth: lineWidth)
-        let (positions, coverage) = path.fadingStrokeTriangles(lineWidth: lineWidth, inner: ramp.inner, outer: ramp.outer,
-            cap: lineCap, join: lineJoin, miterLimit: miterLimit)
-        let texCoords = strokeTexture.map { texture in positions.map { Self.texCoord($0, bounds: bounds, texture: texture) } }
-        context.submit(texture: strokeTexture ?? .none, triangles: positions,
-            texCoords: texCoords ?? Array(repeating: .zero, count: positions.count), color: strokeColor,
+    /// Draws the stroke as triangles: fading at its sides over SpriteKit's ramp when antialiased,
+    /// and showing ``strokeTexture`` as SpriteKit lays it along the path.
+    private func drawStrokeTriangles(in context: inout RenderContext) {
+        let ramp = isAntialiased ? Self.antialiasingRamp(lineWidth: lineWidth) : (inner: lineWidth / 2, outer: lineWidth / 2)
+        var (positions, coverage, coordinates) = path.fadingStrokeTriangles(lineWidth: lineWidth, inner: ramp.inner,
+            outer: ramp.outer, cap: lineCap, join: lineJoin, miterLimit: miterLimit)
+        var texCoords = Array(repeating: Vector2.zero, count: positions.count)
+        if let strokeTexture {
+            (positions, coverage, texCoords) = Self.strokeTexCoords(positions: positions, coverage: coverage,
+                coordinates: coordinates, lineWidth: lineWidth, texture: strokeTexture)
+        }
+        context.submit(texture: strokeTexture ?? .none, triangles: positions, texCoords: texCoords, color: strokeColor,
             colors: coverage.map { Color(red: 1, green: 1, blue: 1, alpha: $0) }, blendMode: blendMode)
+    }
+
+    /// Lays `texture` along a stroke as SpriteKit does, measured from it: each tile is the line
+    /// width high across the stroke, and as long along it as the texture's shape makes it, repeating
+    /// from the path's start. Textures don't repeat when drawn, so triangles are split where one
+    /// tile meets the next.
+    static func strokeTexCoords(positions: [Vector2], coverage: [Float], coordinates: [Vector2], lineWidth: Float,
+                                texture: Texture) -> ([Vector2], [Float], [Vector2]) {
+        let size = texture.size
+        let tileLength = size.y > 0 ? lineWidth * size.x / size.y : lineWidth
+        let uv = texture.uvRect
+        var outPositions: [Vector2] = [], outCoverage: [Float] = [], outTexCoords: [Vector2] = []
+        outPositions.reserveCapacity(positions.count)
+        typealias Corner = (position: Vector2, coverage: Float, tile: Vector2)
+        func lerp(_ a: Corner, _ b: Corner, _ t: Float) -> Corner {
+            (a.position + (b.position - a.position) * t, a.coverage + (b.coverage - a.coverage) * t,
+             a.tile + (b.tile - a.tile) * t)
+        }
+        for start in stride(from: 0, to: positions.count - 2, by: 3) {
+            let corners: [Corner] = (start ..< start + 3).map { index in
+                (positions[index], coverage[index],
+                 Vector2(tileLength > 0 ? coordinates[index].x / tileLength : 0, coordinates[index].y))
+            }
+            let us = corners.map(\.tile.x)
+            // A triangle at one distance, as a join is, lies in a single tile.
+            let first = (us.min()! + 1e-5).rounded(.down), last = max(first, (us.max()! - 1e-5).rounded(.down))
+            var tile = first
+            while tile <= last {
+                // The part of the triangle within this tile.
+                var polygon = corners
+                for (bound, keepAbove) in [(tile, true), (tile + 1, false)] {
+                    var clipped: [Corner] = []
+                    for index in polygon.indices {
+                        let a = polygon[index], b = polygon[(index + 1) % polygon.count]
+                        let aInside = keepAbove ? a.tile.x >= bound : a.tile.x <= bound
+                        let bInside = keepAbove ? b.tile.x >= bound : b.tile.x <= bound
+                        if aInside { clipped.append(a) }
+                        if aInside != bInside {
+                            clipped.append(lerp(a, b, (bound - a.tile.x) / (b.tile.x - a.tile.x)))
+                        }
+                    }
+                    polygon = clipped
+                    if polygon.count < 3 { break }
+                }
+                if polygon.count >= 3 {
+                    for index in 1 ..< polygon.count - 1 {
+                        for corner in [polygon[0], polygon[index], polygon[index + 1]] {
+                            outPositions.append(corner.position)
+                            outCoverage.append(corner.coverage)
+                            // Stroke coordinates run up the texture; texture coordinates run down.
+                            let u = min(max(corner.tile.x - tile, 0), 1), v = min(max(corner.tile.y, 0), 1)
+                            outTexCoords.append(Vector2(uv.minX + u * uv.width, uv.maxY - v * uv.height))
+                        }
+                    }
+                }
+                tile += 1
+            }
+        }
+        return (outPositions, outCoverage, outTexCoords)
     }
 
     /// As measured from SpriteKit, a glowing stroke is the stroke color out to 0.8 points less
