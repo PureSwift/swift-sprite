@@ -614,7 +614,14 @@ that fails to load. A texture from an atlas names its atlas and entry, with Spri
 trimming and rotation of the entry in its page; the resolver supplies the entry whole and
 upright, and those are ignored. A part of an atlas texture, which SpriteKit measures across its
 whole page, loads as the whole entry. `atlasNames` lists the atlases an archive's textures name.
-User data is omitted with entries in `diagnostics`.
+
+A node's `userData` holds `UserDataValue`s, and archives restore what the Scene Editor saves:
+booleans, numbers, strings and colors, as well as data, arrays and dictionaries an app keeps
+there. Colors keep the components of their own color space. Integers and floating-point
+numbers are both numbers, as `NSNumber` holds them; `intValue` reads a whole one. Other values,
+such as dates and `NSNull`, and entries whose key isn't a string, are left out and noted in
+`diagnostics`.
+
 Circle, rectangle, convex counterclockwise polygon, and compound physics bodies are restored with
 local centers, mass, friction, restitution, damping, velocity, dynamic/gravity/rotation
 flags, and all 32 bits of collision/contact masks. Scene gravity and simulation speed
@@ -994,10 +1001,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 68 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 69 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.
