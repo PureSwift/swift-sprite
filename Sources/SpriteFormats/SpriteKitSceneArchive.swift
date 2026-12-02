@@ -46,10 +46,34 @@ public struct SpriteKitSceneArchive: Sendable {
     }
 
     public struct TextureReference: Hashable, Sendable {
+        /// The image's name, empty for an ``image`` the archive holds.
         public let imageName: String
+        /// The atlas holding the texture as ``subtextureName``, which the resolver should return
+        /// whole: SpriteKit's own trimming and rotation of it in its atlas aren't applied.
         public let atlasName: String?
         public let subtextureName: String?
         public let filtering: TextureFiltering
+        /// The pixels of a texture made from an image or from pixel data, which the archive holds.
+        public let image: PixelBuffer?
+
+        public init(imageName: String, atlasName: String? = nil, subtextureName: String? = nil,
+                    filtering: TextureFiltering, image: PixelBuffer? = nil) {
+            self.imageName = imageName
+            self.atlasName = atlasName
+            self.subtextureName = subtextureName
+            self.filtering = filtering
+            self.image = image
+        }
+
+        /// Hashes an image by its size alone, so large images are cheap to look up.
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(imageName)
+            hasher.combine(atlasName)
+            hasher.combine(subtextureName)
+            hasher.combine(filtering)
+            hasher.combine(image?.width)
+            hasher.combine(image?.height)
+        }
     }
 
     private struct Record: Sendable {
@@ -117,6 +141,9 @@ public struct SpriteKitSceneArchive: Sendable {
     private let records: [Record]
     /// Describes deliberately omitted metadata.
     public let diagnostics: [String]
+    /// The atlases the archive's textures name, for a texture resolver to load ahead of time.
+    /// Referenced scenes and tile sets may name others.
+    public var atlasNames: [String] = []
 
     /// A scene of one empty node, for a reference resolver to return in place of a scene it
     /// can't find: SpriteKit leaves such a reference node empty.
@@ -408,7 +435,9 @@ public struct SpriteKitSceneArchive: Sendable {
                 throw SceneArchiveError.invalid("Scene camera must reference a camera in the node tree")
             }
         }
-        return SpriteKitSceneArchive(rootID: graph.rootID, records: records, diagnostics: diagnostics)
+        var archive = SpriteKitSceneArchive(rootID: graph.rootID, records: records, diagnostics: diagnostics)
+        archive.atlasNames = try graph.atlasNames()
+        return archive
     }
 
     /// Resolvers supply backend-owned textures, fonts, referenced archives, and sound callbacks.
