@@ -1021,10 +1021,23 @@ as scene archives; unsupported entries reject the library during decoding.
 Particle emitters restore birth rate/count, lifetime, spawn position/range, speed and
 emission angle, acceleration, rotation, scale, opacity, color/blend factor, size, blend
 mode, and particle Z position. Named particle textures use the same cached resolver as
-sprites. Targets must reference a node in the imported tree. Alpha/scale keyframes
-support linear interpolation with clamping. Standalone emitter archives are supported.
+sprites. Targets must reference a node in the imported tree. Alpha, scale, color and blend
+keyframes keep their interpolation and repeat modes. Standalone emitter archives are supported.
 
-Linear, clamped color keyframes support archived `NSColor` RGB and grayscale values,
+Keyframe sequences sample as `SKKeyframeSequence` does, measured against `sample(atTime:)` and
+emitters drawn by `SKRenderer`. `.linear` draws straight lines between keyframes, `.step` holds
+the latest keyframe at or before the time, and `.spline` draws a cubic curve through them, flat at
+the first and last keyframes. At each other keyframe, the curve's slope per keyframe interval
+averages the changes to its neighbors, each weighted by the other interval's length. `.clamp`
+holds the first and last values outside the keyframes, and `.loop` wraps time to zero at the last
+keyframe's time, before it and after. Colors are interpolated channel by channel without clamping,
+so a spline that overshoots 1 draws wrapped, as in SpriteKit:
+
+```swift
+emitter.particleScaleSequence = KeyframeSequence([(0, 1), (0.5, 3), (0.8, 2)], interpolationMode: .spline)
+```
+
+Color keyframes support archived `NSColor` RGB and grayscale values,
 including alpha. The importer uses the stored RGB/white fallback directly; custom ICC
 profiles are not color-managed. Other color classes and color spaces are unsupported.
 
