@@ -252,12 +252,28 @@ import SpriteGraph
         let base: [String: PropertyValue] = ["$class": .uid(id), "_times": .array([.number(0), .number(1)]),
             "_values": .array([.number(1), .number(0)])]
         for changes: [String: PropertyValue] in [["_times": .array([])], ["_values": .array([])],
-            ["_times": .array([.number(0.5), .number(0.5)])], ["_interpolationMode": .number(2)],
-            ["_repeatMode": .number(2)], ["_values": .array([.number(.nan), .number(0)])]] {
+            ["_times": .array([.number(0.5), .number(0.5)])], ["_interpolationMode": .number(4)],
+            ["_interpolationMode": .number(0)], ["_repeatMode": .number(3)],
+            ["_values": .array([.number(.nan), .number(0)])]] {
             let sequence = base.merging(changes) { _, new in new }
             #expect(throws: SceneArchiveError.self) {
                 try ArchiveEmitter(["_particleAlphaSequence": .dictionary(sequence)], graph: graph)
             }
+        }
+    }
+
+    @Test func keyframeModesAreRestored() throws {
+        let graph = try graph()
+        let id = try #require(graph.objects.firstIndex { $0.dictionary?["$classname"]?.string == "SKKeyframeSequence" })
+        // The archived raw values of SKInterpolationMode and SKRepeatMode.
+        // Spline, step and linear sequences from 0 to 1, sampled halfway and at the end.
+        for (interpolation, repeating, half, end) in [(2, 2, Float(0.5), Float(0)), (3, 1, 0, 1), (1, 2, 0.5, 0), (2, 1, 0.5, 1)] {
+            let sequence: [String: PropertyValue] = ["$class": .uid(id), "_times": .array([.number(0), .number(1)]),
+                "_values": .array([.number(0), .number(1)]), "_interpolationMode": .number(Double(interpolation)),
+                "_repeatMode": .number(Double(repeating))]
+            let emitter = try ArchiveEmitter(["_particleAlphaSequence": .dictionary(sequence)], graph: graph)
+            let alpha = try #require(emitter.alphaSequence)
+            #expect(alpha.value(at: 0.5) == half && alpha.value(at: 1) == end)
         }
     }
 
