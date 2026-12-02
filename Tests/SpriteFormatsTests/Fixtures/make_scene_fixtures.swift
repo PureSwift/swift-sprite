@@ -1957,3 +1957,49 @@ func writeTileLayoutFixture() throws {
     }
 }
 try writeTileLayoutFixture()
+
+// An emitter whose particles start with ranged colors that change over their lives, with a
+// changing blend factor, and a second whose blend factor follows a keyframe sequence. Their Z
+// ranges and speeds change nothing in SpriteKit and are imported as ignored.
+func writeEmitterColorFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Emitters")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    let ranged = SKEmitterNode()
+    ranged.name = "ranged"
+    ranged.position = CGPoint(x: 320, y: 320)
+    ranged.particleBirthRate = 20
+    ranged.particleLifetime = 2
+    ranged.particleSize = CGSize(width: 16, height: 16)
+    ranged.particleColor = NSColor(srgbRed: 0.5, green: 0.25, blue: 0.75, alpha: 1)
+    ranged.particleColorRedRange = 0.5
+    ranged.particleColorGreenRange = 0.25
+    ranged.particleColorBlueRange = 0.125
+    ranged.particleColorAlphaRange = 0.5
+    ranged.particleColorRedSpeed = 0.25
+    ranged.particleColorGreenSpeed = -0.5
+    ranged.particleColorBlueSpeed = 1
+    ranged.particleColorAlphaSpeed = -0.25
+    ranged.particleColorBlendFactor = 0.5
+    ranged.particleColorBlendFactorRange = 0.25
+    ranged.particleColorBlendFactorSpeed = 0.75
+    ranged.particleZPositionRange = 4
+    ranged.particleZPositionSpeed = 2
+    scene.addChild(ranged)
+    let keyed = SKEmitterNode()
+    keyed.name = "keyed"
+    keyed.position = CGPoint(x: 640, y: 320)
+    keyed.particleBirthRate = 20
+    keyed.particleLifetime = 2
+    keyed.particleSize = CGSize(width: 16, height: 16)
+    keyed.particleColor = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+    keyed.particleColorBlendFactorSequence = SKKeyframeSequence(keyframeValues: [0.0, 1.0, 0.25],
+                                                                times: [0.0, 0.5, 1.0])
+    scene.addChild(keyed)
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("colors." + suffix))
+    }
+}
+try writeEmitterColorFixture()
