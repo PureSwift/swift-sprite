@@ -280,6 +280,12 @@ behavior of sprites no enabled light reaches (they draw unlit) were measured fro
 a fixture with falloff, ambient light, normal maps, a rotated sprite and several lights matches
 it to a mean channel difference of 0.70. Up to 8 lights reach a sprite.
 
+`Action.setNormalTexture(_:resize:)` and `Action.animate(withNormalTextures:timePerFrame:resize:restore:)`
+change a sprite's normal texture as SpriteKit's do. As measured from SpriteKit, they work as the
+texture actions do, on the normal texture: `resize` sizes the sprite to the normal texture, and
+`restore` puts back the normal texture and size the sprite had when the animation ends. SpriteKit
+archives a normal texture animation the same way as a texture animation, and loads it as one.
+
 Sprites whose `shadowCastBitMask` shares a bit with a light's `categoryBitMask` cast its
 shadows. As measured from SpriteKit, a pixel is in shadow when an opaque pixel of a caster lies
 between it and the light, however far, and is mixed with the light's `shadowColor` by its alpha
@@ -914,7 +920,9 @@ Speed changes affect subsequent frame time steps, and reaching zero stops timed 
 Texture flipbooks resolve every frame through the scene texture resolver and shared
 cache, including atlas subrects. They support uniform frame timing, optional resizing,
 and restoration on completion or cancellation, including keyed replacement and nested
-actions. Only animations that have started and are still active restore their texture.
+actions. Only animations that have started and are still active restore their texture. As
+measured from SpriteKit, an animation that resizes puts back the sprite's own size when it
+ends, not its texture's size, and keeps the size it reached when it's cancelled.
 Instantaneous texture replacements honor the archived resize flag. The fixture SDK
 archives `setTexture` with resizing enabled even when requested otherwise; the
 original caller intention cannot be recovered from those archives.

@@ -202,12 +202,12 @@ extension Action {
                     break
                 }
             }
-        case let .animate(textures, resize, restore):
-            return TextureAnimationState(textures: textures, seconds: seconds, resize: resize, restore: restore)
-        case let .setTexture(texture, resize):
+        case let .animate(textures, resize, restore, normal):
+            return TextureAnimationState(textures: textures, seconds: seconds, resize: resize, restore: restore, normal: normal)
+        case let .setTexture(texture, resize, normal):
             return instant { node in
                 guard let sprite = node as? Sprite else { return }
-                sprite.texture = texture
+                if normal { sprite.normalTexture = texture } else { sprite.texture = texture }
                 if resize { sprite.size = texture.size }
             }
         case let .warp(grids, times, restore):
@@ -338,21 +338,32 @@ final class TextureAnimationState: ActionState {
     private let seconds: Double
     private let resize: Bool
     private let restore: Bool
-    private var original: Texture?
+    private let normal: Bool
+    private var original: (texture: Texture?, size: Vector2)?
     private var started = false
     private var finished = false
     private var elapsed: Double = 0
 
-    init(textures: [Texture], seconds: Double, resize: Bool, restore: Bool) {
+    /// Plays `textures` on a sprite's texture, or with `normal` on its normal texture.
+    init(textures: [Texture], seconds: Double, resize: Bool, restore: Bool, normal: Bool) {
         self.textures = textures
         self.seconds = seconds
         self.resize = resize
         self.restore = restore
+        self.normal = normal
     }
 
-    private func apply(_ texture: Texture?, to sprite: Sprite) {
-        sprite.texture = texture
-        if resize, let texture { sprite.size = texture.size }
+    private func apply(_ texture: Texture, to sprite: Sprite) {
+        if normal { sprite.normalTexture = texture } else { sprite.texture = texture }
+        if resize { sprite.size = texture.size }
+    }
+
+    /// As in SpriteKit, finishing puts back the size the sprite had, not its texture's size, and
+    /// cancelling puts back only the texture.
+    private func restoreOriginal(to sprite: Sprite, size: Bool) {
+        guard let original else { return }
+        if normal { sprite.normalTexture = original.texture } else { sprite.texture = original.texture }
+        if resize, size { sprite.size = original.size }
     }
 
     func advance(_ node: Node, by dt: Double) -> Double? {
@@ -360,10 +371,10 @@ final class TextureAnimationState: ActionState {
         elapsed += dt
         let complete = elapsed >= seconds - epsilon
         if let sprite = node as? Sprite, !textures.isEmpty {
-            if !started { original = sprite.texture; started = true }
+            if !started { original = (normal ? sprite.normalTexture : sprite.texture, sprite.size); started = true }
             let progress = seconds > 0 ? min(elapsed / seconds, 1) : 1
             let frame = min(Int(progress * Double(textures.count)), textures.count - 1)
-            apply(complete && restore ? original : textures[frame], to: sprite)
+            if complete && restore { restoreOriginal(to: sprite, size: true) } else { apply(textures[frame], to: sprite) }
         }
         finished = complete
         return complete ? max(elapsed - seconds, 0) : nil
@@ -372,7 +383,7 @@ final class TextureAnimationState: ActionState {
     func cancel(_ node: Node) {
         guard !finished else { return }
         finished = true
-        if started, restore, let sprite = node as? Sprite { apply(original, to: sprite) }
+        if started, restore, let sprite = node as? Sprite { restoreOriginal(to: sprite, size: false) }
     }
 }
 
