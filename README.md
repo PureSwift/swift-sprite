@@ -286,6 +286,23 @@ texture actions do, on the normal texture: `resize` sizes the sprite to the norm
 `restore` puts back the normal texture and size the sprite had when the animation ends. SpriteKit
 archives a normal texture animation the same way as a texture animation, and loads it as one.
 
+A normal map can be made from a sprite's own image, as `SKTexture.generatingNormalMap()` makes one:
+
+```swift
+let normals = wallPixels.generatingNormalMap(smoothness: 0.5, contrast: 1)
+wall.normalTexture = try backend.makeTexture(normals, filtering: .linear)
+```
+
+As measured from SpriteKit, a pixel's height is the luma of its unpremultiplied color
+(`0.3 r + 0.59 g + 0.11 b`), with the edge repeated past the edges, and its slopes times
+`contrast` tilt its normal. `smoothness` chooses how far the slopes reach, in steps of 0.2: the
+difference of the pixels either side, the 3×3 Sobel kernel, the 5×5 Sobel kernel, then averages
+over 7×7 and 9×9 pixels whose weights fall by one each pixel out. So only the two widest are
+gentle, and a smoothness of 0.5 is the steepest. `generatingNormalMap()` uses the 3×3 kernel with
+a contrast of 1.5. Normals are stored as `0.5 + n·alpha/2`, with the image's alpha, which is
+what SpriteKit's lighting reads. Maps generated from a test image with a transparent and a
+half-transparent pixel match SpriteKit's to within 1 in 255 at every smoothness.
+
 Sprites whose `shadowCastBitMask` shares a bit with a light's `categoryBitMask` cast its
 shadows. As measured from SpriteKit, a pixel is in shadow when an opaque pixel of a caster lies
 between it and the light, however far, and is mixed with the light's `shadowColor` by its alpha
