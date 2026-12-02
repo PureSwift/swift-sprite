@@ -1,92 +1,98 @@
-/// A node-name pattern with stars, bracket character sets, and ascending scalar ranges.
-/// Brackets accept `[abc]`, `[a,b]`, and `[0-9]`. Negation and escaping are unsupported.
-public struct NodeNamePattern: Sendable {
-    private enum Token: Sendable {
-        case literal(Character)
-        case star
-        case set([ClosedRange<UInt32>])
-
-        func matches(_ character: Character) -> Bool {
-            switch self {
-            case let .literal(value): return value == character
-            case .star: return false
-            case let .set(ranges):
-                guard character.unicodeScalars.count == 1, let scalar = character.unicodeScalars.first else { return false }
-                return ranges.contains { $0.contains(scalar.value) }
-            }
-        }
-    }
-
-    private let tokens: [Token]
-    private let allowsUnnamed: Bool
+/// A node-name pattern, matched as SpriteKit matches one.
+///
+/// SpriteKit compiles a name as an ICU regular expression after replacing each `*` with `.*`
+/// and each `?` with `.?`, everywhere in the name, and a node matches when the expression
+/// matches its whole name, code point by code point. So `enemy*` and `[a-c]` work as globs,
+/// `[^a]` matches any one character but `a`, `a.b` also matches `axb`, and `\*` becomes `\.*`.
+/// A lone `*` matches every node, including unnamed ones; other patterns never match a node
+/// without a name or with an empty one. A pattern that isn't a valid expression matches nothing.
+public struct NodeNamePattern: @unchecked Sendable {
+    /// The compiled expression, or nil for a lone `*`. A `Regex` is an immutable value that
+    /// isn't marked `Sendable`; the pattern never changes it.
+    private let regex: Regex<AnyRegexOutput>?
 
     public init?(_ pattern: String) {
-        let characters = Array(pattern)
-        var result: [Token] = []
-        var index = 0
-        while index < characters.count {
-            let character = characters[index]
-            if character == "*" {
-                result.append(.star)
-            } else if character == "[" {
-                index += 1
-                var ranges: [ClosedRange<UInt32>] = []
-                while index < characters.count && characters[index] != "]" {
-                    if characters[index] == "," { index += 1; continue }
-                    let start = characters[index]
-                    guard !"[!^\\-".contains(start), start.unicodeScalars.count == 1,
-                          let lower = start.unicodeScalars.first?.value else { return nil }
-                    index += 1
-                    if index < characters.count && characters[index] == "-" {
-                        index += 1
-                        guard index < characters.count else { return nil }
-                        let end = characters[index]
-                        guard !"[],!^\\-".contains(end), end.unicodeScalars.count == 1,
-                              let upper = end.unicodeScalars.first?.value, lower <= upper else { return nil }
-                        ranges.append(lower...upper)
-                        index += 1
-                    } else {
-                        ranges.append(lower...lower)
-                    }
-                }
-                guard index < characters.count, !ranges.isEmpty else { return nil }
-                result.append(.set(ranges))
-            } else {
-                guard character != "]" else { return nil }
-                result.append(.literal(character))
-            }
-            index += 1
+        if pattern == "*" {
+            regex = nil
+            return
         }
-        tokens = result
-        allowsUnnamed = !result.isEmpty && result.allSatisfy { if case .star = $0 { return true }; return false }
+        var expanded = ""
+        for scalar in pattern.unicodeScalars {
+            switch scalar {
+            case "*": expanded += ".*"
+            case "?": expanded += ".?"
+            default: expanded.unicodeScalars.append(scalar)
+            }
+        }
+        guard let expression = Self.swiftExpression(forICU: expanded),
+              let regex = try? Regex(expression) else { return nil }
+        self.regex = regex.matchingSemantics(.unicodeScalar)
     }
 
-    /// Matches the entire name; patterns containing only stars also match unnamed nodes.
+    /// Matches the entire name.
     public func matches(_ name: String?) -> Bool {
-        guard let name else { return allowsUnnamed }
-        let characters = Array(name)
-        var index = 0, token = 0, retryIndex = 0
-        var star: Int?
-        while index < characters.count {
-            if token < tokens.count, case .star = tokens[token] {
-                star = token
-                token += 1
-                retryIndex = index
-            } else if token < tokens.count && tokens[token].matches(characters[index]) {
-                token += 1
+        guard let regex else { return true }
+        guard let name, !name.isEmpty else { return false }
+        return (try? regex.wholeMatch(in: name)) != nil
+    }
+
+    /// Rewrites the places where ICU's syntax differs from Swift's: a `]` first in a set is
+    /// a member, an escaped character beyond ASCII is itself, and a `{` outside a set must
+    /// start a `{n}`, `{n,}` or `{n,m}` repetition. Returns nil where ICU rejects the pattern.
+    private static func swiftExpression(forICU pattern: String) -> String? {
+        let scalars = Array(pattern.unicodeScalars)
+        var result = String.UnicodeScalarView()
+        var index = 0, setDepth = 0
+        func copy(through end: Int) {
+            result.append(contentsOf: scalars[index...end])
+            index = end + 1
+        }
+        while index < scalars.count {
+            let scalar = scalars[index]
+            switch scalar {
+            case "\\":
+                guard index + 1 < scalars.count else { return nil }
+                let escaped = scalars[index + 1]
+                if escaped == "Q" {
+                    var end = index + 2
+                    while end + 1 < scalars.count, !(scalars[end] == "\\" && scalars[end + 1] == "E") { end += 1 }
+                    copy(through: min(end + 1, scalars.count - 1))
+                } else if !escaped.isASCII {
+                    result.append(escaped)
+                    index += 2
+                } else if "xNpPg".unicodeScalars.contains(escaped), index + 2 < scalars.count, scalars[index + 2] == "{" {
+                    guard let close = scalars[(index + 2)...].firstIndex(of: "}") else { return nil }
+                    copy(through: close)
+                } else {
+                    copy(through: index + 1)
+                }
+            case "[":
+                setDepth += 1
+                result.append(scalar)
                 index += 1
-            } else if let star {
-                retryIndex += 1
-                index = retryIndex
-                token = star + 1
-            } else {
-                return false
+                if index < scalars.count, scalars[index] == "^" { copy(through: index) }
+                if index < scalars.count, scalars[index] == "]" {
+                    result.append("\\")
+                    copy(through: index)
+                }
+            case "]" where setDepth > 0:
+                setDepth -= 1
+                copy(through: index)
+            case "{" where setDepth == 0:
+                var end = index + 1
+                let digitsStart = end
+                while end < scalars.count, ("0"..."9").contains(scalars[end]) { end += 1 }
+                guard end > digitsStart, end < scalars.count else { return nil }
+                if scalars[end] == "," {
+                    end += 1
+                    while end < scalars.count, ("0"..."9").contains(scalars[end]) { end += 1 }
+                }
+                guard end < scalars.count, scalars[end] == "}" else { return nil }
+                copy(through: end)
+            default:
+                copy(through: index)
             }
         }
-        while token < tokens.count {
-            guard case .star = tokens[token] else { return false }
-            token += 1
-        }
-        return true
+        return String(result)
     }
 }
