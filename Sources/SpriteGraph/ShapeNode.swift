@@ -8,7 +8,7 @@ import SpriteCore
 /// Node that draws a filled and stroked vector ``Path``, like SpriteKit's `SKShapeNode`.
 ///
 /// Subpaths fill independently, so holes are not supported. Strokes take ``lineCap``,
-/// ``lineJoin`` and ``miterLimit`` as Core Graphics does; a ``glowWidth`` draws the stroke as a
+/// ``lineJoin`` and ``miterLimit`` as SpriteKit does; a ``glowWidth`` draws the stroke as a
 /// glow, and textures stretch across the path's bounds. As in SpriteKit, an antialiased stroke's
 /// sides fade out, while fills are never antialiased.
 open class ShapeNode: Node {
@@ -34,8 +34,8 @@ open class ShapeNode: Node {
     /// As in SpriteKit, corners are bevelled by default.
     public var lineJoin: LineJoin = .bevel
 
-    /// How long a miter join may be, as a multiple of the line width, before it is bevelled.
-    /// SpriteKit's default, one half, bevels every miter.
+    /// How far a miter join may reach from the corner, as a multiple of the line width. As in
+    /// SpriteKit, a longer miter is cut off flat there, though never short of a bevel.
     public var miterLimit: Float = 0.5
 
     /// The width of a soft glow around the stroke, in points.
