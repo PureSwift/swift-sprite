@@ -2150,3 +2150,62 @@ func writeFieldActionFixture() throws {
     }
 }
 try writeFieldActionFixture()
+
+// Arms of sprites reaching. SpriteKit archives a reach without its target or root, so each
+// reaches for the scene's origin, turning every ancestor: a free arm, one whose joints are
+// limited, an eased one, and one made at a speed.
+func writeReachFixture() throws {
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.backgroundColor = NSColor(white: 0.12, alpha: 1)
+    func arm(_ name: String, at point: CGPoint, color: NSColor, limits: [SKReachConstraints?] = [],
+             reach: (SKNode, SKNode) -> SKAction) {
+        let base = SKSpriteNode(color: color, size: CGSize(width: 120, height: 16))
+        base.name = name
+        base.anchorPoint = CGPoint(x: 0, y: 0.5)
+        base.position = point
+        scene.addChild(base)
+        var joint: SKNode = base
+        for (index, length) in [100.0, 80.0].enumerated() {
+            let segment = SKSpriteNode(color: color.blended(withFraction: 0.3 * Double(index + 1), of: .white)!,
+                                       size: CGSize(width: length, height: 12))
+            segment.name = "\(name)-\(index + 1)"
+            segment.anchorPoint = CGPoint(x: 0, y: 0.5)
+            segment.position = CGPoint(x: joint === base ? 120 : 100, y: 0)
+            joint.addChild(segment)
+            joint = segment
+        }
+        let hand = SKSpriteNode(color: .white, size: CGSize(width: 14, height: 14))
+        hand.name = "\(name)-hand"
+        hand.position = CGPoint(x: 80, y: 0)
+        joint.addChild(hand)
+        var node: SKNode? = hand.parent
+        for limit in limits {
+            node?.reachConstraints = limit
+            node = node?.parent
+        }
+        hand.run(reach(hand, base))
+    }
+    let target = CGPoint(x: 480, y: 600)
+    arm("free", at: CGPoint(x: 200, y: 420), color: .systemRed) { _, base in
+        .reach(to: target, rootNode: base, duration: 1.5)
+    }
+    arm("limited", at: CGPoint(x: 560, y: 420), color: .systemBlue,
+        limits: [SKReachConstraints(lowerAngleLimit: -0.6, upperAngleLimit: 0.6), nil,
+                 SKReachConstraints(lowerAngleLimit: -1, upperAngleLimit: 1)]) { _, base in
+        .reach(to: target, rootNode: base, duration: 1.5)
+    }
+    arm("eased", at: CGPoint(x: 200, y: 140), color: .systemGreen) { _, base in
+        let reach = SKAction.reach(to: target, rootNode: base, duration: 2)
+        reach.timingMode = .easeInEaseOut
+        return reach
+    }
+    arm("speed", at: CGPoint(x: 560, y: 140), color: .systemOrange) { _, base in
+        .reach(to: target, rootNode: base, velocity: 200)
+    }
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: directory.appendingPathComponent("reach-actions." + suffix))
+    }
+}
+try writeReachFixture()

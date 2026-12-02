@@ -88,6 +88,7 @@ public struct SpriteKitSceneArchive: Sendable {
         var hidden = false
         var paused = false
         var speed: Float = 1
+        var reachConstraints: ReachConstraints?
         var children: [Int] = []
         var size = Vector2.zero
         var anchor = Vector2.zero
@@ -214,14 +215,13 @@ public struct SpriteKitSceneArchive: Sendable {
             if className == "SKScene", id != graph.rootID {
                 throw SceneArchiveError.invalid("A scene cannot be a child node")
             }
+            // Joint limits for reach actions.
+            var reachConstraints: ReachConstraints?
             if try !graph.isNull(fields["_reachConstraints"]) {
-                // Joint limits for inverse-kinematics reach actions, which the engine doesn't run.
                 let reach = try graph.dictionary(fields["_reachConstraints"])
-                let lower = try graph.number(reach["_lowerAngleLimit"], default: 0)
-                let upper = try graph.number(reach["_upperAngleLimit"], default: 2 * .pi)
-                if lower != 0 || abs(upper - 2 * .pi) > 1e-5 {
-                    diagnostics.append("Object \(id): reach constraints are not imported.")
-                }
+                reachConstraints = ReachConstraints(
+                    lowerAngleLimit: try graph.number(reach["_lowerAngleLimit"], default: 0),
+                    upperAngleLimit: try graph.number(reach["_upperAngleLimit"], default: 2 * .pi))
             }
             let constraints = try graph.array(fields["_constraints"]).map { try ArchiveConstraint($0, graph: graph) }
             // Sprites, emitters, effect nodes and scenes can draw with shaders.
@@ -273,6 +273,7 @@ public struct SpriteKitSceneArchive: Sendable {
                 }
             }
             var record = Record(id: id, className: className)
+            record.reachConstraints = reachConstraints
             if let value = fields["_userData"], try !graph.isNull(value) {
                 let userData = try ArchiveUserData(value, graph: graph)
                 record.userData = userData.values
@@ -657,6 +658,7 @@ public struct SpriteKitSceneArchive: Sendable {
                 node.isHidden = record.hidden
                 node.isPaused = record.paused
                 node.speed = record.speed
+                node.reachConstraints = record.reachConstraints
                 node.userData = record.userData
                 node.physicsBody = record.physicsBody?.makeBody(scale: inheritedScale * record.ancestorScale)
                 for action in record.actions {

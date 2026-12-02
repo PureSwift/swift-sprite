@@ -60,6 +60,17 @@ extension Action {
                     node.zRotation = atan2f(direction.y, direction.x) - .pi / 2
                 }
             }
+        case let .reach(target, root):
+            return interpolating(from: { node -> (ReachSolver, [Float])? in
+                // Without its root, an action made with one reaches for nothing.
+                if root != nil, root?.node == nil { return nil }
+                let solver = ReachSolver(end: node, root: root?.node)
+                guard !solver.joints.isEmpty, let point = target.point(in: solver.top) else { return nil }
+                return (solver, solver.solve(toward: point))
+            }) { _, reach, t in
+                guard let (solver, rotations) = reach else { return }
+                solver.apply(rotations, at: t)
+            }
         case let .rotate(by: radians):
             return incremental { node, step in node.zRotation += radians * step }
         case let .rotateTo(target, shortestUnitArc):
