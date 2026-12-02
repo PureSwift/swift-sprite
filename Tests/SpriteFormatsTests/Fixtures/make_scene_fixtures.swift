@@ -1814,3 +1814,45 @@ func writeAttributedLabelFixture() throws {
     }
 }
 try writeAttributedLabelFixture()
+
+// Nodes with user data of every kind the Scene Editor saves (booleans, integers, floats,
+// strings and colors) and others an app can keep: data, arrays, dictionaries and values user
+// data doesn't hold.
+func writeUserDataFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("UserData")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.userData = ["timeLimit": 45]
+    let fish = SKSpriteNode(color: .orange, size: CGSize(width: 64, height: 32))
+    fish.name = "fish"
+    fish.position = CGPoint(x: 320, y: 320)
+    fish.userData = [
+        "active": false,
+        "caught": true,
+        "life": 10,
+        "speed": 4.5,
+        "kind": "piranha",
+        "tint": NSColor(srgbRed: 1, green: 0.5, blue: 0.25, alpha: 0.75),
+        "shade": NSColor(white: 0.5, alpha: 1),
+        "bytes": Data([1, 2, 255]),
+        "path": [1, "two", ["three": 3.0]] as NSArray,
+        "limits": ["low": -2, "high": 2.5, "named": NSMutableString(string: "mutable")] as NSDictionary,
+        "when": Date(timeIntervalSinceReferenceDate: 0),
+        "gaps": [NSNull(), 1] as NSArray,
+    ]
+    fish.userData![7] = "number key"
+    scene.addChild(fish)
+    let empty = SKNode()
+    empty.name = "empty"
+    empty.userData = [:]
+    scene.addChild(empty)
+    let plain = SKNode()
+    plain.name = "plain"
+    scene.addChild(plain)
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("userdata." + suffix))
+    }
+}
+try writeUserDataFixture()
