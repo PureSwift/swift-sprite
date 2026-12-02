@@ -527,10 +527,15 @@ if let option = CommandLine.arguments.firstIndex(of: "--tmx") {
             }, recursive: false)
             fontCatalog = FontCatalog([projectFonts, try FontCatalog(directories: FontCatalog.systemDirectories)])
         }
-        let font: BitmapFont
+        var font: BitmapFont
         if let face = fontCatalog?.face(named: name) {
             font = try BitmapFont.rasterized(path: face.path, faceIndex: face.index,
                 pixelSize: labelFontSizes[name] ?? 32, backend: backend)
+            // As measured from SpriteKit, AppKit spaces lines of its legacy Mac fonts at 1.2 times
+            // their ascent and descent, whatever their tables say.
+            if ["Helvetica", "Times", "Courier", "Palatino"].contains(face.familyName) {
+                font.lineHeight = 1.2 * (font.baseline + font.descent)
+            }
         } else {
             if debugFont == nil { debugFont = try BitmapFont.debug(backend: backend) }
             print("Font \(name.isEmpty ? "(unnamed)" : name) not found; using the built-in bitmap font.")
