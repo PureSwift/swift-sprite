@@ -27,9 +27,10 @@ import SpriteGraph
         let next = scene.makeFrame(viewportSize: [100, 100])
         #expect(next.vertices.count == 12)
         #expect(next.vertices.map(\.position) == first.vertices.map(\.position))
-        #expect(next.vertices[0].texCoord.x == 0.5)
+        // Rows draw from the right, as in SpriteKit: the static tile first.
+        #expect(next.vertices[0].texCoord.x == 0)
         #expect(next.vertices[4].texCoord.x == 0.5)
-        #expect(next.vertices[8].texCoord.x == 0)
+        #expect(next.vertices[8].texCoord.x == 0.5)
         scene.advance(by: .milliseconds(250))
         #expect(scene.makeFrame(viewportSize: [100, 100]).vertices == first.vertices)
     }
@@ -53,7 +54,8 @@ import SpriteGraph
         scene.addChild(map)
         let frame = scene.makeFrame(viewportSize: [100, 100])
         #expect(frame.vertices.count == 16)
-        let center = frame.vertices.prefix(4).reduce(Vector2.zero) { $0 + $1.position } / 4
+        // The bottom row draws last, from the right, so the first cell draws last.
+        let center = frame.vertices.suffix(4).reduce(Vector2.zero) { $0 + $1.position } / 4
         #expect(center == [16, 86])
         map[2, 0] = map[0, 0]
         #expect(scene.makeFrame(viewportSize: [100, 100]).vertices.count == 20)
@@ -90,8 +92,7 @@ import SpriteGraph
             ["_currentColumns": .number(1_000_000)], ["_tileWidth": .number(-1)],
             ["_tileHeight": .number(.infinity)], ["_rawTiles": .data(Data([0]))],
             ["_rawTiles": .data(Data(repeating: 0xff, count: 24))],
-            ["_rawTiles": .data(Data([2, 0, 0, 0] + Array(repeating: UInt8(0), count: 20)))],
-            ["_tileWidth": .number(32)]
+            ["_rawTiles": .data(Data([2, 0, 0, 0] + Array(repeating: UInt8(0), count: 20)))]
         ] {
             let fields = original.merging(changes) { _, new in new }
             #expect(throws: SceneArchiveError.self) { try ArchiveTileMap(fields, graph: graph) }
@@ -109,8 +110,9 @@ import SpriteGraph
             return (try? graph.className(fields)) == "SKTileDefinition"
         })
         for (index, changes): (Int, [String: PropertyValue]) in [
-            (setIndex, ["_type": .number(1)]),
-            (definitionIndex, ["_orientation": .number(1)]),
+            (setIndex, ["_type": .number(4)]),
+            (definitionIndex, ["_orientation": .number(16)]),
+            (definitionIndex, ["_orientation": .number(1.5)]),
             (definitionIndex, ["_timePerFrame": .number(-0.2)]),
             (definitionIndex, ["_timePerFrame": .number(.infinity)]),
             (definitionIndex, ["_textures": .array([])])
@@ -144,4 +146,33 @@ import SpriteGraph
             "$version": .number(100_000), "$top": .dictionary(["root": .uid(graph.rootID)]), "$objects": .array(objects)]))
         #expect(throws: SceneArchiveError.self) { try SpriteKitTileSetArchive(.uid(setIndex), graph: modified) }
     }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresLayoutsOrientationsAndSizes(format: String) throws {
+        let archive = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("Tiles/layouts." + format)))
+        let root = try archive.makeNode(textureResolver: { reference in
+            guard let image = reference.image else { return nil }
+            return Texture(id: TextureID(rawValue: UInt32(image.width * 100 + image.height)),
+                           textureSize: [Float(image.width), Float(image.height)])
+        })
+        let scene = try #require(root as? Scene)
+        func map(_ name: String) throws -> TileMap { try #require(scene.childNode(withName: name) as? TileMap) }
+        #expect(try map("isometric").layout == .isometric && map("flat").layout == .hexagonalFlat)
+        #expect(try map("pointy").layout == .hexagonalPointy && map("orientations").layout == .grid)
+        // Definitions keep their own sizes when they differ from the map's tiles.
+        #expect(try map("isometric").tileSet.sizes.values.map { $0 } == [[64, 48]])
+        #expect(try map("large").tileSet.sizes.values.map { $0 } == [[60, 56]])
+        #expect(try map("isometric")[2, 1] == nil && map("isometric")[0, 0] != nil)
+        let orientations = try map("orientations")
+        let expected = [Tile(id: 0, quarterTurns: 0), Tile(id: 1, quarterTurns: 1), Tile(id: 2, quarterTurns: 2),
+            Tile(id: 3, quarterTurns: 3), Tile(id: 4, quarterTurns: 0, flipHorizontally: true),
+            Tile(id: 5, quarterTurns: 0, flipVertically: true), Tile(id: 6, quarterTurns: 1, flipHorizontally: true),
+            Tile(id: 7, quarterTurns: 3, flipVertically: true)]
+        #expect((0 ..< 8).map { orientations[$0 % 4, $0 / 4] } == expected)
+        // The odd column count shrinks the flat map, as SpriteKit measures it.
+        let flat = try map("flat")
+        #expect(abs(flat.size.x - 48 * (0.75 * 5 + 0.25 - 1.5)) < 0.001 && flat.anchorPoint == [0.2, 0.7])
+        #expect(scene.makeFrame(viewportSize: [960, 640]).vertices.count == 4 * (19 + 15 + 12 + 8 + 6))
+    }
 }
+
