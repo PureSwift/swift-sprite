@@ -88,6 +88,30 @@ cargo.move(toParent: truck)  // stays where it is, now carried by the truck
 The tests match the positions SpriteKit gave for moves between translated, turned, scaled and
 mirrored parents, inside and outside scenes.
 
+Nodes can be found by point and by frame, as in SpriteKit:
+
+```swift
+let tapped = scene.atPoint(touch)                 // topmost node there, or the scene
+let stack = scene.nodes(at: touch)                // every node there, topmost first
+let hit = bullet.intersects(enemy)                // frames overlap or touch
+let onScreen = camera.containedNodes()            // nodes whose frames the camera sees
+```
+
+- `contains(_:)` tests a node's accumulated frame, with its children's, as an axis-aligned
+  box with edges included. A turned node contains its bounding box's corners, and a node
+  that draws nothing contains its children's area, or just its position.
+- `nodes(at:)` lists higher z positions first, then later nodes in drawing order, so
+  children come before their parents. Hidden nodes and nodes with an alpha of 0 are skipped
+  along with their children. A faint node or a clear sprite still counts.
+- `intersects(_:)` compares the two nodes' own frames, without children, in their roots'
+  space. Frames that only touch intersect, and a frame without area intersects nothing. A
+  scene's frame is its size placed by its anchor point.
+- A camera contains a node whose own frame touches its visible rectangle. That includes
+  hidden nodes and the camera's own children, but never a node that draws nothing.
+
+The tests match SpriteKit's answers for overlapping, nested, raised, hidden, transparent,
+turned and empty nodes.
+
 ### Fonts
 
 `SpriteText` rasterizes TrueType and OpenType fonts (including `.ttc` collections) into
