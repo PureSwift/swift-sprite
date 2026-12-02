@@ -98,6 +98,7 @@ def main():
 
         check('warped sprites', scene_options(fixtures / 'Warp/warp.sks'))
         check('shape nodes', scene_options(fixtures / 'Shapes/shapes.sks'))
+        check('attributed labels', scene_options(fixtures / 'Labels/attributed.sks'))
         # The atlas beside the fixtures is found without --atlas, and image data needs no file.
         textures = check('archived textures', scene_options(fixtures / 'Textures/textures.sks'))
         if 'not found' in textures:
