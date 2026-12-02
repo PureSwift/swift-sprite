@@ -26,8 +26,8 @@ extension Action: CustomStringConvertible {
         case .changeSpeed: return "changeSpeed" + time
         case .resize, .resizeBy: return "resize" + time
         case .colorize: return "colorize" + time
-        case .animate: return "animate" + time
-        case .setTexture: return "setTexture"
+        case let .animate(_, _, _, normal): return (normal ? "animateNormals" : "animate") + time
+        case let .setTexture(_, _, normal): return normal ? "setNormalTexture" : "setTexture"
         case .warp: return "warp" + time
         case .hide(let hidden): return hidden ? "hide" : "unhide"
         case .wait: return "wait" + time
