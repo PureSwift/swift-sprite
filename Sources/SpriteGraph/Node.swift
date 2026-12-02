@@ -255,8 +255,9 @@ open class Node {
     }
 
     /// Returns the first match for a node path, or nil for a missing or invalid path.
-    /// Supports root-relative `/`, recursive `//`, current/parent components, stars,
-    /// and bracket character sets/ranges. `.//` searches only this node's descendants.
+    /// Supports root-relative `/`, recursive `//` and current/parent components; other
+    /// components are ``NodeNamePattern``s, regular expressions in which `*` and `?` are
+    /// wildcards, as in SpriteKit. `.//` searches only this node's descendants.
     /// A leading `//` searches from the tree root, including sibling subtrees.
     public func childNode(withName name: String) -> Node? {
         nodes(matching: name).first
