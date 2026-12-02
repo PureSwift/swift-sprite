@@ -1578,7 +1578,7 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
 }
 
 // Shape nodes: fills and strokes, each line cap and join, glow, an aliased stroke, a concave
-// fill, curves, a textured fill, and hairlines.
+// fill, curves, a textured fill, hairlines, and a sharp miter cut off at its limit.
 func writeShapeFixture() throws {
     let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Shapes")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1682,6 +1682,17 @@ func writeShapeFixture() throws {
         hairline.lineWidth = width
         add(hairline, "hairline-\(index)", at: CGPoint(x: 830 + CGFloat(index) * 40, y: 120))
     }
+    // A 30° corner, whose miter reaches 1.9 widths out, cut off at 1.
+    let vee = CGMutablePath()
+    vee.move(to: CGPoint(x: -10.35, y: 38.64))
+    vee.addLine(to: CGPoint(x: 0, y: 0))
+    vee.addLine(to: CGPoint(x: 10.35, y: 38.64))
+    let cut = SKShapeNode(path: vee)
+    cut.strokeColor = NSColor(srgbRed: 1, green: 0.6, blue: 0.2, alpha: 1)
+    cut.lineWidth = 8
+    cut.lineJoin = .miter
+    cut.miterLimit = 1
+    add(cut, "cut-miter", at: CGPoint(x: 910, y: 300))
     let plist = try tilePlist(scene)
     for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
         try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)

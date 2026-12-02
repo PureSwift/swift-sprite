@@ -589,8 +589,8 @@ limits content to the geometry it draws; texture alpha is ignored, and overlappi
 pieces draw content under the overlap twice. `ShapeNode` fills each subpath
 independently (no holes).
 
-Strokes take `lineCap`, `lineJoin` and `miterLimit` as Core Graphics does. The defaults are
-SpriteKit's: bevelled joins, and a miter limit of one half, which bevels every miter.
+Strokes take `lineCap`, `lineJoin` and `miterLimit` as SpriteKit does. The defaults are
+SpriteKit's: bevelled joins, and a miter limit of one half.
 
 As measured from SpriteKit:
 - A `glowWidth` replaces the stroke with a glow in the stroke color. It is solid out to 0.8
@@ -604,12 +604,14 @@ As measured from SpriteKit:
   are whole only within 0.1 points of the path and spread past their edges, out to between 0.75
   and 1.3 points from it. The ramp is in the node's units, so it scales with the node.
 - Fills are never antialiased, whatever `isAntialiased` says.
+- A miter join reaches no farther than `miterLimit` times the line width from the corner,
+  along the bisector. A longer miter is cut off flat there, where Core Graphics would bevel it.
+  The cut never comes closer than the bevel, so a limit of 0 bevels. At the default of one half,
+  a right-angled corner is cut 0.5 widths out, short of its tip at 0.71.
 
 A fixture of fills, strokes, every cap and join, a glow, a textured fill and hairlines matches
-SpriteKit to a mean channel difference of 0.36, down from 0.67 before strokes were antialiased.
-The differences:
-- At SpriteKit's default miter limit, its mitered corners reach farther than the bevels drawn
-  here, and are cut off flat.
+SpriteKit to a mean channel difference of 0.35, down from 0.67 before strokes were antialiased
+and miters were cut. The differences:
 - `strokeTexture` stretches across the bounds too, where SpriteKit tiles it at a scale
   that wasn't measured.
 - Fill and stroke shaders aren't supported. Scene archives don't keep them, nor a shape's blend

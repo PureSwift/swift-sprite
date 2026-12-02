@@ -68,7 +68,7 @@ import Testing
         #expect(round < 40 + 4 * .pi)
     }
 
-    @Test func joinsFillCornersAsCoreGraphicsDoes() {
+    @Test func joinsFillCornersAsSpriteKitDoes() {
         // A right angle: a bevel adds a triangle, a miter a square, a round join a quarter circle.
         var path = Path()
         path.move(to: [0, 0])
@@ -79,8 +79,29 @@ import Testing
         #expect(abs(area(path.strokePolygons(lineWidth: 4, join: .miter)) - (segments + 4)) < 1e-3)
         let round = area(path.strokePolygons(lineWidth: 4, join: .round))
         #expect(round > segments + 2 && round < segments + .pi + 1e-3)
-        // A miter longer than the limit allows is bevelled.
-        #expect(abs(area(path.strokePolygons(lineWidth: 4, join: .miter, miterLimit: 1.2)) - (segments + 2)) < 1e-3)
+        // A miter reaching farther than the limit times the width is cut off flat there: here
+        // 2 points from the corner, short of the tip at 2√2, cutting off a right triangle.
+        let cut = 2 * Float(2).squareRoot() - 2
+        #expect(abs(area(path.strokePolygons(lineWidth: 4, join: .miter, miterLimit: 0.5)) - (segments + 4 - cut * cut)) < 1e-3)
+        // It never stops short of the bevel, and a long enough limit leaves the whole miter.
+        #expect(abs(area(path.strokePolygons(lineWidth: 4, join: .miter, miterLimit: 0)) - (segments + 2)) < 1e-3)
+        #expect(abs(area(path.strokePolygons(lineWidth: 4, join: .miter, miterLimit: 0.71)) - (segments + 4)) < 1e-3)
+    }
+
+    @Test func fadingMitersAreCutWhereTheirSidesFade() {
+        var path = Path()
+        path.move(to: [0, 0])
+        path.addLine(to: [10, 0])
+        path.addLine(to: [10, 10])
+        // The corner's outside is down and to the right; its cut, 2 points out, fades over the
+        // same 0.8 points in and 0.4 points out as the sides.
+        let (positions, coverage) = path.fadingStrokeTriangles(lineWidth: 4, inner: 1.2, outer: 2.4, join: .miter,
+                                                               miterLimit: 0.5)
+        let bisector = Vector2(1, -1) / Float(2).squareRoot()
+        let reach = zip(positions, coverage).map { (($0.0 - [10, 0]) * bisector).sum() }
+        #expect(abs((reach.max() ?? 0) - 2.4) < 1e-4)
+        let whole = zip(reach, coverage).filter { $0.1 == 1 }.map(\.0)
+        #expect(abs((whole.max() ?? 0) - 1.2) < 1e-4)
     }
 
     @Test func clippingConvexPolygonsKeepsTheOverlap() {

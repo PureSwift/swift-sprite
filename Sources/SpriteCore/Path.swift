@@ -198,8 +198,10 @@ public struct Path: Equatable, Sendable {
     }
 
     /// Convex polygons covering the outline of every subpath at `lineWidth`, with the given caps
-    /// on open subpaths' ends and joins at corners, as Core Graphics strokes paths. Pieces overlap
-    /// on the inside of corners, which matters only for translucent strokes.
+    /// on open subpaths' ends and joins at corners, as SpriteKit strokes paths. A miter is cut off
+    /// flat `miterLimit` times the width from the corner, as measured from SpriteKit, where Core
+    /// Graphics would bevel it. Pieces overlap on the inside of corners, which matters only for
+    /// translucent strokes.
     public func strokePolygons(lineWidth: Float, cap: LineCap = .butt, join: LineJoin = .bevel,
                                miterLimit: Float = 10, tolerance: Float = 0.25) -> [[Vector2]] {
         let half = lineWidth / 2
@@ -263,23 +265,13 @@ public struct Path: Equatable, Sendable {
                 let side: Float = turn > 0 ? -1 : 1
                 let p = points[vertex]
                 let from = leftNormal(before) * side, to = leftNormal(after) * side
-                switch join {
-                case .round:
+                if join == .round {
                     // Normals turn clockwise through a right turn, so the outside arc runs back.
                     polygons.append([p] + (side > 0 ? arc(p, from: to, to: from) : arc(p, from: from, to: to)))
-                case .miter:
-                    // The miter's length over the line's width is 1 / sin(half the angle between them).
-                    let cosine = max(-1, min(1, -(before * after).sum()))
-                    let halfAngleSine = ((1 - cosine) / 2).squareRoot()
-                    if halfAngleSine > 0, 1 / halfAngleSine <= miterLimit {
-                        let bisector = (from + to) / ((from + to) * (from + to)).sum().squareRoot()
-                        let tip = p + bisector * (half / halfAngleSine)
-                        polygons.append([p, p + from, tip, p + to])
-                    } else {
-                        polygons.append([p, p + from, p + to])
-                    }
-                case .bevel:
-                    polygons.append([p, p + from, p + to])
+                } else {
+                    polygons.append([p] + Self.joinOutline(at: p, from: from / half, to: to / half, before: before,
+                        after: after, radius: half, halfWidth: half,
+                        limit: join == .miter ? miterLimit * lineWidth : nil))
                 }
             }
         }
@@ -302,22 +294,19 @@ public struct Path: Equatable, Sendable {
             coverage += [ca, cb, cc]
         }
         /// A strip from an outline at `inner`, whole, to the same outline at `outer`, clear.
-        func fade(_ center: Vector2, _ directions: [Vector2], _ innerScale: [Float], _ outerScale: [Float]) {
-            for index in 0 ..< directions.count - 1 {
-                let a = center + directions[index] * inner * innerScale[index]
-                let b = center + directions[index + 1] * inner * innerScale[index + 1]
-                let c = center + directions[index + 1] * outer * outerScale[index + 1]
-                let d = center + directions[index] * outer * outerScale[index]
+        func fade(_ innerPoints: [Vector2], _ outerPoints: [Vector2]) {
+            for index in 0 ..< innerPoints.count - 1 {
+                let a = innerPoints[index], b = innerPoints[index + 1]
+                let c = outerPoints[index + 1], d = outerPoints[index]
                 triangle(a, b, c, 1, 1, 0)
                 triangle(a, c, d, 1, 0, 0)
             }
         }
-        /// The whole part of a wedge or cap: a fan from `center` out to `inner`.
-        func fan(_ center: Vector2, _ directions: [Vector2], _ scale: [Float]) {
+        /// The whole part of a wedge or cap: a fan from `center` out to an outline at `inner`.
+        func fan(_ center: Vector2, _ points: [Vector2]) {
             guard inner > 0 else { return }
-            for index in 0 ..< directions.count - 1 {
-                triangle(center, center + directions[index] * inner * scale[index],
-                         center + directions[index + 1] * inner * scale[index + 1], 1, 1, 1)
+            for index in 0 ..< points.count - 1 {
+                triangle(center, points[index], points[index + 1], 1, 1, 1)
             }
         }
         /// Unit directions around an arc, turning counterclockwise from one to the other.
@@ -370,9 +359,9 @@ public struct Path: Equatable, Sendable {
                             (points[count - 1], -leftNormal(direction(segmentCount - 1)))]
                 for (center, normal) in ends {
                     let directions = arc(from: normal, to: -normal)
-                    let ones = [Float](repeating: 1, count: directions.count)
-                    fan(center, directions, ones)
-                    fade(center, directions, ones, ones)
+                    let innerPoints = directions.map { center + $0 * inner }
+                    fan(center, innerPoints)
+                    fade(innerPoints, directions.map { center + $0 * outer })
                 }
             }
             let joins = closed ? 0 ..< count : 1 ..< max(count - 1, 1)
@@ -384,32 +373,52 @@ public struct Path: Equatable, Sendable {
                 let side: Float = turn > 0 ? -1 : 1
                 let p = points[vertex]
                 let from = leftNormal(before) * side, to = leftNormal(after) * side
-                var directions: [Vector2]
-                var scale: [Float]
-                switch join {
-                case .round:
-                    directions = side > 0 ? arc(from: to, to: from) : arc(from: from, to: to)
-                    scale = [Float](repeating: 1, count: directions.count)
-                case .miter:
-                    let cosine = max(-1, min(1, -(before * after).sum()))
-                    let halfAngleSine = ((1 - cosine) / 2).squareRoot()
-                    if halfAngleSine > 0, 1 / halfAngleSine <= miterLimit {
-                        let bisector = (from + to) / ((from + to) * (from + to)).sum().squareRoot()
-                        directions = [from, bisector, to]
-                        scale = [1, 1 / halfAngleSine, 1]
-                    } else {
-                        directions = [from, to]
-                        scale = [1, 1]
-                    }
-                case .bevel:
-                    directions = [from, to]
-                    scale = [1, 1]
+                let innerPoints: [Vector2], outerPoints: [Vector2]
+                if join == .round {
+                    let directions = side > 0 ? arc(from: to, to: from) : arc(from: from, to: to)
+                    innerPoints = directions.map { p + $0 * inner }
+                    outerPoints = directions.map { p + $0 * outer }
+                } else {
+                    let limit = join == .miter ? miterLimit * lineWidth : nil
+                    innerPoints = Self.joinOutline(at: p, from: from, to: to, before: before, after: after,
+                        radius: inner, halfWidth: half, limit: limit)
+                    outerPoints = Self.joinOutline(at: p, from: from, to: to, before: before, after: after,
+                        radius: outer, halfWidth: half, limit: limit)
                 }
-                fan(p, directions, scale)
-                fade(p, directions, scale, scale)
+                fan(p, innerPoints)
+                fade(innerPoints, outerPoints)
             }
         }
         return (positions, coverage)
+    }
+
+    /// The outside edge of a bevel or miter join at `corner`, from the side `radius` out along the
+    /// unit normal `from` to the side `radius` out along `to`, for a stroke `halfWidth` either side of
+    /// its path. A miter, measured from SpriteKit, reaches `limit` from the corner along the
+    /// bisector and is cut off flat there, unless the whole miter fits; it never stops short of
+    /// the bevel. Without a limit, the join is a bevel. Outlines at other radii are those at the
+    /// half width moved out or in, so a stroke fades evenly around the join. Bevels and cut miters
+    /// have four points, the middle two on the cut; whole miters have three.
+    static func joinOutline(at corner: Vector2, from: Vector2, to: Vector2, before: Vector2, after: Vector2,
+                            radius: Float, halfWidth: Float, limit: Float?) -> [Vector2] {
+        let a = corner + from * radius, b = corner + to * radius
+        let sum = from + to
+        let length = (sum * sum).sum().squareRoot()
+        guard length > 1e-6 else { return [a, b] }
+        let bisector = sum / length
+        // The sine of half the angle between the segments, and the cosine between a normal and the bisector.
+        let halfAngleSine = (from * bisector).sum()
+        let bevel = halfWidth * halfAngleSine
+        var cut = max(limit ?? bevel, bevel)
+        if limit != nil, halfAngleSine > 0, cut >= halfWidth / halfAngleSine {
+            return [a, corner + bisector * (radius / halfAngleSine), b]
+        }
+        cut += radius - halfWidth
+        // Along each side, past its end, to the cut.
+        let alongA = (before * bisector).sum(), alongB = -(after * bisector).sum()
+        let reachA = alongA > 1e-6 ? max(0, (cut - radius * halfAngleSine) / alongA) : 0
+        let reachB = alongB > 1e-6 ? max(0, (cut - radius * halfAngleSine) / alongB) : 0
+        return [a, a + before * reachA, b - after * reachB, b]
     }
 
     /// Ear-clipping triangulation of one simple polygon; falls back to a fan if the outline degenerates.
