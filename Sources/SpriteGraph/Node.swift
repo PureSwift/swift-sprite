@@ -69,8 +69,19 @@ open class Node {
     public var physicsBody: PhysicsBody? {
         didSet {
             guard oldValue !== physicsBody else { return }
-            if oldValue?.owner === self { oldValue?.owner = nil }
+            if oldValue?.owner === self {
+                oldValue?.owner = nil
+                oldValue?.detachedTransform = nil
+            }
             physicsBody?.owner = self
+            // Until the scene steps, the body is where the node is in the scene.
+            physicsBody?.detachedTransform = { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, let scene = self.scene else { return nil }
+                    let sceneInverse = scene.worldMatrix.inverse ?? .identity
+                    return Scene.decompose(sceneInverse * self.worldMatrix)
+                }
+            }
             physicsSyncedTransform = nil
         }
     }
