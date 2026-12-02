@@ -588,10 +588,16 @@ doesn't archive an effect node's warp. Sprite shaders are restored with their
 uniforms, attributes and each sprite's attribute values, sharing one `Shader` where the archive
 does, and so are emitter, effect node and scene shaders; a shader archived by file name is read through `makeNode`'s `shaderResolver`, and
 `sprite-viewer` finds `.fsh` files in the scene's resource folders. As SpriteKit decodes `vec4`
-uniforms as zero, so does the loader, noting each in `diagnostics`. Filters, attributed
-labels,
-embedded image data, and rotated/trimmed
-textures are unsupported.
+uniforms as zero, so does the loader, noting each in `diagnostics`. Attributed labels are
+unsupported.
+
+A texture made from an image or from pixel data keeps its pixels in the archive, as an
+uncompressed TIFF; `TIFFDecoder` reads it, and the texture reference carries the image for the
+resolver to upload. SpriteKit keeps neither pixels nor a name for part of such a texture, so
+that fails to load. A texture from an atlas names its atlas and entry, with SpriteKit's own
+trimming and rotation of the entry in its page; the resolver supplies the entry whole and
+upright, and those are ignored. A part of an atlas texture, which SpriteKit measures across its
+whole page, loads as the whole entry. `atlasNames` lists the atlases an archive's textures name.
 User data is omitted with entries in `diagnostics`.
 Circle, rectangle, convex counterclockwise polygon, and compound physics bodies are restored with
 local centers, mass, friction, restitution, damping, velocity, dynamic/gravity/rotation
@@ -864,7 +870,7 @@ system's fonts, each rasterized at the largest size it is used at. A font that i
 is replaced by the built-in bitmap font, with a message.
 Images that aren't loose files come from `.xcassets` catalogs in the scene's folder or up
 to three parent folders, nearest first, matching the layout of an Xcode project.
-For named atlas textures, supply source or compiled atlas directories explicitly:
+Atlas directories can also be given explicitly, as source or compiled folders:
 
 ```sh
 swift run sprite-viewer --sks scene.sks --atlas Characters.atlas --atlas Backgrounds.atlasc
@@ -872,9 +878,10 @@ swift run sprite-viewer --sks scene.sks --atlas Characters.atlas --atlas Backgro
 
 Each atlas is registered under its folder name without the extension. Duplicate names
 are rejected. Uploads are cached per atlas and filtering mode and shared with referenced
-scenes. Compiled atlas rotation and trim padding are restored by the atlas decoder;
-unsupported rotation or trimming encoded directly on an archived texture still fails.
-Like SpriteKit, the viewer draws a placeholder for a missing atlas or texture entry and
+scenes. Compiled atlas rotation and trim padding are restored by the atlas decoder.
+An atlas the scene names that isn't given with `--atlas` is found as `Name.atlasc` or
+`Name.atlas` in the folders searched for resources or their subfolders, as SpriteKit finds it
+in its bundle. Images the archive holds are drawn from its own pixels. Like SpriteKit, the viewer draws a placeholder for a missing atlas or texture entry and
 names each one once.
 For custom classes the archive doesn't map to a SpriteKit class, repeat
 `--class CustomName=SKNodeClass` as needed:
