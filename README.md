@@ -714,7 +714,8 @@ color-and-blend or blend-only colorization,
 Z rotation, two-axis scaling, single-axis absolute scaling, scaling sprites to a display size, absolute/relative sprite resizing (including independent width/height targets), fading, node-speed changes, waits, hide/unhide, removal, sequences, groups,
 finite repeats, repeat-forever, `SKFollowPath` paths, relative and root-relative child-path action dispatch with current/parent traversal, `SKAnimate` texture flipbooks and instantaneous texture replacement, and `SKPlaySound` callbacks. The ordered action list and keys are restored without
 duplicating keyed actions. Each `makeNode()` creates independent playback state, and
-standard timing modes use the engine's easing curves. Size-based scaling resolves the
+standard timing modes follow SpriteKit's measured curves: ease-in is `t²(2 − t)`, ease-out
+mirrors it as `1 − (1 − t)²(1 + t)`, and ease-in-ease-out is `t²(3 − 2t)`. Size-based scaling resolves the
 sprite's base size when playback starts; zero-sized dimensions retain their scale,
 and nonsprite nodes are unaffected.
 
