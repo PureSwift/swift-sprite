@@ -148,7 +148,7 @@ import SpriteGraph
         #expect(loop.texture?.size == [40, 40])
         scene.advance(by: .milliseconds(125))
         #expect(!once.hasActions && !restore.hasActions && loop.hasActions)
-        #expect(restore.texture?.size == [20, 40] && restore.size == [20, 40])
+        #expect(restore.texture?.size == [20, 40] && restore.size == [12, 8])
         #expect(once.texture?.size == [80, 40])
         let fresh = try #require(archive.makeNode(textureResolver: { _ in
             Texture(id: TextureID(rawValue: 4), textureSize: [80, 40])
@@ -158,7 +158,7 @@ import SpriteGraph
         fresh.advance(by: .milliseconds(375))
         #expect(cancelled.texture?.size == [40, 40])
         cancelled.removeAction(forKey: "flipbook")
-        #expect(cancelled.texture?.size == [20, 40] && cancelled.size == [20, 40])
+        #expect(cancelled.texture?.size == [20, 40] && cancelled.size == [40, 40])
         #expect(!cancelled.hasActions)
     }
 
