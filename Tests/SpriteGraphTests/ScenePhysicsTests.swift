@@ -40,6 +40,40 @@ import SpritePhysics
         #expect(scene.physicsBody?.isDynamic == false)
     }
 
+    @Test func bodiesAreWhereTheirNodesAreBeforeTheFirstStep() {
+        let scene = Scene(size: [800, 800])
+        scene.physicsWorld.gravity = .zero
+        let parent = Node()
+        parent.position = [100, 0]
+        parent.zRotation = .pi / 2
+        scene.addChild(parent)
+        // Local (0, -300) in a parent turned a quarter at (100, 0) is (400, 0) in the scene.
+        func ball() -> (Node, PhysicsBody) {
+            let node = Node()
+            node.position = [0, -300]
+            let body = PhysicsBody(circleOfRadius: 10)
+            body.angularDamping = 0
+            node.physicsBody = body
+            parent.addChild(node)
+            return (node, body)
+        }
+        let (_, early) = ball()
+        #expect(approx(early.position, [400, 0]) && abs(early.rotation - .pi / 2) < 1e-6)
+        // Pushed right 10 points above its center, before and after the first step, it turns the same.
+        early.applyImpulse([10 * early.mass, 0], at: [400, 10])
+        let (_, late) = ball()
+        step(scene, seconds: 1.0 / 60.0)
+        late.applyImpulse([10 * late.mass, 0], at: late.worldCenter + [0, 10])
+        let turn = -100 * early.mass / early.inertia
+        #expect(abs(early.angularVelocity - turn) < 1e-4 && abs(late.angularVelocity - turn) < 1e-4)
+
+        // A body that left its node keeps where it was put.
+        let (node, body) = ball()
+        node.physicsBody = nil
+        body.position = [5, 5]
+        #expect(body.position == [5, 5])
+    }
+
     @Test func nestedNodesConvertCoordinates() {
         let scene = Scene(size: [400, 400])
         let container = Node()
