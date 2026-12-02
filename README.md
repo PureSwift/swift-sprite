@@ -598,10 +598,18 @@ As measured from SpriteKit:
   the line width plus the glow width plus 0.4 points.
 - `fillTexture` stretches across the path's bounds, tinted by the fill color, and stops at its
   edges.
+- `isAntialiased`, on by default, fades a stroke's sides as a glow fades: whole out to 0.8
+  points inside the edge, and gone 0.4 points outside it. Round caps and the outsides of joins
+  fade the same way. Butt and square ends are cut off sharply. Strokes thinner than 1.8 points
+  are whole only within 0.1 points of the path and spread past their edges, out to between 0.75
+  and 1.3 points from it. The ramp is in the node's units, so it scales with the node.
+- Fills are never antialiased, whatever `isAntialiased` says.
 
-A fixture of fills, strokes, every cap and join, a glow and a textured fill matches SpriteKit to
-a mean channel difference of 0.62. The differences:
-- Edges aren't antialiased.
+A fixture of fills, strokes, every cap and join, a glow, a textured fill and hairlines matches
+SpriteKit to a mean channel difference of 0.36, down from 0.67 before strokes were antialiased.
+The differences:
+- At SpriteKit's default miter limit, its mitered corners reach farther than the bevels drawn
+  here, and are cut off flat.
 - `strokeTexture` stretches across the bounds too, where SpriteKit tiles it at a scale
   that wasn't measured.
 - Fill and stroke shaders aren't supported. Scene archives don't keep them, nor a shape's blend
