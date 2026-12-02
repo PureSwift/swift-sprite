@@ -175,17 +175,22 @@ open class Node {
         return bounds?.applying(localMatrix) ?? Rect(origin: position, size: .zero)
     }
 
-    /// Whether `point` (in the parent's coordinate space) lies within this node's content.
+    /// Whether `point`, in the parent's coordinate space, is in the node's accumulated frame,
+    /// edges included, as SpriteKit tests it. The frame is axis-aligned, so a turned node
+    /// contains the corners of its bounding box, and a node that draws nothing contains its
+    /// children's area, or just its position when it has none.
     public func contains(_ point: Vector2) -> Bool {
-        guard let bounds = localBounds, let inverse = localMatrix.inverse else { return false }
-        return bounds.contains(inverse.transform(point: point))
+        calculateAccumulatedFrame().containsIncludingEdges(point)
     }
 
-    /// Visible descendants whose content contains `point` (in this node's space), topmost first.
+    /// Visible descendants that contain `point` (in this node's space), topmost first: higher
+    /// z positions first, then later in drawing order, so children come before their parents.
+    /// As in SpriteKit, hidden nodes and nodes with an alpha of 0 are skipped with their
+    /// descendants.
     public func nodes(at point: Vector2) -> [Node] {
         var hits = [(node: Node, z: Float, order: Int)]()
         func visit(_ node: Node, _ point: Vector2, _ z: Float) {
-            for child in node.children where !child.isHidden {
+            for child in node.children where !child.isHidden && child.alpha != 0 {
                 let childZ = z + child.zPosition
                 if child.contains(point) {
                     hits.append((child, childZ, hits.count))
@@ -197,6 +202,27 @@ open class Node {
         }
         visit(self, point, 0)
         return hits.sorted { ($0.z, $0.order) > ($1.z, $1.order) }.map(\.node)
+    }
+
+    /// The topmost visible descendant at `point` (in this node's space), the first of
+    /// ``nodes(at:)``, or this node when there is none, like SpriteKit's `atPoint(_:)`.
+    public func atPoint(_ point: Vector2) -> Node {
+        nodes(at: point).first ?? self
+    }
+
+    /// Whether this node's frame and `node`'s overlap or touch, like SpriteKit's
+    /// `intersects(_:)`.
+    ///
+    /// Each node's own ``frame``, without its children's, is compared as an axis-aligned
+    /// rectangle in its root's space, as if both roots shared one. A frame without area, such
+    /// as that of a node that draws nothing, intersects nothing. Hidden nodes still intersect.
+    public func intersects(_ node: Node) -> Bool {
+        rootFrame.touches(node.rootFrame)
+    }
+
+    /// The node's frame in its root's coordinates.
+    var rootFrame: Rect {
+        parent.map { frame.applying($0.worldMatrix) } ?? frame
     }
 
     // MARK: - Hierarchy
@@ -385,5 +411,20 @@ open class Node {
         for child in children {
             child.render(into: &context, parentTransform: world, parentAlpha: accumulatedAlpha, parentZ: accumulatedZ)
         }
+    }
+}
+
+extension Rect {
+
+    /// Whether `point` is inside or on an edge, as SpriteKit tests nodes.
+    func containsIncludingEdges(_ point: Vector2) -> Bool {
+        point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY
+    }
+
+    /// Whether both rectangles have area and overlap or share an edge, as SpriteKit tests
+    /// nodes.
+    func touches(_ other: Rect) -> Bool {
+        !isEmpty && !other.isEmpty && minX <= other.maxX && other.minX <= maxX && minY <= other.maxY
+            && other.minY <= maxY
     }
 }
