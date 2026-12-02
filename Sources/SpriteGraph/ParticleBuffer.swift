@@ -102,7 +102,9 @@ struct ParticleBuffer {
     }
 
     /// Ages and integrates all particles, removing those past their lifetime.
-    mutating func update(dt: Float, acceleration: Vector2) {
+    /// Ages and moves the particles, removing expired ones; `acceleration` gives each particle's
+    /// from its position and velocity.
+    mutating func update(dt: Float, acceleration: (Vector2, Vector2) -> Vector2) {
         var i = 0
         while i < count {
             age[i] += dt
@@ -110,7 +112,7 @@ struct ParticleBuffer {
                 swapRemove(at: i)
                 continue
             }
-            velocity[i] += acceleration * dt
+            velocity[i] += acceleration(position[i], velocity[i]) * dt
             position[i] += velocity[i] * dt
             rotation[i] += rotationSpeed[i] * dt
             scale[i] += scaleSpeed[i] * dt
