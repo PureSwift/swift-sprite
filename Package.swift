@@ -117,7 +117,7 @@ let package = Package(
         ),
         // System module map for FFmpeg's decoding libraries.
         .systemLibrary(
-            name: "CFFmpeg",
+            name: "CSpriteFFmpeg",
             pkgConfig: "libavformat",
             providers: [
                 .brew(["ffmpeg"]),
@@ -127,7 +127,7 @@ let package = Package(
         // Video node playback decoded with FFmpeg, with sound through SpriteAudio.
         .target(
             name: "SpriteVideo",
-            dependencies: ["SpriteCore", "SpriteGraph", "SpriteAudio", "CFFmpeg",
+            dependencies: ["SpriteCore", "SpriteGraph", "SpriteAudio", "CSpriteFFmpeg",
                 .product(name: "SDL3Swift", package: "SDL"), .product(name: "CSDL3Mixer", package: "SDL")],
             swiftSettings: swiftSettings
         ),
