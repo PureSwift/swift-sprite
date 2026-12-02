@@ -896,9 +896,14 @@ starts independent playback, and completes immediately. Missing children are a n
 selects a sibling. Traversing above the root has no match.
 `//target` searches from the root and `.//target` searches the caller's descendants,
 in depth-first order. `container//target` searches beneath matching containers; recursive separators can
-be chained with child paths. `*` matches zero or more characters in a name; a lone
-`*` also matches unnamed nodes. Brackets match one character using sets (`[abc]`,
-`[a,b]`) or ascending ranges (`[0-9]`). Negated/escaped sets, keyed dispatch, and waiting for keyed actions are unsupported.
+be chained with child paths. Each other component is matched as SpriteKit matches it: as a
+regular expression over the whole name, code point by code point, after every `*` becomes `.*`
+and every `?` becomes `.?`. So `*` matches any run of characters, `?` one or none, brackets one
+character from a set (`[abc]`, `[a-c,x-z]`, which also matches a comma) or outside it (`[^a]`),
+and a backslash escapes (`\[`). The rest of the syntax counts too, as it does in SpriteKit:
+`a.b` matches `axb`, `(a)` matches `a` and not `(a)`, and `\*` becomes `\.*`. A lone `*` also
+matches unnamed nodes and empty names, which no other pattern matches; a pattern that isn't a
+valid expression matches nothing. Keyed dispatch and waiting for keyed actions are unsupported.
 
 Set `SPRITE_TRACE_ACTIONS` in the environment to write every action a node is given to
 standard error, e.g. `sprite: hero runs sequence [move 2.0s, wait 0.5s, block] as patrol`.
