@@ -1578,7 +1578,7 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
 }
 
 // Shape nodes: fills and strokes, each line cap and join, glow, an aliased stroke, a concave
-// fill, curves, and a textured fill.
+// fill, curves, a textured fill, and hairlines.
 func writeShapeFixture() throws {
     let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Shapes")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1672,6 +1672,16 @@ func writeShapeFixture() throws {
     tinted.strokeTexture = SKTexture(imageNamed: "weave")
     tinted.lineWidth = 10
     add(tinted, "tinted", at: CGPoint(x: 680, y: 120))
+    // Strokes thinner than SpriteKit's antialiasing ramp, which it spreads past their edges.
+    for (index, width) in [0.5, 1, 1.5].enumerated() {
+        let line = CGMutablePath()
+        line.move(to: CGPoint(x: -30, y: -50))
+        line.addLine(to: CGPoint(x: 30, y: 50))
+        let hairline = SKShapeNode(path: line)
+        hairline.strokeColor = .white
+        hairline.lineWidth = width
+        add(hairline, "hairline-\(index)", at: CGPoint(x: 830 + CGFloat(index) * 40, y: 120))
+    }
     let plist = try tilePlist(scene)
     for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
         try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
