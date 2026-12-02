@@ -159,6 +159,21 @@ public struct CustomShading: Hashable, Sendable {
     /// The scene's time in seconds, which the shader reads as `u_time`.
     public var time: Float
 
+    /// The length of the stroked path, which the shader reads as `u_path_length`; zero for
+    /// anything but a stroke.
+    public var pathLength: Float = 0
+
+    /// How far along the path each corner is, as `v_path_distance`: its first texture coordinate
+    /// times the scale, plus the offset. A stroke's texture coordinates run along it, so its scale
+    /// is the distance one texture coordinate spans; a fill's is zero, with an offset of one.
+    public var pathDistance: (scale: Float, offset: Float) {
+        get { (pathDistanceScale, pathDistanceOffset) }
+        set { (pathDistanceScale, pathDistanceOffset) = newValue }
+    }
+
+    private var pathDistanceScale: Float = 0
+    private var pathDistanceOffset: Float = 0
+
     /// Values missing at the end of `uniforms` or `attributes` are zero.
     public init(program: ShaderProgram, uniforms: [ShaderValue] = [], attributes: [ShaderValue] = [], time: Float = 0) {
         self.program = program
