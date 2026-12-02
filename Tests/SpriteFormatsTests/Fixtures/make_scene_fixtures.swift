@@ -1488,3 +1488,194 @@ func writeFilterFixture() throws {
     }
 }
 try writeFilterFixture()
+
+// Physics that archives keep: joints of each kind, bodies under scaled parents, an edge chain
+// SpriteKit flattened from a curve, and a concave polygon SpriteKit split into convex pieces.
+func physicsArchiveScene() -> SKScene {
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.physicsWorld.gravity = CGVector(dx: 0, dy: -9.8)
+    scene.physicsBody = SKPhysicsBody(edgeLoopFrom: CGRect(x: 0, y: 0, width: 960, height: 640))
+    func body(_ name: String, _ body: SKPhysicsBody, at point: CGPoint, parent: SKNode? = nil, dynamic: Bool = true) -> SKPhysicsBody {
+        let node = SKNode()
+        node.name = name
+        node.position = point
+        body.isDynamic = dynamic
+        node.physicsBody = body
+        (parent ?? scene).addChild(node)
+        return body
+    }
+    // A pendulum swinging from a fixed hub, held within limits.
+    let hub = body("hub", SKPhysicsBody(circleOfRadius: 6), at: CGPoint(x: 100, y: 560), dynamic: false)
+    let bob = body("pendulum", SKPhysicsBody(rectangleOf: CGSize(width: 80, height: 12)), at: CGPoint(x: 140, y: 560))
+    let pin = SKPhysicsJointPin.joint(withBodyA: hub, bodyB: bob, anchor: CGPoint(x: 100, y: 560))
+    pin.shouldEnableLimits = true
+    pin.lowerAngleLimit = -1
+    pin.upperAngleLimit = 0.4
+    scene.physicsWorld.add(pin)
+    // Two boxes welded into an L, falling.
+    let left = body("weld-a", SKPhysicsBody(rectangleOf: CGSize(width: 40, height: 20)), at: CGPoint(x: 260, y: 520))
+    let right = body("weld-b", SKPhysicsBody(rectangleOf: CGSize(width: 20, height: 40)), at: CGPoint(x: 290, y: 530))
+    scene.physicsWorld.add(SKPhysicsJointFixed.joint(withBodyA: left, bodyB: right, anchor: CGPoint(x: 280, y: 520)))
+    // A box bouncing on a spring under a fixed hook.
+    let hook = body("hook", SKPhysicsBody(circleOfRadius: 6), at: CGPoint(x: 400, y: 600), dynamic: false)
+    let weight = body("spring", SKPhysicsBody(rectangleOf: CGSize(width: 30, height: 30)), at: CGPoint(x: 400, y: 500))
+    let spring = SKPhysicsJointSpring.joint(withBodyA: hook, bodyB: weight, anchorA: CGPoint(x: 400, y: 600),
+        anchorB: CGPoint(x: 400, y: 500))
+    spring.frequency = 1.5
+    spring.damping = 0.2
+    scene.physicsWorld.add(spring)
+    // A slider on a tilted rail, stopped by its limits.
+    let rail = body("rail", SKPhysicsBody(circleOfRadius: 6), at: CGPoint(x: 560, y: 560), dynamic: false)
+    let slider = body("slider", SKPhysicsBody(rectangleOf: CGSize(width: 24, height: 24)), at: CGPoint(x: 560, y: 560))
+    let slide = SKPhysicsJointSliding.joint(withBodyA: rail, bodyB: slider, anchor: CGPoint(x: 560, y: 560),
+        axis: CGVector(dx: 1, dy: 0.5))
+    slide.shouldEnableLimits = true
+    slide.lowerDistanceLimit = -60
+    slide.upperDistanceLimit = 30
+    scene.physicsWorld.add(slide)
+    // A ball on a rope, starting with slack.
+    let post = body("post", SKPhysicsBody(circleOfRadius: 6), at: CGPoint(x: 720, y: 600), dynamic: false)
+    let ball = body("rope", SKPhysicsBody(circleOfRadius: 10), at: CGPoint(x: 760, y: 590))
+    let rope = SKPhysicsJointLimit.joint(withBodyA: post, bodyB: ball, anchorA: CGPoint(x: 720, y: 600),
+        anchorB: CGPoint(x: 760, y: 590))
+    rope.maxLength = 120
+    scene.physicsWorld.add(rope)
+    // Bodies under scaled parents, which scale them.
+    let large = SKNode()
+    large.position = CGPoint(x: 100, y: 300)
+    large.setScale(2)
+    scene.addChild(large)
+    _ = body("scaled-circle", SKPhysicsBody(circleOfRadius: 10), at: .zero, parent: large)
+    let squashed = SKNode()
+    squashed.position = CGPoint(x: 220, y: 300)
+    squashed.xScale = 2
+    squashed.yScale = 0.5
+    scene.addChild(squashed)
+    _ = body("squashed-box", SKPhysicsBody(rectangleOf: CGSize(width: 20, height: 40)), at: .zero, parent: squashed)
+    _ = body("squashed-circle", SKPhysicsBody(circleOfRadius: 10), at: CGPoint(x: -40, y: 60), parent: squashed)
+    // A ball rolling in a bowl made from a curve.
+    let bowl = CGMutablePath()
+    bowl.move(to: CGPoint(x: -120, y: 120))
+    bowl.addQuadCurve(to: CGPoint(x: 120, y: 120), control: CGPoint(x: 0, y: -120))
+    _ = body("bowl", SKPhysicsBody(edgeChainFrom: bowl), at: CGPoint(x: 560, y: 120), dynamic: false)
+    _ = body("roller", SKPhysicsBody(circleOfRadius: 8), at: CGPoint(x: 470, y: 220))
+    // A concave block.
+    let notch = CGMutablePath()
+    notch.move(to: CGPoint(x: -30, y: -20))
+    notch.addLine(to: CGPoint(x: 30, y: -20))
+    notch.addLine(to: CGPoint(x: 30, y: 20))
+    notch.addLine(to: CGPoint(x: 0, y: -5))
+    notch.addLine(to: CGPoint(x: -30, y: 20))
+    notch.closeSubpath()
+    _ = body("notched", SKPhysicsBody(polygonFrom: notch), at: CGPoint(x: 800, y: 300))
+    return scene
+}
+let physicsArchive = try tilePlist(physicsArchiveScene())
+for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+    try PropertyListSerialization.data(fromPropertyList: physicsArchive, format: format, options: 0)
+        .write(to: directory.appendingPathComponent("archived-physics." + suffix))
+}
+
+// Shape nodes: fills and strokes, each line cap and join, glow, an aliased stroke, a concave
+// fill, curves, and a textured fill.
+func writeShapeFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Shapes")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bitmapFormat: .alphaNonpremultiplied, bytesPerRow: 64, bitsPerPixel: 32)!
+    for y in 0 ..< 16 {
+        for x in 0 ..< 16 {
+            let offset = (y * 16 + x) * 4
+            let light = (x / 4 + y / 4) % 2 == 0
+            image.bitmapData![offset] = light ? 250 : 30
+            image.bitmapData![offset + 1] = light ? 220 : 120
+            image.bitmapData![offset + 2] = light ? 80 : 200
+            image.bitmapData![offset + 3] = 255
+        }
+    }
+    try image.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("weave.png"))
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.12, alpha: 1)
+    func add(_ shape: SKShapeNode, _ name: String, at point: CGPoint) {
+        shape.name = name
+        shape.position = point
+        scene.addChild(shape)
+    }
+    let panel = SKShapeNode(rectOf: CGSize(width: 160, height: 100), cornerRadius: 18)
+    panel.fillColor = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.9, alpha: 1)
+    panel.strokeColor = NSColor(srgbRed: 1, green: 0.85, blue: 0.3, alpha: 1)
+    panel.lineWidth = 6
+    add(panel, "panel", at: CGPoint(x: 130, y: 540))
+    let disc = SKShapeNode(ellipseOf: CGSize(width: 140, height: 90))
+    disc.fillColor = NSColor(srgbRed: 0.9, green: 0.3, blue: 0.4, alpha: 0.7)
+    disc.strokeColor = .clear
+    add(disc, "disc", at: CGPoint(x: 350, y: 540))
+    let star = CGMutablePath()
+    for index in 0 ..< 10 {
+        let angle = CGFloat(index) * .pi / 5 + .pi / 2
+        let radius: CGFloat = index % 2 == 0 ? 70 : 28
+        let point = CGPoint(x: cos(angle) * radius, y: sin(angle) * radius)
+        if index == 0 { star.move(to: point) } else { star.addLine(to: point) }
+    }
+    star.closeSubpath()
+    let starShape = SKShapeNode(path: star)
+    starShape.fillColor = NSColor(srgbRed: 1, green: 0.8, blue: 0.2, alpha: 1)
+    starShape.strokeColor = NSColor(srgbRed: 0.6, green: 0.2, blue: 0, alpha: 1)
+    starShape.lineWidth = 2
+    add(starShape, "star", at: CGPoint(x: 560, y: 540))
+    let wave = CGMutablePath()
+    wave.move(to: CGPoint(x: -80, y: 0))
+    wave.addCurve(to: CGPoint(x: 80, y: 0), control1: CGPoint(x: -30, y: 80), control2: CGPoint(x: 30, y: -80))
+    let waveShape = SKShapeNode(path: wave)
+    waveShape.strokeColor = NSColor(srgbRed: 0.4, green: 1, blue: 0.6, alpha: 1)
+    waveShape.lineWidth = 4
+    add(waveShape, "wave", at: CGPoint(x: 800, y: 540))
+    // A zigzag for each cap and join.
+    let caps: [(String, CGLineCap, CGLineJoin)] = [("butt-miter", .butt, .miter), ("round-round", .round, .round),
+        ("square-bevel", .square, .bevel)]
+    for (index, (name, cap, join)) in caps.enumerated() {
+        let zigzag = CGMutablePath()
+        zigzag.move(to: CGPoint(x: -70, y: -30))
+        zigzag.addLine(to: CGPoint(x: -25, y: 30))
+        zigzag.addLine(to: CGPoint(x: 20, y: -30))
+        zigzag.addLine(to: CGPoint(x: 70, y: 25))
+        let shape = SKShapeNode(path: zigzag)
+        shape.strokeColor = NSColor(srgbRed: 0.95, green: 0.95, blue: 0.95, alpha: 1)
+        shape.lineWidth = 14
+        shape.lineCap = cap
+        shape.lineJoin = join
+        add(shape, name, at: CGPoint(x: 130 + CGFloat(index) * 220, y: 330))
+    }
+    let glow = SKShapeNode(circleOfRadius: 40)
+    glow.strokeColor = NSColor(srgbRed: 0.3, green: 0.9, blue: 1, alpha: 1)
+    glow.lineWidth = 3
+    glow.glowWidth = 8
+    add(glow, "glow", at: CGPoint(x: 800, y: 330))
+    let aliased = SKShapeNode(circleOfRadius: 45)
+    aliased.fillColor = NSColor(srgbRed: 0.5, green: 0.3, blue: 0.8, alpha: 1)
+    aliased.strokeColor = .white
+    aliased.lineWidth = 3
+    aliased.isAntialiased = false
+    add(aliased, "aliased", at: CGPoint(x: 130, y: 120))
+    let woven = SKShapeNode(rectOf: CGSize(width: 180, height: 120))
+    woven.fillColor = .white
+    woven.fillTexture = SKTexture(imageNamed: "weave")
+    woven.strokeColor = .clear
+    add(woven, "woven", at: CGPoint(x: 400, y: 120))
+    let tinted = SKShapeNode(rectOf: CGSize(width: 120, height: 120))
+    tinted.fillColor = NSColor(srgbRed: 1, green: 0.5, blue: 0.5, alpha: 1)
+    tinted.fillTexture = SKTexture(imageNamed: "weave")
+    tinted.strokeColor = NSColor(srgbRed: 0.2, green: 0.2, blue: 1, alpha: 1)
+    tinted.strokeTexture = SKTexture(imageNamed: "weave")
+    tinted.lineWidth = 10
+    add(tinted, "tinted", at: CGPoint(x: 680, y: 120))
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("shapes." + suffix))
+    }
+}
+try writeShapeFixture()

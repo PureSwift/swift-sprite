@@ -93,10 +93,11 @@ def main():
               ['--class', 'FixtureGameScene=SKNode'], 'Duplicate --class')
         check('invalid frame count', ['--frames', '0'], '--frames requires')
         check('duplicate frame option', ['--frames', '3', '--frames', '4'], '--frames requires')
-        for name in ['compound-physics', 'edge-physics', 'pinned-physics', 'fields', 'color-actions', 'axis-scale-actions', 'resize-actions', 'size-scale-actions', 'set-texture-actions', 'speed-actions', 'reversed-actions', 'reversed-scale-actions', 'reversed-speed-actions', 'child-actions', 'child-path-actions', 'root-path-actions', 'parent-path-actions', 'recursive-path-actions', 'embedded-search-actions', 'wildcard-actions', 'bracket-actions']:
+        for name in ['compound-physics', 'edge-physics', 'pinned-physics', 'archived-physics', 'fields', 'color-actions', 'axis-scale-actions', 'resize-actions', 'size-scale-actions', 'set-texture-actions', 'speed-actions', 'reversed-actions', 'reversed-scale-actions', 'reversed-speed-actions', 'child-actions', 'child-path-actions', 'root-path-actions', 'parent-path-actions', 'recursive-path-actions', 'embedded-search-actions', 'wildcard-actions', 'bracket-actions']:
             check(name, scene_options(archives / (name + '.sks')))
 
         check('warped sprites', scene_options(fixtures / 'Warp/warp.sks'))
+        check('shape nodes', scene_options(fixtures / 'Shapes/shapes.sks'))
         # Filters need SDL's GPU or OpenGL renderer; the software renderer draws images unfiltered.
         check('filters without shaders', scene_options(fixtures / 'Filters/filters.sks'))
 

@@ -118,4 +118,16 @@ func approx(_ a: Vector2, _ b: Vector2, tolerance: Float = 1e-3) -> Bool {
         #expect(body.position == [7, 8])
         #expect(approx(body.velocity, [1, 2]))
     }
+
+    @Test func scalingStretchesShapesAsSpriteKitDoes() {
+        // Circles take the root mean square of the two scales.
+        #expect(PhysicsShape.circle(radius: 10, center: [1, 2]).scaled(by: [2, 0.5])
+            == .circle(radius: 10 * (2.125 as Float).squareRoot(), center: [2, 1]))
+        #expect(PhysicsShape.rectangle(size: [20, 40]).scaled(by: [-2, 0.5]) == .rectangle(size: [40, 20]))
+        // A mirroring scale keeps polygons counterclockwise.
+        #expect(PhysicsShape.polygon([[0, 0], [10, 0], [0, 10]]).scaled(by: [-1, 1])
+            == .polygon([[0, 10], [-10, 0], [0, 0]]))
+        #expect(PhysicsShape.compound([.edge(from: [0, 0], to: [1, 1])]).scaled(by: [3, 2])
+            == .compound([.edge(from: [0, 0], to: [3, 2])]))
+    }
 }

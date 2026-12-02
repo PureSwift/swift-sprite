@@ -112,6 +112,11 @@ public final class SDLRenderBackend: SpriteRenderBackend {
 
     public func render(_ frame: SpriteFrame, clearColor: Color) throws {
         let renderer = window.renderer
+        // Textures stop at their edges, as SpriteKit's do, rather than wrapping where coordinates
+        // reach past them, such as a shape's textured stroke.
+        if let rawRenderer = window.rawRenderer {
+            SDL_SetRenderTextureAddressMode(rawRenderer, SDL_TEXTURE_ADDRESS_CLAMP, SDL_TEXTURE_ADDRESS_CLAMP)
+        }
         // Offscreen layers first, each into a transparent render target the size of the window.
         let size = drawableSize
         if layerTargetSize != size {

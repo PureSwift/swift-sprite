@@ -125,7 +125,7 @@ struct ArchiveField: Sendable {
                 return .circle(radius: half.x)
             case "cgpath":
                 guard suffix.isEmpty else { throw SceneArchiveError.unsupported("Combined path field region") }
-                return .path(try path(fields["_cgpath"], graph: graph))
+                return .path(try graph.archivedPath(fields["_cgpath"], scale: regionPointsPerMeter))
             case let other: throw SceneArchiveError.unsupported("Field region type \(other)")
             }
         }
@@ -141,33 +141,5 @@ struct ArchiveField: Sendable {
         }
         if try graph.boolean(fields["_isexclusive"], default: false) { region = .inverse(region) }
         return region
-    }
-
-    /// An archived path of move, line, curve and close elements, with points in meters.
-    private static func path(_ value: PropertyValue?, graph: KeyedArchive) throws -> Path {
-        let elements = try graph.array(value)
-        guard elements.count <= 4096 else { throw SceneArchiveError.invalid("Invalid field region path") }
-        var path = Path()
-        for element in elements {
-            let fields = try graph.dictionary(element)
-            let keys = try graph.array(fields["NS.keys"])
-            let values = try graph.array(fields["NS.objects"])
-            guard keys.count == values.count else { throw SceneArchiveError.invalid("Invalid field region path") }
-            var entry: [String: PropertyValue] = [:]
-            for (key, value) in zip(keys, values) {
-                guard let name = try graph.string(key) else { throw SceneArchiveError.invalid("Invalid field region path") }
-                entry[name] = value
-            }
-            let points = try graph.array(entry["points"]).map { try graph.vector($0, default: .zero) * regionPointsPerMeter }
-            switch (try graph.number(entry["type"], default: -1), points.count) {
-            case (0, 1): path.move(to: points[0])
-            case (1, 1): path.addLine(to: points[0])
-            case (2, 2): path.addQuadCurve(to: points[1], control: points[0])
-            case (3, 3): path.addCurve(to: points[2], control1: points[0], control2: points[1])
-            case (4, _): path.closeSubpath()
-            default: throw SceneArchiveError.invalid("Invalid field region path element")
-            }
-        }
-        return path
     }
 }

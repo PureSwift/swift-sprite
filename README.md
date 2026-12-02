@@ -10,7 +10,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | --- | --- |
 | `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `WarpGeometryGrid`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
 | `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), `LightNode`s for lit sprites, composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, `VideoNode`s, `FieldNode`s, and `EffectNode`s that flatten their children. |
-| `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, pin / fixed / distance / spring joints, and force fields. |
+| `SpritePhysics` | Swift API over [Box2D](https://box2d.org) v3: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, pin (with angle limits) / fixed / distance / spring / sliding joints, and force fields. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype) and shapes text with [swift-harfbuzz](https://github.com/PureSwift/swift-harfbuzz), and `FontCatalog` finds faces by PostScript or family name in font folders. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+), with lit sprites drawn by a fragment shader on SDL's GPU renderer, and custom shaders and lighting on its OpenGL renderer. |
@@ -462,7 +462,25 @@ scene.addChild(crop)
 `CropNode` clips on the CPU, so masking works with every render backend. The mask
 limits content to the geometry it draws; texture alpha is ignored, and overlapping mask
 pieces draw content under the overlap twice. `ShapeNode` fills each subpath
-independently (no holes) and strokes with butt caps and bevelled corners.
+independently (no holes).
+
+Strokes take `lineCap`, `lineJoin` and `miterLimit` as Core Graphics does. The defaults are
+SpriteKit's: bevelled joins, and a miter limit of one half, which bevels every miter.
+
+As measured from SpriteKit:
+- A `glowWidth` replaces the stroke with a glow in the stroke color. It is solid out to 0.8
+  points less than half the line width from the path, and fades linearly to nothing at half
+  the line width plus the glow width plus 0.4 points.
+- `fillTexture` stretches across the path's bounds, tinted by the fill color, and stops at its
+  edges.
+
+A fixture of fills, strokes, every cap and join, a glow and a textured fill matches SpriteKit to
+a mean channel difference of 0.62. The differences:
+- Edges aren't antialiased.
+- `strokeTexture` stretches across the bounds too, where SpriteKit tiles it at a scale
+  that wasn't measured.
+- Fill and stroke shaders aren't supported. Scene archives don't keep them, nor a shape's blend
+  mode.
 
 ### Tile maps
 
@@ -606,9 +624,26 @@ removing the body cleans up its internal anchor. Pinning does not physically cou
 the body to a dynamic parent; use an explicit `PinJoint` for that behavior.
 
 Texture bodies load as the convex polygons SpriteKit traced, which archives store instead of
-the image. Curved paths, nonconvex volume polygons, archived joints, and
-physics bodies under scaled nodes are currently rejected. Internal collision skin radii are not imported,
-and the engine uses its own collision geometry. Bodies keep their charge and field mask, and
+the image. SpriteKit archives what it made of a body's path:
+- It flattens curves into points, which can repeat. Repeated points make no edge.
+- It splits a concave polygon into convex pieces.
+
+Joints load as `PinJoint`s (with angle limits), `FixedJoint`s, `SpringJoint`s, `SlidingJoint`s
+and rope `DistanceJoint`s. Their anchors are in scene coordinates, connecting bodies where the
+archive placed them.
+
+As measured from SpriteKit, a body is scaled by its node's ancestors but not by the node's own
+scale. That is how SpriteKit's decoding leaves it: the node has its scale before its body is
+attached, and only then joins its parent. A reference node's scale scales the scene it
+references the same way. Points, centers and sizes scale along each axis, and a circle's radius
+scales by the root mean square of the two scales. Rotations between scaled ancestors are not
+taken into account.
+
+A fixture with a joint of each kind, scaled bodies, a ball in a bowl flattened from a curve and
+a concave block settles within 3 points of SpriteKit after ten seconds. SpriteKit keeps a skin
+of a point or two around bodies, and a welded pair lands 10 points away after bouncing
+differently. Internal collision skin radii are not imported, and the engine uses its own
+collision geometry. Bodies keep their charge and field mask, and
 field nodes are restored with their kind, settings and region. SpriteKit archives a region
 as at most two shapes and one operation, so the reader rejects anything else. A velocity
 field made from a texture is archived without its texture. Physics
@@ -849,7 +884,7 @@ swift run sprite-viewer --sks Tests/SpriteFormatsTests/Fixtures/SceneArchives/cu
 ```
 
 Supported targets are `SKScene`, `SKNode`, `SKSpriteNode`, `SKCameraNode`,
-`SKLabelNode`, `SKEmitterNode`, `SKTileMapNode`, `SKReferenceNode`, `SKAudioNode`, `SKVideoNode`, and
+`SKLabelNode`, `SKEmitterNode`, `SKTileMapNode`, `SKReferenceNode`, `SKAudioNode`, `SKVideoNode`, `SKShapeNode`, and
 each `SKFieldNode` class.
 Mappings require `--sks`; duplicate names, built-in name overrides, and unknown targets
 are rejected before opening a window. The viewer prints substitution diagnostics;
@@ -936,10 +971,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 64 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 66 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics and field fixtures, warped sprites, filters without shaders,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.

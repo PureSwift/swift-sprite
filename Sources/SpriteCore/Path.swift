@@ -12,6 +12,22 @@ import Musl
 #endif
 
 /// Vector outline built from lines and Bézier curves, in a Y-up coordinate space.
+/// How a stroke ends an open subpath, like `CGLineCap`.
+public enum LineCap: Hashable, Sendable {
+    case butt
+    case round
+    /// Reaches half the line's width past the end.
+    case square
+}
+
+/// How a stroke turns a corner, like `CGLineJoin`.
+public enum LineJoin: Hashable, Sendable {
+    /// Extends the edges to meet, unless that reaches farther than the miter limit allows.
+    case miter
+    case round
+    case bevel
+}
+
 public struct Path: Equatable, Sendable {
 
     public enum Element: Equatable, Sendable {
@@ -181,22 +197,36 @@ public struct Path: Equatable, Sendable {
         }
     }
 
-    /// Convex polygons covering the outline of every subpath at `lineWidth`.
-    ///
-    /// Open subpaths have butt caps; corners are bevelled. Pieces overlap on the
-    /// inside of corners, which matters only for translucent strokes.
-    public func strokePolygons(lineWidth: Float, tolerance: Float = 0.25) -> [[Vector2]] {
+    /// Convex polygons covering the outline of every subpath at `lineWidth`, with the given caps
+    /// on open subpaths' ends and joins at corners, as Core Graphics strokes paths. Pieces overlap
+    /// on the inside of corners, which matters only for translucent strokes.
+    public func strokePolygons(lineWidth: Float, cap: LineCap = .butt, join: LineJoin = .bevel,
+                               miterLimit: Float = 10, tolerance: Float = 0.25) -> [[Vector2]] {
         let half = lineWidth / 2
         guard half > 0 else { return [] }
         var polygons: [[Vector2]] = []
+        // Points around an arc of the line's circle at `center`, from one offset to another, turning
+        // counterclockwise.
+        func arc(_ center: Vector2, from start: Vector2, to end: Vector2) -> [Vector2] {
+            var sweep = atan2f(end.y, end.x) - atan2f(start.y, start.x)
+            while sweep < 0 { sweep += 2 * .pi }
+            // Steps short enough that the arc strays at most 0.05 points from the circle.
+            let step = half > 0.05 ? 2 * acosf(1 - 0.05 / half) : .pi / 2
+            let steps = max(2, Int((sweep / step - 1e-3).rounded(.up)))
+            let first = atan2f(start.y, start.x)
+            return (0 ... steps).map { step in
+                let angle = first + sweep * Float(step) / Float(steps)
+                return center + Vector2(cosf(angle), sinf(angle)) * half
+            }
+        }
         for subpath in flattened(tolerance: tolerance) {
             var points: [Vector2] = []
             for point in subpath.points where points.last.map({ $0 != point }) ?? true { points.append(point) }
             if subpath.isClosed, points.count > 1, points.first == points.last { points.removeLast() }
             guard points.count > 1 else { continue }
-
+            let closed = subpath.isClosed && points.count > 2
             let count = points.count
-            let segmentCount = subpath.isClosed && count > 2 ? count : count - 1
+            let segmentCount = closed ? count : count - 1
             func direction(_ segment: Int) -> Vector2 {
                 let delta = points[(segment + 1) % count] - points[segment]
                 return delta / (delta * delta).sum().squareRoot()
@@ -206,20 +236,51 @@ public struct Path: Equatable, Sendable {
             }
 
             for segment in 0 ..< segmentCount {
-                let a = points[segment], b = points[(segment + 1) % count]
-                let n = leftNormal(direction(segment))
+                var a = points[segment], b = points[(segment + 1) % count]
+                let along = direction(segment)
+                // Square caps reach half the width past the ends.
+                if !closed, cap == .square {
+                    if segment == 0 { a -= along * half }
+                    if segment == segmentCount - 1 { b += along * half }
+                }
+                let n = leftNormal(along)
                 polygons.append([a + n, b + n, b - n, a - n])
             }
-            // Bevel fills the wedge left open on the outside of each corner.
-            let joins = subpath.isClosed && count > 2 ? 0 ..< count : 1 ..< max(count - 1, 1)
+            if !closed, cap == .round {
+                let start = points[0], startNormal = leftNormal(direction(0))
+                polygons.append(arc(start, from: startNormal, to: -startNormal))
+                let end = points[count - 1], endNormal = leftNormal(direction(segmentCount - 1))
+                polygons.append(arc(end, from: -endNormal, to: endNormal))
+            }
+            // Joins fill the wedge left open on the outside of each corner.
+            let joins = closed ? 0 ..< count : 1 ..< max(count - 1, 1)
             for vertex in joins {
                 let before = direction((vertex + segmentCount - 1) % segmentCount)
                 let after = direction(vertex % segmentCount)
                 let turn = before.x * after.y - before.y * after.x
                 guard abs(turn) > 1e-6 else { continue }
+                // The outside is on the right of a left turn.
                 let side: Float = turn > 0 ? -1 : 1
                 let p = points[vertex]
-                polygons.append([p, p + leftNormal(before) * side, p + leftNormal(after) * side])
+                let from = leftNormal(before) * side, to = leftNormal(after) * side
+                switch join {
+                case .round:
+                    // Normals turn clockwise through a right turn, so the outside arc runs back.
+                    polygons.append([p] + (side > 0 ? arc(p, from: to, to: from) : arc(p, from: from, to: to)))
+                case .miter:
+                    // The miter's length over the line's width is 1 / sin(half the angle between them).
+                    let cosine = max(-1, min(1, -(before * after).sum()))
+                    let halfAngleSine = ((1 - cosine) / 2).squareRoot()
+                    if halfAngleSine > 0, 1 / halfAngleSine <= miterLimit {
+                        let bisector = (from + to) / ((from + to) * (from + to)).sum().squareRoot()
+                        let tip = p + bisector * (half / halfAngleSine)
+                        polygons.append([p, p + from, tip, p + to])
+                    } else {
+                        polygons.append([p, p + from, p + to])
+                    }
+                case .bevel:
+                    polygons.append([p, p + from, p + to])
+                }
             }
         }
         return polygons

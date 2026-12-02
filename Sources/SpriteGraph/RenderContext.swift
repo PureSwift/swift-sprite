@@ -107,6 +107,36 @@ public struct RenderContext {
         ))
     }
 
+    /// Submits triangles, three corners each, in the current node's coordinate space, with
+    /// texture coordinates and, optionally, a color for each corner multiplying `color`.
+    public mutating func submit(
+        texture: Texture = .none,
+        triangles positions: [Vector2],
+        texCoords: [Vector2],
+        color: Color = .white,
+        colors: [Color]? = nil,
+        blendMode: BlendMode = .alpha,
+        shader: SpriteShader = .standard
+    ) {
+        var tint = color
+        tint.alpha *= alpha
+        guard tint.alpha > 0, positions.count >= 3 else { return }
+        batcher.submit(SpriteMesh(
+            texture: texture,
+            positions: positions.map { transform.transform(point: $0) },
+            texCoords: texCoords,
+            color: tint,
+            colors: colors.map { colors in
+                colors.map { Color(red: $0.red * tint.red, green: $0.green * tint.green, blue: $0.blue * tint.blue,
+                                   alpha: $0.alpha * tint.alpha) }
+            },
+            zPosition: zPosition,
+            blendMode: blendMode,
+            shader: shader,
+            clip: clip
+        ))
+    }
+
     /// Submits a convex polygon whose `points` are in the current node's coordinate space.
     public mutating func submit(polygon points: [Vector2], color: Color, blendMode: BlendMode = .alpha) {
         var tint = color
