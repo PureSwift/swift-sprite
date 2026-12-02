@@ -105,6 +105,7 @@ public struct SpriteKitSceneArchive: Sendable {
         var horizontal: Label.HorizontalAlignment = .center
         var vertical: Label.VerticalAlignment = .baseline
         var lineCount = 1
+        var attributedText: ArchiveAttributedText?
         var layoutWidth: Float = 0
         var tileMap: ArchiveTileMap?
         var emitter: ArchiveEmitter?
@@ -165,7 +166,14 @@ public struct SpriteKitSceneArchive: Sendable {
     /// Font resolvers can rasterize at this size so glyphs aren't magnified.
     public var labelFonts: [String: Float] {
         records.reduce(into: [:]) { fonts, record in
-            guard record.className == "SKLabelNode", !record.text.isEmpty else { return }
+            guard record.className == "SKLabelNode" else { return }
+            if let attributed = record.attributedText {
+                for run in attributed.runs {
+                    fonts[run.fontName] = max(fonts[run.fontName] ?? 0, run.fontSize)
+                }
+                return
+            }
+            guard !record.text.isEmpty else { return }
             fonts[record.fontName] = max(fonts[record.fontName] ?? 0, record.fontSize)
         }
     }
@@ -228,7 +236,7 @@ public struct SpriteKitSceneArchive: Sendable {
                 }
                 attributeValues = try ArchiveShader.attributeValues(fields["_attributeValues"], graph: graph)
             }
-            guard try graph.isEmpty(fields["_attributedText"]) else {
+            if className != "SKLabelNode", try !graph.isEmpty(fields["_attributedText"]) {
                 throw SceneArchiveError.unsupported("\(className)._attributedText")
             }
             // Only effect nodes draw through a filter.
@@ -379,7 +387,23 @@ public struct SpriteKitSceneArchive: Sendable {
                 guard record.fontSize > 0 else { throw SceneArchiveError.invalid("Invalid label font size") }
                 record.color = try graph.color(fields, prefix: "_fontColor")
                 record.blend = try graph.blend(fields["_labelBlendMode"])
-                guard try graph.number(fields["_labelColorBlend"], default: 0) == 0 else {
+                let colorBlend = try graph.number(fields["_labelColorBlend"], default: 0)
+                if try !graph.isEmpty(fields["_attributedText"]) {
+                    let attributed = try ArchiveAttributedText(fields["_attributedText"]!, graph: graph)
+                    record.attributedText = attributed
+                    for name in attributed.ignoredAttributes {
+                        diagnostics.append("Object \(id): attributed text \(name) is not drawn.")
+                    }
+                    for name in attributed.systemColors {
+                        diagnostics.append("Object \(id): system color \(name) is drawn with its archived components.")
+                    }
+                    // As measured from SpriteKit, the runs keep their colors, whatever the font
+                    // color, multiplied by the label's color as far as its blend factor.
+                    let tint = try graph.color(fields, prefix: "_color")
+                    let factor = min(max(colorBlend, 0), 1)
+                    record.color = Color(red: 1 + (tint.red - 1) * factor, green: 1 + (tint.green - 1) * factor,
+                                         blue: 1 + (tint.blue - 1) * factor, alpha: 1)
+                } else if colorBlend != 0 {
                     throw SceneArchiveError.unsupported("Label color blending")
                 }
                 switch try graph.number(fields["_horizontalAlignmentMode"], default: 0) {
@@ -510,13 +534,18 @@ public struct SpriteKitSceneArchive: Sendable {
                     }
                     node = sprite
                 case "SKLabelNode":
-                    if fonts[record.fontName] == nil, !record.text.isEmpty {
-                        guard let font = try fontResolver(record.fontName) else {
-                            throw SceneArchiveError.missingFont(record.fontName)
-                        }
-                        fonts[record.fontName] = font
+                    func font(named name: String) throws -> BitmapFont {
+                        if let font = fonts[name] { return font }
+                        guard let font = try fontResolver(name) else { throw SceneArchiveError.missingFont(name) }
+                        fonts[name] = font
+                        return font
                     }
+                    if record.attributedText == nil, !record.text.isEmpty { _ = try font(named: record.fontName) }
                     let label = Label(text: record.text, font: fonts[record.fontName], fontSize: record.fontSize)
+                    label.attributedText = try record.attributedText?.runs.map { run in
+                        Label.TextRun(run.text, font: try font(named: run.fontName), fontSize: run.fontSize, color: run.color,
+                            kern: run.kern, alignment: run.alignment, lineSpacing: run.lineSpacing)
+                    }
                     label.color = record.color
                     label.blendMode = record.blend
                     label.horizontalAlignmentMode = record.horizontal
