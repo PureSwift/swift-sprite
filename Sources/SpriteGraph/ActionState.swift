@@ -120,12 +120,9 @@ extension Action {
             }
         case let .impulse(impulse, point):
             return incremental { node, step in
-                guard impulse != .zero, step != 0, let body = node.physicsBody else { return }
-                guard let point else { return body.applyImpulse(impulse * step) }
-                // The point is in the scene. It's measured from the node, as the body takes the node's
-                // place only at the next step, and before its first it has none.
-                let origin = node.scene.map { node.convert(.zero, to: $0) } ?? node.position
-                body.applyImpulse(impulse * step, at: body.position + point - origin)
+                guard impulse != .zero, step != 0 else { return }
+                // The point is in the scene, where the body is.
+                node.physicsBody?.applyImpulse(impulse * step, at: point)
             }
         case let .angularImpulse(impulse):
             return incremental { node, step in
