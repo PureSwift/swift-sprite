@@ -127,10 +127,21 @@ struct ArchiveEmitter: Sendable {
         decode: (PropertyValue) throws -> Value) throws -> KeyframeSequence<Value>? {
         if try graph.isNull(value) { return nil }
         let fields = try graph.dictionary(value)
-        guard try graph.className(fields) == "SKKeyframeSequence",
-              try graph.number(fields["_interpolationMode"], default: 1) == 1,
-              try graph.number(fields["_repeatMode"], default: 1) == 1 else {
-            throw SceneArchiveError.unsupported("Emitter keyframes require linear interpolation and clamping")
+        guard try graph.className(fields) == "SKKeyframeSequence" else {
+            throw SceneArchiveError.unsupported("Emitter keyframes must be an SKKeyframeSequence")
+        }
+        let interpolationMode: KeyframeSequence<Value>.InterpolationMode
+        switch try graph.number(fields["_interpolationMode"], default: 1) {
+        case 1: interpolationMode = .linear
+        case 2: interpolationMode = .spline
+        case 3: interpolationMode = .step
+        default: throw SceneArchiveError.unsupported("Unknown emitter keyframe interpolation mode")
+        }
+        let repeatMode: KeyframeSequence<Value>.RepeatMode
+        switch try graph.number(fields["_repeatMode"], default: 1) {
+        case 1: repeatMode = .clamp
+        case 2: repeatMode = .loop
+        default: throw SceneArchiveError.unsupported("Unknown emitter keyframe repeat mode")
         }
         let times = try graph.array(fields["_times"])
         let values = try graph.array(fields["_values"])
@@ -148,7 +159,7 @@ struct ArchiveEmitter: Sendable {
             }
             frames.append(.init(time: t, value: try decode(value)))
         }
-        return KeyframeSequence(frames)
+        return KeyframeSequence(frames, interpolationMode: interpolationMode, repeatMode: repeatMode)
     }
 
     /// Uses the archive's RGB/white fallback; does not interpret custom ICC profiles.
