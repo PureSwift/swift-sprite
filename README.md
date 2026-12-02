@@ -868,8 +868,21 @@ pause/speed settings, and maps sharing a tile set maintain independent clocks. N
 maps can use `TileSet(textures:animations:)` with `TileAnimation` values as well.
 Animated frames preserve texture subrects without rebuilding cached tile geometry.
 
-Tile definitions must have no orientation flags or normal maps and the same size as
-their map cells. Non-grid layouts are unsupported. The importer
+Maps keep their tile set's layout: grid, isometric, or flat or pointy hexagons
+(`TileMap.Layout`), with SpriteKit's cell centers, map size and drawing order, as measured.
+Isometric cells are diamonds half a tile apart, and their tiles draw column by column from the
+left, each column from the top, so blocks nearer the bottom cover those behind. Hexagons are
+spaced by the tile's width (flat) or height (pointy) alone; SpriteKit makes a map with an odd
+number of hexagonal columns (flat) or rows (pointy) a hexagon and a half narrower or shorter
+than its cells, and so does `size`, which places the cells about the anchor point. Grids draw
+their rows from the top, each from the right, and hexagonal maps their rows from the top, each
+from the left. A definition of another size than its cells keeps its own size, with its
+bottom-left corner at the cell's, and its rotation and flips turn its texture within that
+size, as `Tile(id:quarterTurns:flipHorizontally:flipVertically:)` does. `tileCoordinates(at:)`
+finds the hexagon whose center is nearest, which SpriteKit disagrees with only within a few
+hundredths of a hexagon of an edge; outside the map it returns `nil`, where SpriteKit gives
+the nearest edge cell of a grid or isometric map. Tile definitions must not have normal maps.
+The importer
 uses the archived definition selection; it does not implement SpriteKit automatic
 adjacency updates, weighted selection, or editor stamps. Tile-set metadata and custom
 properties are not imported. Without `--tilesets`, the viewer loads tile sets from
@@ -1001,10 +1014,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 69 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 70 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, tile layouts, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.

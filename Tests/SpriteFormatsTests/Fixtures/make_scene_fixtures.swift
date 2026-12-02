@@ -1856,3 +1856,104 @@ func writeUserDataFixture() throws {
     }
 }
 try writeUserDataFixture()
+
+// Tile maps of every layout: an isometric map of blocks taller than their cells, flat and pointy
+// hexagonal maps with odd column and row counts, a grid of every definition orientation, and a
+// grid of tiles larger than their cells. Tiles that overlap share a texture: SpriteKit only
+// keeps its drawing order among tiles of one texture.
+func writeTileLayoutFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Tiles")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    func texture(width: Int, height: Int, draw: (CGContext) -> Void) -> SKTexture {
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        draw(context)
+        let texture = SKTexture(cgImage: context.makeImage()!)
+        texture.filteringMode = .nearest
+        return texture
+    }
+    // A block: a light top face over a darker front, with a dark outline.
+    let block = texture(width: 16, height: 12) { context in
+        context.setFillColor(CGColor(srgbRed: 0.15, green: 0.1, blue: 0.3, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 16, height: 12))
+        context.setFillColor(CGColor(srgbRed: 0.4, green: 0.6, blue: 0.9, alpha: 1))
+        context.fill(CGRect(x: 1, y: 1, width: 14, height: 6))
+        context.setFillColor(CGColor(srgbRed: 0.7, green: 0.9, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 1, y: 7, width: 14, height: 4))
+    }
+    func hexagon(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, pointy: Bool) -> SKTexture {
+        texture(width: 32, height: 32) { context in
+            context.setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: 1))
+            let path = CGMutablePath()
+            for corner in 0 ..< 6 {
+                let angle = CGFloat(corner) * .pi / 3 + (pointy ? .pi / 6 : 0)
+                let point = CGPoint(x: 16 + 16 * cos(angle), y: 16 + 16 * sin(angle))
+                corner == 0 ? path.move(to: point) : path.addLine(to: point)
+            }
+            context.addPath(path)
+            context.fillPath()
+        }
+    }
+    // Top left red, top right green, bottom left blue, bottom right yellow.
+    let quadrants = texture(width: 8, height: 8) { context in
+        for (red, green, blue, x, y) in [(1.0, 0.0, 0.0, 0, 4), (0, 1, 0, 4, 4), (0, 0, 1, 0, 0), (1, 1, 0, 4, 0)] as [(CGFloat, CGFloat, CGFloat, Int, Int)] {
+            context.setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: 1))
+            context.fill(CGRect(x: x, y: y, width: 4, height: 4))
+        }
+    }
+    func map(_ type: SKTileSetType, _ name: String, columns: Int, rows: Int, tileSize: CGSize,
+             definitions: [SKTileDefinition], at position: CGPoint, cell: (Int, Int) -> Int) -> SKTileMapNode {
+        let groups = definitions.map { SKTileGroup(tileDefinition: $0) }
+        let set = SKTileSet(tileGroups: groups, tileSetType: type)
+        set.name = name
+        let map = SKTileMapNode(tileSet: set, columns: columns, rows: rows, tileSize: tileSize)
+        map.name = name
+        map.position = position
+        for row in 0 ..< rows {
+            for column in 0 ..< columns { map.setTileGroup(groups[cell(column, row) % groups.count], forColumn: column, row: row) }
+        }
+        return map
+    }
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(srgbRed: 0.1, green: 0.1, blue: 0.12, alpha: 1)
+    let blocks = map(.isometric, "isometric", columns: 5, rows: 4, tileSize: CGSize(width: 64, height: 32),
+        definitions: [SKTileDefinition(texture: block, size: CGSize(width: 64, height: 48))],
+        at: CGPoint(x: 230, y: 430)) { _, _ in 0 }
+    blocks.setTileGroup(nil, forColumn: 2, row: 1)
+    let flatSize = CGSize(width: 48, height: 48 * sqrt(3) / 2)
+    let flat = map(.hexagonalFlat, "flat", columns: 5, rows: 3, tileSize: CGSize(width: 48, height: 40),
+        definitions: [SKTileDefinition(texture: hexagon(0.9, 0.5, 0.2, pointy: false), size: flatSize),
+                      SKTileDefinition(texture: hexagon(0.3, 0.8, 0.4, pointy: false), size: flatSize)],
+        at: CGPoint(x: 560, y: 470)) { column, row in column + row }
+    flat.anchorPoint = CGPoint(x: 0.2, y: 0.7)
+    let pointySize = CGSize(width: 46 * sqrt(3) / 2, height: 46)
+    let pointy = map(.hexagonalPointy, "pointy", columns: 4, rows: 3, tileSize: CGSize(width: 40, height: 46),
+        definitions: [SKTileDefinition(texture: hexagon(0.8, 0.3, 0.7, pointy: true), size: pointySize),
+                      SKTileDefinition(texture: hexagon(0.9, 0.9, 0.3, pointy: true), size: pointySize)],
+        at: CGPoint(x: 820, y: 450)) { column, row in column * 2 + row }
+    var oriented: [SKTileDefinition] = []
+    for (rotation, horizontal, vertical) in [(SKTileDefinitionRotation.rotation0, false, false), (.rotation90, false, false),
+            (.rotation180, false, false), (.rotation270, false, false), (.rotation0, true, false), (.rotation0, false, true),
+            (.rotation90, true, false), (.rotation270, false, true)] {
+        // Wider than tall, so a turn shows the texture turning within the definition's size.
+        let definition = SKTileDefinition(texture: quadrants, size: CGSize(width: 48, height: 32))
+        definition.rotation = rotation
+        definition.flipHorizontally = horizontal
+        definition.flipVertically = vertical
+        oriented.append(definition)
+    }
+    let orientations = map(.grid, "orientations", columns: 4, rows: 2, tileSize: CGSize(width: 56, height: 40),
+        definitions: oriented, at: CGPoint(x: 260, y: 130)) { column, row in row * 4 + column }
+    let large = map(.grid, "large", columns: 3, rows: 2, tileSize: CGSize(width: 40, height: 40),
+        definitions: [SKTileDefinition(texture: block, size: CGSize(width: 60, height: 56))],
+        at: CGPoint(x: 700, y: 140)) { _, _ in 0 }
+    large.anchorPoint = .zero
+    for node in [blocks, flat, pointy, orientations, large] { scene.addChild(node) }
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("layouts." + suffix))
+    }
+}
+try writeTileLayoutFixture()
