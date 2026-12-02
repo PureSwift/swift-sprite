@@ -586,8 +586,11 @@ scene.addChild(crop)
 
 `CropNode` clips on the CPU, so masking works with every render backend. The mask
 limits content to the geometry it draws; texture alpha is ignored, and overlapping mask
-pieces draw content under the overlap twice. `ShapeNode` fills each subpath
-independently (no holes).
+pieces draw content under the overlap twice.
+
+`ShapeNode` fills by the even-odd rule, as SpriteKit does: a subpath inside another cuts a
+hole whichever way it turns, where subpaths overlap is left empty, and so is the middle of a
+self-intersecting star. Open subpaths are filled as if closed.
 
 Strokes take `lineCap`, `lineJoin` and `miterLimit` as SpriteKit does. The defaults are
 SpriteKit's: bevelled joins, and a miter limit of one half.
@@ -615,9 +618,8 @@ As measured from SpriteKit:
   The cut never comes closer than the bevel, so a limit of 0 bevels. At the default of one half,
   a right-angled corner is cut 0.5 widths out, short of its tip at 0.71.
 
-A fixture of fills, strokes, every cap and join, a glow, a textured fill and hairlines matches
-SpriteKit to a mean channel difference of 0.18, down from 0.67 before strokes were antialiased,
-miters were cut and stroke textures were laid along paths. The differences:
+A fixture of fills, strokes, every cap and join, a glow, a textured fill, hairlines and
+even-odd fills matches SpriteKit to a mean channel difference of 0.19. The differences:
 - SpriteKit's stroke textures wrap where tiles meet, blending their two edges, while these stop
   at their edges. A mitered corner shows the column at the corner here, where SpriteKit carries
   each segment's tiles into its half of the miter.

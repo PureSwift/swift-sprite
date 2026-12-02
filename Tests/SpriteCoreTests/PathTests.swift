@@ -3,6 +3,13 @@
 //  SpriteCoreTests
 //
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
 import Testing
 @testable import SpriteCore
 
@@ -121,6 +128,56 @@ import Testing
         }
         // The square cap reaches half the width before the start.
         #expect(coordinates.map(\.x).min() == -5 && abs((coordinates.map(\.x).max() ?? 0) - 55) < 1e-4)
+    }
+
+    @Test func fillsFollowTheEvenOddRuleAsSpriteKitsDo() {
+        func square(_ path: inout Path, _ min: Float, _ max: Float, reversed: Bool = false) {
+            let corners: [Vector2] = [[min, min], [max, min], [max, max], [min, max]]
+            for (index, corner) in (reversed ? corners.reversed() : corners).enumerated() {
+                index == 0 ? path.move(to: corner) : path.addLine(to: corner)
+            }
+            path.closeSubpath()
+        }
+        func contains(_ triangles: [[Vector2]], _ point: Vector2) -> Bool {
+            triangles.contains { t in
+                func side(_ a: Vector2, _ b: Vector2) -> Float { (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x) }
+                let s = [side(t[0], t[1]), side(t[1], t[2]), side(t[2], t[0])]
+                return s.allSatisfy { $0 >= 0 } || s.allSatisfy { $0 <= 0 }
+            }
+        }
+        // A square inside another cuts a hole whichever way it turns.
+        for reversed in [false, true] {
+            var ring = Path()
+            square(&ring, 0, 80)
+            square(&ring, 20, 60, reversed: reversed)
+            let triangles = ring.fillTriangles()
+            #expect(abs(area(triangles) - (6400 - 1600)) < 1e-2)
+            #expect(!contains(triangles, [40, 40]) && contains(triangles, [10, 40]))
+        }
+        // Where squares overlap is outside.
+        var overlap = Path()
+        square(&overlap, 0, 40)
+        square(&overlap, 20, 60)
+        #expect(abs(area(overlap.fillTriangles()) - (1600 + 1600 - 2 * 400)) < 1e-2)
+        // The middle of a five-pointed star is outside; its points are in.
+        var star = Path()
+        for k in 0 ..< 5 {
+            let angle = Float(k) * 4 * .pi / 5 + .pi / 2
+            let point = Vector2(40 * cosf(angle), 40 * sinf(angle))
+            k == 0 ? star.move(to: point) : star.addLine(to: point)
+        }
+        star.closeSubpath()
+        let points = star.fillTriangles()
+        #expect(!contains(points, [0, 0]) && contains(points, [0, 30]))
+        // Open subpaths are closed.
+        var open = Path()
+        for (index, corner) in [Vector2(0, 0), [80, 0], [80, 80], [0, 80]].enumerated() {
+            index == 0 ? open.move(to: corner) : open.addLine(to: corner)
+        }
+        for (index, corner) in [Vector2(20, 20), [60, 20], [60, 60], [20, 60]].enumerated() {
+            index == 0 ? open.move(to: corner) : open.addLine(to: corner)
+        }
+        #expect(abs(area(open.fillTriangles()) - 4800) < 1e-2)
     }
 
     @Test func clippingConvexPolygonsKeepsTheOverlap() {

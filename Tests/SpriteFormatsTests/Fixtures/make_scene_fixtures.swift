@@ -1578,7 +1578,7 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
 }
 
 // Shape nodes: fills and strokes, each line cap and join, glow, an aliased stroke, a concave
-// fill, curves, a textured fill, hairlines, and a sharp miter cut off at its limit.
+// fill, curves, a textured fill, hairlines, a sharp miter cut off at its limit, and even-odd fills.
 func writeShapeFixture() throws {
     let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Shapes")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1693,6 +1693,33 @@ func writeShapeFixture() throws {
     cut.lineJoin = .miter
     cut.miterLimit = 1
     add(cut, "cut-miter", at: CGPoint(x: 910, y: 300))
+    // Even-odd fills: a ring, a star whose middle is outside, and squares whose overlap is.
+    let ringPath = CGMutablePath()
+    ringPath.addEllipse(in: CGRect(x: -35, y: -35, width: 70, height: 70))
+    ringPath.addEllipse(in: CGRect(x: -18, y: -18, width: 36, height: 36))
+    let ring = SKShapeNode(path: ringPath)
+    ring.fillColor = NSColor(srgbRed: 0.3, green: 0.8, blue: 0.5, alpha: 1)
+    ring.strokeColor = .clear
+    add(ring, "ring", at: CGPoint(x: 150, y: 435))
+    let starPath = CGMutablePath()
+    for k in 0 ..< 5 {
+        let angle = CGFloat(k) * 4 * .pi / 5 + .pi / 2
+        let point = CGPoint(x: 40 * cos(angle), y: 40 * sin(angle))
+        k == 0 ? starPath.move(to: point) : starPath.addLine(to: point)
+    }
+    starPath.closeSubpath()
+    let pentagram = SKShapeNode(path: starPath)
+    pentagram.fillColor = NSColor(srgbRed: 0.9, green: 0.4, blue: 0.7, alpha: 1)
+    pentagram.strokeColor = .white
+    pentagram.lineWidth = 1
+    add(pentagram, "pentagram", at: CGPoint(x: 400, y: 435))
+    let squaresPath = CGMutablePath()
+    squaresPath.addRect(CGRect(x: -35, y: -30, width: 45, height: 45))
+    squaresPath.addRect(CGRect(x: -10, y: -15, width: 45, height: 45))
+    let squares = SKShapeNode(path: squaresPath)
+    squares.fillColor = NSColor(srgbRed: 0.5, green: 0.6, blue: 1, alpha: 1)
+    squares.strokeColor = .clear
+    add(squares, "overlap", at: CGPoint(x: 650, y: 435))
     let plist = try tilePlist(scene)
     for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
         try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)

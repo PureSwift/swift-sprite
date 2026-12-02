@@ -7,10 +7,10 @@ import SpriteCore
 
 /// Node that draws a filled and stroked vector ``Path``, like SpriteKit's `SKShapeNode`.
 ///
-/// Subpaths fill independently, so holes are not supported. Strokes take ``lineCap``,
-/// ``lineJoin`` and ``miterLimit`` as SpriteKit does; a ``glowWidth`` draws the stroke as a
-/// glow. A fill texture stretches across the path's bounds, and a stroke texture repeats along
-/// the path. As in SpriteKit, an antialiased stroke's sides fade out, while fills are never
+/// Fills follow the even-odd rule, as SpriteKit's do, so subpaths can cut holes. Strokes take
+/// ``lineCap``, ``lineJoin`` and ``miterLimit`` as SpriteKit does; a ``glowWidth`` draws the
+/// stroke as a glow. A fill texture stretches across the path's bounds, and a stroke texture
+/// repeats along the path. As in SpriteKit, an antialiased stroke's sides fade out, while fills are never
 /// antialiased.
 open class ShapeNode: Node {
 
