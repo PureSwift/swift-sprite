@@ -35,6 +35,12 @@ extension Action: CustomStringConvertible {
         case .removeFromParent: return "remove"
         case .audio(let control): return "\(control)"
         case .audioProperty(let property, _, _): return "\(property)" + time
+        case .impulse: return "impulse" + time
+        case .angularImpulse: return "angularImpulse" + time
+        case .changeMass: return "changeMass" + time
+        case .changeCharge: return "changeCharge" + time
+        case .fieldStrength: return "strength" + time
+        case .fieldFalloff: return "falloff" + time
         case .sequence(let actions): return "sequence [\(actions.map(\.description).joined(separator: ", "))]"
         case .group(let actions): return "group [\(actions.map(\.description).joined(separator: ", "))]"
         case .`repeat`(let action, let count):
