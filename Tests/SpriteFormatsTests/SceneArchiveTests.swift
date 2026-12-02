@@ -208,16 +208,19 @@ import SpriteGraph
         }
     }
 
-    @Test func acceptsReachConstraints() throws {
-        func archive(upper: Double) throws -> SpriteKitSceneArchive {
+    @MainActor @Test func restoresReachConstraints() throws {
+        func archive(lower: Double, upper: Double) throws -> SpriteKitSceneArchive {
             try SpriteKitSceneArchive.decode(minimal(["_reachConstraints": ["CF$UID": 3]], extra: [
-                ["_lowerAngleLimit": 0.0, "_upperAngleLimit": upper, "$class": ["CF$UID": 4]],
+                ["_lowerAngleLimit": lower, "_upperAngleLimit": upper, "$class": ["CF$UID": 4]],
                 ["$classname": "SKReachConstraints", "$classes": ["SKReachConstraints", "NSObject"]],
             ]))
         }
-        // SpriteKit's defaults leave joints unrestricted; other limits only affect reach actions.
-        #expect(try archive(upper: 2 * .pi).diagnostics.isEmpty)
-        #expect(try archive(upper: 1).diagnostics == ["Object 1: reach constraints are not imported."])
+        let limited = try archive(lower: -0.5, upper: 1)
+        #expect(limited.diagnostics.isEmpty)
+        #expect(try limited.makeNode().reachConstraints == ReachConstraints(lowerAngleLimit: -0.5, upperAngleLimit: 1))
+        let defaults = try #require(try archive(lower: 0, upper: 2 * .pi).makeNode().reachConstraints)
+        #expect(defaults.lowerAngleLimit == 0 && abs(defaults.upperAngleLimit - 2 * .pi) < 1e-6)
+        #expect(try SpriteKitSceneArchive.decode(minimal([:])).makeNode().reachConstraints == nil)
     }
 
     @Test func rejectsMalformedFields() throws {
