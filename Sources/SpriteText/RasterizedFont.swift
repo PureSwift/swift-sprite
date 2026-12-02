@@ -39,6 +39,10 @@ public struct RasterizedFont: Sendable {
     /// Distance from the top of a line (the ascender) to its baseline, in pixels.
     public var baseline: Float
 
+    /// Distance from the baseline down to the descender, in pixels; the rest of ``lineHeight``
+    /// is the face's line gap.
+    public var descent: Float
+
     /// The pixel size the face was rasterized at, which ``Label/fontSize`` scales.
     public var size: Float
 
@@ -118,7 +122,12 @@ public struct RasterizedFont: Sendable {
 
         // White everywhere so linear filtering at glyph edges doesn't darken them.
         var image = PixelBuffer(width: atlasWidth, height: atlasHeight, fill: Color(white: 1, alpha: 0))
-        let ascender = Float(face.ascender)
+        // The face's metrics at this size, unrounded as Core Text has them; FreeType rounds its
+        // scaled ones outward to whole pixels. Faces of bitmaps alone have only those.
+        let unitScale = face.unitsPerEM > 0 ? pixelSize / Float(face.unitsPerEM) : 0
+        let ascender = unitScale > 0 ? Float(face.designAscender) * unitScale : Float(face.ascender)
+        let descender = unitScale > 0 ? Float(face.designDescender) * unitScale : Float(face.descender)
+        let lineHeight = unitScale > 0 ? Float(face.designLineHeight) * unitScale : Float(face.lineHeight)
         var glyphsByIndex: [UInt32: BitmapFont.Glyph] = [:]
         for (item, entry) in rendered.enumerated() {
             var region = Rect(x: 0, y: 0, width: 0, height: 0)
@@ -150,8 +159,9 @@ public struct RasterizedFont: Sendable {
         self.image = image
         self.glyphs = glyphs
         self.glyphsByIndex = glyphsByIndex
-        self.lineHeight = Float(face.lineHeight)
+        self.lineHeight = lineHeight
         self.baseline = ascender
+        self.descent = -descender
         self.size = pixelSize
         self.kerning = kerning
         self.shaper = shapingFont.map { Shaper(font: $0, glyphs: glyphsByIndex, features: features) }
@@ -167,7 +177,7 @@ public struct RasterizedFont: Sendable {
 
     /// A font drawing from the uploaded ``image``.
     public func makeFont(texture: Texture) -> BitmapFont {
-        BitmapFont(texture: texture, glyphs: glyphs, lineHeight: lineHeight, baseline: baseline, size: size,
+        BitmapFont(texture: texture, glyphs: glyphs, lineHeight: lineHeight, baseline: baseline, descent: descent, size: size,
             kerning: kerning, shaper: shaper)
     }
 
