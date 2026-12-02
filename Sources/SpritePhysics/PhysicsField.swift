@@ -158,7 +158,7 @@ public struct PhysicsField: Sendable {
 // MARK: - Evaluation
 
 /// SpriteKit's fields measure in meters, at 150 points per meter.
-private let fieldPointsPerMeter: Float = 150
+let fieldPointsPerMeter: Float = 150
 
 extension PhysicsField {
 
