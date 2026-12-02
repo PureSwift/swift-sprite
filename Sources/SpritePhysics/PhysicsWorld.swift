@@ -195,6 +195,34 @@ public final class PhysicsWorld {
         }
     }
 
+    /// The force in newtons that the fields would put on a still body at `point`, like
+    /// SpriteKit's `sampleFields(at:)`.
+    ///
+    /// The body has a mass and a charge of 1 and is in every field category, so the force is
+    /// also its acceleration in meters per second squared, at 150 points per meter. Fields are
+    /// where the world last stepped them. Velocity fields add nothing and, even when
+    /// exclusive, keep no other field out. Where `point` is in an exclusive field's region,
+    /// only the first such field acts. Fields that depend on speed, like drag, add nothing
+    /// to a still body.
+    public func sampleFields(at point: Vector2) -> Vector2 {
+        var reaching = [(PhysicsField, Matrix3x3)]()
+        for field in fields {
+            if case .velocity = field.kind { continue }
+            guard field.categoryBitMask.intersects(.all), let inverse = field.transform.inverse,
+                  field.region.contains(inverse.transform(point: point)) else { continue }
+            reaching.append((field, inverse))
+        }
+        let acting = reaching.first(where: { $0.0.isExclusive }).map { [$0] } ?? reaching
+        var force = Vector2.zero
+        for (field, inverse) in acting {
+            if case let .force(value) = field.effect(mass: 1, charge: 1, position: point, velocity: .zero,
+                                                     inverse: inverse, time: elapsedTime, deltaTime: 0) {
+                force += value
+            }
+        }
+        return force / fieldPointsPerMeter
+    }
+
     // MARK: - Contact events
 
     struct BodyPair: Hashable {
