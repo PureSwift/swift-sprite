@@ -32,6 +32,7 @@ extension Action: CustomStringConvertible {
         case .hide(let hidden): return hidden ? "hide" : "unhide"
         case .wait: return "wait" + time
         case .run: return "block"
+        case let .runOn(action, path, _, _): return "run on \(path) (\(action))"
         case .custom: return "custom" + time
         case .removeFromParent: return "remove"
         case .audio(let control): return "\(control)"
