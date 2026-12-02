@@ -76,6 +76,22 @@ extension Scene {
         }
     }
 
+    /// The scene's enabled fields in scene coordinates as they act on particles, gathered once
+    /// a frame.
+    func particleFields() -> ParticleFields {
+        if let cache = particleFieldCache, cache.time == elapsedTime { return cache.fields }
+        let sceneInverse = worldMatrix.inverse ?? .identity
+        var fields: [PhysicsField] = []
+        enumerateDescendants { node, _ in
+            if let field = node as? FieldNode, field.isEnabled {
+                fields.append(field.field(transform: sceneInverse * field.worldMatrix))
+            }
+        }
+        let result = ParticleFields(fields, time: physicsWorld.elapsedTime)
+        particleFieldCache = (elapsedTime, result)
+        return result
+    }
+
     /// Translation and rotation of an affine matrix.
     static func decompose(_ matrix: Matrix3x3) -> (position: Vector2, rotation: Float) {
         (matrix.translation, atan2f(matrix.columns.0.y, matrix.columns.0.x))
