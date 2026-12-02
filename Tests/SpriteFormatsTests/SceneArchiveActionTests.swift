@@ -279,7 +279,8 @@ import SpriteGraph
         #expect(try node("forever").position == [10, 0])
         #expect(try node("hide").isHidden && !node("unhide").isHidden)
         #expect(try node("remove").parent == nil)
-        #expect(try node("unkeyed").position == [5, 0])
+        // SpriteKit's ease-in is 37.5% of the way at half time.
+        #expect(try node("unkeyed").position == [7.5, 0])
         #expect(independent.children.first?.position == .zero)
         scene.advance(by: .seconds(2))
         #expect(try node("move").position == [12, 24])
