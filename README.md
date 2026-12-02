@@ -598,6 +598,12 @@ As measured from SpriteKit:
   the line width plus the glow width plus 0.4 points.
 - `fillTexture` stretches across the path's bounds, tinted by the fill color, and stops at its
   edges.
+- `strokeTexture` repeats along the path from its start, tinted by the stroke color. Each tile
+  is the line width high across the stroke and as long as the texture's shape makes it, so a
+  square texture makes squares. Its bottom is on the stroke's right. Caps carry on the ends'
+  tiles. A bevel or round join shows the column of the texture at the corner's distance along
+  the path, from its middle at the corner out to the edge. An antialiased stroke spans the
+  texture across its solid part, and its fading edges show the texture's lower left corner.
 - `isAntialiased`, on by default, fades a stroke's sides as a glow fades: whole out to 0.8
   points inside the edge, and gone 0.4 points outside it. Round caps and the outsides of joins
   fade the same way. Butt and square ends are cut off sharply. Strokes thinner than 1.8 points
@@ -610,10 +616,11 @@ As measured from SpriteKit:
   a right-angled corner is cut 0.5 widths out, short of its tip at 0.71.
 
 A fixture of fills, strokes, every cap and join, a glow, a textured fill and hairlines matches
-SpriteKit to a mean channel difference of 0.35, down from 0.67 before strokes were antialiased
-and miters were cut. The differences:
-- `strokeTexture` stretches across the bounds too, where SpriteKit tiles it at a scale
-  that wasn't measured.
+SpriteKit to a mean channel difference of 0.18, down from 0.67 before strokes were antialiased,
+miters were cut and stroke textures were laid along paths. The differences:
+- SpriteKit's stroke textures wrap where tiles meet, blending their two edges, while these stop
+  at their edges. A mitered corner shows the column at the corner here, where SpriteKit carries
+  each segment's tiles into its half of the miter.
 - Fill and stroke shaders aren't supported. Scene archives don't keep them, nor a shape's blend
   mode.
 
