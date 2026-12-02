@@ -23,13 +23,13 @@ target_link_libraries(SpriteAudio PUBLIC SpriteGraph SDL3Swift)
 if(SPRITE_BUILD_VIDEO)
   pkg_check_modules(CFFmpeg_PC REQUIRED IMPORTED_TARGET
     libavformat libavcodec libswscale libswresample libavutil)
-  add_library(CFFmpeg INTERFACE)
-  target_include_directories(CFFmpeg INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/CFFmpeg)
-  target_link_libraries(CFFmpeg INTERFACE PkgConfig::CFFmpeg_PC)
-  install(FILES CFFmpeg/module.modulemap CFFmpeg/shim.h
-    DESTINATION ${SPRITE_INSTALL_CMODULEDIR}/CFFmpeg)
+  add_library(CSpriteFFmpeg INTERFACE)
+  target_include_directories(CSpriteFFmpeg INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/CSpriteFFmpeg)
+  target_link_libraries(CSpriteFFmpeg INTERFACE PkgConfig::CFFmpeg_PC)
+  install(FILES CSpriteFFmpeg/module.modulemap CSpriteFFmpeg/shim.h
+    DESTINATION ${SPRITE_INSTALL_CMODULEDIR}/CSpriteFFmpeg)
 
   sprite_add_library(SpriteVideo)
   target_link_libraries(SpriteVideo PUBLIC
-    SpriteCore SpriteGraph SpriteAudio CFFmpeg SDL3Swift)
+    SpriteCore SpriteGraph SpriteAudio CSpriteFFmpeg SDL3Swift)
 endif()
