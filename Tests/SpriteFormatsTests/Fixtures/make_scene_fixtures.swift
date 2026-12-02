@@ -1679,3 +1679,74 @@ func writeShapeFixture() throws {
     }
 }
 try writeShapeFixture()
+
+// Textures SpriteKit archives without a file: one made from an image, whose pixels the archive
+// keeps, and entries of a compiled atlas that the atlas trims and rotates.
+func writeTextureFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Textures")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    // SKTextureAtlas(named:) looks in the main bundle, which for a script is the toolchain.
+    let atlases = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("SpriteKit")
+    class FixtureBundle: NSObject {
+        nonisolated(unsafe) static var url: URL?
+        @objc class func fixtureBundle() -> Bundle { Bundle(url: url!)! }
+    }
+    FixtureBundle.url = atlases
+    method_exchangeImplementations(class_getClassMethod(Bundle.self, #selector(getter: Bundle.main))!,
+        class_getClassMethod(FixtureBundle.self, #selector(FixtureBundle.fixtureBundle))!)
+    defer {
+        method_exchangeImplementations(class_getClassMethod(Bundle.self, #selector(getter: Bundle.main))!,
+            class_getClassMethod(FixtureBundle.self, #selector(FixtureBundle.fixtureBundle))!)
+    }
+    let atlas = SKTextureAtlas(named: "sample")
+    var loaded = false
+    atlas.preload { loaded = true }
+    while !loaded { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    // A 12 by 8 image: a gradient across, a half transparent band along the top, and a red
+    // corner at the bottom left.
+    let context = CGContext(data: nil, width: 12, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    for x in 0 ..< 12 {
+        context.setFillColor(CGColor(srgbRed: CGFloat(x) / 11, green: 0.6, blue: 1 - CGFloat(x) / 11, alpha: 1))
+        context.fill(CGRect(x: x, y: 0, width: 1, height: 6))
+        context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.5))
+        context.fill(CGRect(x: x, y: 6, width: 1, height: 2))
+    }
+    context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+    let pixelated = SKTexture(cgImage: context.makeImage()!)
+    pixelated.filteringMode = .nearest
+    // Pixel data runs from the bottom row: a 4 by 2 image, opaque green below, clear blue above.
+    let data = Data([0, 255, 0, 255, 0, 200, 0, 255, 0, 150, 0, 255, 0, 100, 0, 255,
+                     0, 0, 128, 128, 0, 0, 96, 128, 0, 0, 64, 128, 0, 0, 32, 128])
+    let raw = SKTexture(data: data, size: CGSize(width: 4, height: 2))
+    raw.filteringMode = .nearest
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(white: 0.15, alpha: 1)
+    let sprites: [(String, SKTexture, CGSize, CGPoint)] = [
+        ("pixelated", pixelated, CGSize(width: 240, height: 160), CGPoint(x: 180, y: 460)),
+        ("raw", raw, CGSize(width: 160, height: 80), CGPoint(x: 480, y: 460)),
+        ("smooth", SKTexture(cgImage: context.makeImage()!), CGSize(width: 180, height: 120), CGPoint(x: 760, y: 460)),
+        ("corner", atlas.textureNamed("corner"), CGSize(width: 128, height: 128), CGPoint(x: 160, y: 180)),
+        ("tall", atlas.textureNamed("tall"), CGSize(width: 48, height: 192), CGPoint(x: 400, y: 180)),
+        ("wide", atlas.textureNamed("wide"), CGSize(width: 240, height: 120), CGPoint(x: 680, y: 180)),
+    ]
+    for (name, texture, size, position) in sprites {
+        let sprite = SKSpriteNode(texture: texture, size: size)
+        sprite.name = name
+        sprite.position = position
+        scene.addChild(sprite)
+    }
+    // The atlas page's path is this machine's; keep only its name.
+    var plist = try tilePlist(scene)
+    plist["$objects"] = (plist["$objects"] as! [Any]).map { object in
+        guard let path = object as? String, path.hasSuffix("sample.atlasc/sample.1.png") else { return object }
+        return "sample.1.png"
+    }
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("textures." + suffix))
+    }
+}
+try writeTextureFixture()
