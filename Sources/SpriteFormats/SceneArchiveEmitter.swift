@@ -1,10 +1,12 @@
 import Foundation
 import SpriteCore
 import SpriteGraph
+import SpritePhysics
 
 struct ArchiveEmitter: Sendable {
     let values: [String: Float]
     let count: Int
+    let fieldBitMask: UInt32
     let position: Vector2
     let range: Vector2
     let size: Vector2
@@ -23,7 +25,7 @@ struct ArchiveEmitter: Sendable {
         }
         // As measured, SpriteKit draws every particle at the emitter's particle Z, so Z ranges
         // and speeds (_startZPositionVariance, _zPositionSpeed) change nothing and are ignored.
-        for key in ["_emissionDistance", "_emissionDistanceRange", "_fieldBitMask"] {
+        for key in ["_emissionDistance", "_emissionDistanceRange"] {
             guard try graph.number(fields[key], default: 0) == 0 else {
                 throw SceneArchiveError.unsupported("Emitter \(key)")
             }
@@ -55,6 +57,8 @@ struct ArchiveEmitter: Sendable {
             }
             count = Int(value)
         }
+        // SpriteKit's emitters feel no fields until given categories.
+        fieldBitMask = try graph.bitMask(fields["_fieldBitMask"], default: 0)
         position = try graph.vector(fields["_startPosition"], default: .zero)
         range = try graph.vector(fields["_startPositionVariance"], default: .zero)
         size = try graph.vector(fields["_startSize"], default: .zero)
@@ -82,6 +86,7 @@ struct ArchiveEmitter: Sendable {
         emitter.particleColor = color
         emitter.particleBlendMode = blend
         emitter.numParticlesToEmit = count
+        emitter.fieldBitMask = PhysicsCategory(rawValue: fieldBitMask)
         emitter.particleColorSequence = colorSequence
         emitter.particleAlphaSequence = alphaSequence
         emitter.particleScaleSequence = scaleSequence

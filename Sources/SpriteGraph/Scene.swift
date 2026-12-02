@@ -72,6 +72,9 @@ open class Scene: Node {
     /// Physics simulation for bodies attached to nodes in this scene.
     public let physicsWorld = PhysicsWorld()
 
+    /// The fields acting on particles, gathered for the frame at the scene time it holds.
+    var particleFieldCache: (time: Double, fields: ParticleFields)?
+
     public init(size: Vector2) {
         self.size = size
         super.init()

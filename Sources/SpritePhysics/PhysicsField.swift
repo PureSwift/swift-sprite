@@ -178,13 +178,18 @@ extension PhysicsField {
 
     func effect(on body: PhysicsBody, position: Vector2, velocity: Vector2, inverse: Matrix3x3, time: Double,
                 deltaTime: Double) -> Effect {
+        effect(mass: body.mass, charge: body.charge, position: position, velocity: velocity, inverse: inverse,
+               time: time, deltaTime: deltaTime)
+    }
+
+    func effect(mass: Float, charge: Float, position: Vector2, velocity: Vector2, inverse: Matrix3x3, time: Double,
+                deltaTime: Double) -> Effect {
         let local = inverse.transform(point: position)
         let localVelocity = inverse.transform(vector: velocity) / fieldPointsPerMeter
         let distance = max((local * local).sum().squareRoot(), minimumRadius) / fieldPointsPerMeter
         let attenuation = falloff == 0 ? 1 : 1 / powf(distance, falloff)
         let length = (local * local).sum().squareRoot()
         let outward = length > 0 ? local / length : .zero
-        let mass = body.mass
         // A force in newtons, or an acceleration in meters per second squared, in the field's
         // coordinates.
         let newtons: Vector2
@@ -211,19 +216,21 @@ extension PhysicsField {
         case .spring:
             newtons = -outward * strength * attenuation
         case .electric:
-            newtons = outward * strength * body.charge * attenuation
+            newtons = outward * strength * charge * attenuation
         case .magnetic:
             // The velocity crossed with a field pointing out of the screen.
-            newtons = Vector2(localVelocity.y, -localVelocity.x) * strength * body.charge * attenuation
+            newtons = Vector2(localVelocity.y, -localVelocity.x) * strength * charge * attenuation
         case let .custom(evaluate):
             let force = evaluate(PhysicsFieldSample(position: local, velocity: localVelocity * fieldPointsPerMeter,
-                mass: mass, charge: body.charge, deltaTime: deltaTime))
+                mass: mass, charge: charge, deltaTime: deltaTime))
             return .force(transform.transform(vector: force))
         }
         return .force(transform.transform(vector: newtons) * fieldPointsPerMeter)
     }
 
     /// A smoothly changing vector with components between -1 and 1, at a point in meters.
+    ///
+    /// Noise and turbulence use this engine's own noise, so they can't match SpriteKit's pushes.
     static func noise(at point: Vector2, time: Double, smoothness: Float) -> Vector2 {
         // Smoother noise changes over longer distances.
         let frequency = 1 + (1 - max(0, min(1, smoothness))) * 4
@@ -253,5 +260,49 @@ extension PhysicsField {
         let back = mix(mix(lattice(x0, y0, z0 + 1), lattice(x0 + 1, y0, z0 + 1), u),
                        mix(lattice(x0, y0 + 1, z0 + 1), lattice(x0 + 1, y0 + 1, z0 + 1), u), v)
         return mix(front, back, w)
+    }
+}
+
+// MARK: - Particles
+
+/// Fields as they act on particles, the way SpriteKit's fields move an emitter's particles.
+///
+/// As measured from SpriteKit, a field pushes a particle as it would a body with a mass and a
+/// charge of 1. Velocity fields and exclusive fields don't act on particles, and an exclusive
+/// field keeps no other field from acting.
+public struct ParticleFields: Sendable {
+
+    private let fields: [(field: PhysicsField, inverse: Matrix3x3)]
+
+    /// Seconds simulated, which animates noise and turbulence.
+    public let time: Double
+
+    /// Fields in one coordinate space, the one particle positions are given in.
+    public init(_ fields: [PhysicsField], time: Double) {
+        self.fields = fields.compactMap { field in
+            if field.isExclusive { return nil }
+            if case .velocity = field.kind { return nil }
+            return field.transform.inverse.map { (field, $0) }
+        }
+        self.time = time
+    }
+
+    public var isEmpty: Bool { fields.isEmpty }
+
+    /// The acceleration in points per second squared that the fields in `fieldBitMask`'s
+    /// categories give a particle at `position` moving at `velocity`.
+    public func acceleration(at position: Vector2, velocity: Vector2, fieldBitMask: PhysicsCategory,
+                             deltaTime: Double) -> Vector2 {
+        var total = Vector2.zero
+        for (field, inverse) in fields
+        where fieldBitMask.intersects(field.categoryBitMask) && field.region.contains(inverse.transform(point: position)) {
+            // With a mass of 1, the force in kilogram-points per second squared is the acceleration.
+            if case let .force(force) = field.effect(mass: 1, charge: 1, position: position, velocity: velocity,
+                                                     inverse: inverse, time: time, deltaTime: deltaTime),
+               force.x.isFinite, force.y.isFinite {
+                total += force
+            }
+        }
+        return total
     }
 }

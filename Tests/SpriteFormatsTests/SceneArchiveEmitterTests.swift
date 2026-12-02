@@ -111,6 +111,42 @@ import SpriteGraph
         #expect(keyed.particleColorRedRange == 0 && keyed.particleColorBlendFactorSpeed == 0)
     }
 
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresFieldCategories(format: String) throws {
+        let archive = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("Emitters/fields." + format)))
+        let scene = try #require(archive.makeNode() as? Scene)
+        #expect(archive.diagnostics.isEmpty)
+        let falling = try #require(scene.childNode(withName: "falling") as? ParticleEmitter)
+        let pulled = try #require(scene.childNode(withName: "pulled") as? ParticleEmitter)
+        let unmasked = try #require(scene.childNode(withName: "unmasked") as? ParticleEmitter)
+        #expect(falling.fieldBitMask.rawValue == 1 && pulled.fieldBitMask.rawValue == 2)
+        #expect(unmasked.fieldBitMask == .none)
+        for _ in 0 ..< 60 { scene.advance(by: .seconds(1.0 / 60)) }
+        // Each particle's center in the scene, emitter by emitter in drawing order (the frame is
+        // y-down, so it's turned back over).
+        let vertices = scene.makeFrame(viewportSize: [960, 640]).vertices
+        var centers: [[Vector2]] = []
+        var offset = 0
+        for emitter in [falling, pulled, unmasked] {
+            centers.append((0 ..< emitter.particleCount).map { index in
+                let quad = vertices[(offset + index * 4) ..< (offset + index * 4 + 4)]
+                let sum = quad.reduce(Vector2.zero) { $0 + $1.position } / 4
+                return [sum.x, 640 - sum.y]
+            })
+            offset += emitter.particleCount * 4
+        }
+        #expect(offset == vertices.count && centers.allSatisfy { !$0.isEmpty })
+        // Gravity of strength 2 (300 points a second squared) pulls the oldest particle, born
+        // 0.05 seconds in, about 135 points down, and the emitter's own acceleration is ignored.
+        let lowest = centers[0].map(\.y).min() ?? 0
+        #expect(centers[0].allSatisfy { $0.x == 200 && $0.y <= 500 } && abs(lowest - (500 - 150 * 0.95 * 0.95)) < 4)
+        // The radial field, of the other category, pulls toward itself on the right.
+        #expect(centers[1].allSatisfy { $0.x >= 400 && abs($0.y - 320) < 0.01 } && (centers[1].map(\.x).max() ?? 0) > 410)
+        // Without categories, only the emitter's acceleration moves particles: about 23 points up.
+        let highest = centers[2].map(\.y).max() ?? 0
+        #expect(centers[2].allSatisfy { $0.x == 600 && $0.y >= 100 } && abs(highest - (100 + 25 * 0.95 * 0.95)) < 1)
+    }
+
     @Test func rejectsMalformedColors() throws {
         let graph = try KeyedArchive(ArchivePropertyList.decode(Data(contentsOf: Fixtures.url("SceneArchives/emitter-colors.sks"))))
         let index = try #require(graph.objects.firstIndex { $0.dictionary?["NSRGB"] != nil })
@@ -194,7 +230,7 @@ import SpriteGraph
         }
         // SpriteKit doesn't run particle actions, so an emitter with one loads; the scene notes it.
         #expect(throws: Never.self) { try ArchiveEmitter(["_particleAction": .string("unrun")], graph: graph) }
-        for key in ["_fieldBitMask", "_emissionDistance"] {
+        for key in ["_emissionDistance", "_emissionDistanceRange"] {
             #expect(throws: SceneArchiveError.self) { try ArchiveEmitter([key: .number(1)], graph: graph) }
         }
     }

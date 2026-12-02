@@ -2060,3 +2060,43 @@ func writeFollowPathFixture() throws {
     }
 }
 try writeFollowPathFixture()
+
+// Emitters among fields: one falling in a linear gravity field of its category, one pulled by a
+// radial field of another, and one with no categories, moved by its own acceleration.
+func writeEmitterFieldFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Emitters")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    let gravity = SKFieldNode.linearGravityField(withVector: vector_float3(0, -1, 0))
+    gravity.name = "gravity"
+    gravity.categoryBitMask = 1
+    gravity.strength = 2
+    scene.addChild(gravity)
+    let pull = SKFieldNode.radialGravityField()
+    pull.name = "pull"
+    pull.categoryBitMask = 2
+    pull.position = CGPoint(x: 700, y: 320)
+    pull.region = SKRegion(radius: 400)
+    scene.addChild(pull)
+    func emitter(_ name: String, at point: CGPoint, mask: UInt32) -> SKEmitterNode {
+        let emitter = SKEmitterNode()
+        emitter.name = name
+        emitter.position = point
+        emitter.particleBirthRate = 20
+        emitter.particleLifetime = 3
+        emitter.particleSize = CGSize(width: 8, height: 8)
+        emitter.fieldBitMask = mask
+        emitter.yAcceleration = 50
+        scene.addChild(emitter)
+        return emitter
+    }
+    _ = emitter("falling", at: CGPoint(x: 200, y: 500), mask: 1)
+    _ = emitter("pulled", at: CGPoint(x: 400, y: 320), mask: 2)
+    _ = emitter("unmasked", at: CGPoint(x: 600, y: 100), mask: 0)
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("fields." + suffix))
+    }
+}
+try writeEmitterFieldFixture()
