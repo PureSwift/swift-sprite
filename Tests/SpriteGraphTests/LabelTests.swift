@@ -56,45 +56,120 @@ import SpriteCore
         #expect(approx(topRight.minX, -24))
     }
 
-    @Test func alignsToGlyphBoundsLikeSpriteKit() throws {
+    @Test func alignsOneLineToGlyphBoundsLikeSpriteKit() throws {
         // Glyphs are 3×5 with a 4 px advance; at size 10 they draw 6×10 with 8 px advances.
-        let label = Label(text: "AB\nC", font: font, fontSize: 10)
+        let label = Label(text: "AB", font: font, fontSize: 10)
         label.alignsToGlyphBounds = true
+        label.numberOfLines = 1
         label.horizontalAlignmentMode = .left
         label.verticalAlignmentMode = .baseline
-        // Each line's glyphs start a pixel right of the origin; the first baseline is a pixel up.
-        #expect(label.layout.map(\.rect.minX) == [1, 9, 1])
+        // The glyphs start a pixel right of the origin, and the baseline is a pixel up.
+        #expect(label.layout.map(\.rect.minX) == [1, 9])
         #expect(approx(label.layout[0].rect.minY, 1))
 
         label.horizontalAlignmentMode = .right
-        #expect(label.layout.map(\.rect.maxX) == [-1 - 8, -1, -1])
+        #expect(label.layout.map(\.rect.maxX) == [-1 - 8, -1])
 
         label.horizontalAlignmentMode = .center
         label.verticalAlignmentMode = .center
         let centered = try #require(label.localBounds)
         #expect(approx(centered.midX, 0) && approx(centered.midY, 0))
-        // The second line is centered on its own glyphs, not the first line's advances.
-        #expect(approx(label.layout[2].rect.midX, 0))
 
         label.verticalAlignmentMode = .top
         #expect(approx(try #require(label.localBounds).maxY, -1))
         label.verticalAlignmentMode = .bottom
         #expect(approx(try #require(label.localBounds).minY, 1))
 
+        // Newlines are dropped and nothing wraps.
+        label.text = "A\nB C"
+        label.preferredMaxLayoutWidth = 5
+        #expect(label.lineTexts == ["AB C"])
+
         label.alignsToGlyphBounds = false
-        #expect(approx(try #require(label.localBounds).minY, 4))
+        #expect(label.lineTexts == ["A"])
+    }
+
+    @Test func laysOutSeveralLinesAsABlockLikeSpriteKit() throws {
+        // At size 10 each line is a rounded ascent of 10 and descent of 4: 14 tall. The block is
+        // two points wider than the widest line (16) and taller than its lines: 18 by 30.
+        let label = Label(text: "AB\nC", font: font, fontSize: 10)
+        label.alignsToGlyphBounds = true
+        label.numberOfLines = 0
+        label.horizontalAlignmentMode = .left
+        label.verticalAlignmentMode = .baseline
+        // The block's bottom is at the origin; each baseline is its descent above its line's bottom.
+        #expect(label.layout.map(\.rect.minX) == [1, 9, 1])
+        #expect(label.layout.map(\.rect.minY) == [19, 19, 5])
+        label.verticalAlignmentMode = .bottom
+        #expect(label.layout.map(\.rect.minY) == [19, 19, 5])
+        label.verticalAlignmentMode = .top
+        #expect(label.layout.map(\.rect.minY) == [-11, -11, -25])
+        label.verticalAlignmentMode = .center
+        #expect(label.layout.map(\.rect.minY) == [4, 4, -10])
+        // Lines sit at the block's left wherever the block goes.
+        label.horizontalAlignmentMode = .right
+        #expect(label.layout.map(\.rect.minX) == [-17, -9, -17])
+        label.horizontalAlignmentMode = .center
+        #expect(label.layout.map(\.rect.minX) == [-8, 0, -8])
+        // A paragraph's alignment moves its lines within the block.
+        label.horizontalAlignmentMode = .left
+        label.attributedText = [Label.TextRun("AB\nC", font: font, fontSize: 10, alignment: .right)]
+        #expect(label.layout.map(\.rect.minX) == [1, 9, 9])
+        label.attributedText = [Label.TextRun("AB\nC", font: font, fontSize: 10, alignment: .center)]
+        #expect(label.layout.map(\.rect.minX) == [1, 9, 5])
+        // Paragraph and label spacing go below each line but the last.
+        label.verticalAlignmentMode = .baseline
+        label.attributedText = [Label.TextRun("AB\nC", font: font, fontSize: 10, lineSpacing: 3)]
+        label.lineSpacing = 2
+        #expect(label.layout.map(\.rect.minY) == [24, 24, 5])
+        // Explicit lines aren't limited.
+        label.attributedText = nil
+        label.lineSpacing = 0
+        label.text = "A\nB\nC"
+        label.numberOfLines = 2
+        #expect(label.layout.count == 3)
+    }
+
+    @Test func runsHaveTheirOwnSizesColorsAndKerning() throws {
+        let label = Label(font: nil)
+        label.alignsToGlyphBounds = true
+        label.numberOfLines = 1
+        label.horizontalAlignmentMode = .left
+        label.attributedText = [
+            Label.TextRun("AB", font: font, fontSize: 10, color: .red, kern: 3),
+            Label.TextRun("C", font: font, fontSize: 5, color: .blue),
+        ]
+        // The kern follows each of the first run's characters; the small run shares the baseline.
+        #expect(label.layout.map(\.rect.minX) == [1, 12, 23])
+        #expect(label.layout.map(\.rect.minY) == [1, 1, 1])
+        #expect(label.layout.map(\.rect.height) == [10, 10, 5])
+        // Each run's color is multiplied by the label's.
+        let scene = Scene(size: [100, 100])
+        label.color = Color(red: 0.5, green: 1, blue: 1, alpha: 1)
+        scene.addChild(label)
+        let colors = scene.makeFrame(viewportSize: [100, 100]).vertices.map(\.color)
+        #expect(colors.first == Color(red: 0.5, green: 0, blue: 0, alpha: 1))
+        #expect(colors.last == .blue)
+        // A line is as tall as its tallest run, counting the newline that ends it: both lines
+        // here are 14 tall, with baselines their descent of 4 above their bottoms.
+        label.numberOfLines = 0
+        label.attributedText = [Label.TextRun("A", font: font, fontSize: 5), Label.TextRun("\nB", font: font, fontSize: 10)]
+        #expect(label.layout.map(\.rect.minY) == [19, 5])
+        label.attributedText = [Label.TextRun("A\n", font: font, fontSize: 5), Label.TextRun("B", font: font, fontSize: 10)]
+        // A first line of 7 (5 and 2) over the second's 14.
+        #expect(label.layout.map(\.rect.minY) == [17, 5])
     }
 
     @Test func wrapsAndLimitsLines() {
         let label = Label(text: "AAA BBB CCC\nDDD", font: font)
         label.horizontalAlignmentMode = .left
-        #expect(label.lines(font: font, scale: 1).count == 2)
+        #expect(label.lineTexts.count == 2)
 
         // 7 glyphs (28 px) fit "AAA BBB"; "CCC" wraps.
         label.preferredMaxLayoutWidth = 28
-        #expect(label.lines(font: font, scale: 1).map { String($0) } == ["AAA BBB", "CCC", "DDD"])
+        #expect(label.lineTexts == ["AAA BBB", "CCC", "DDD"])
         label.numberOfLines = 2
-        #expect(label.lines(font: font, scale: 1).map { String($0) } == ["AAA BBB", "CCC"])
+        #expect(label.lineTexts == ["AAA BBB", "CCC"])
 
         // Second line baseline is one line height (7) below the first.
         let rects = label.layout.map(\.rect)
