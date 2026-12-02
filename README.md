@@ -219,6 +219,41 @@ Each field's push on a particle in the tests is within 2 points of SpriteKit's a
 (3 for the electric field and 4 for the magnetic one, whose pushes change as the particle
 moves). Noise and turbulence push particles with this engine's own noise, as they do bodies.
 
+### Physics actions
+
+Actions push physics bodies and change their mass, charge and fields, like SpriteKit's:
+
+```swift
+rocket.run(.applyForce([0, 4000], duration: .seconds(2)))
+wheel.run(.applyTorque(500, duration: .seconds(1)))
+crate.run(.applyImpulse([300, 0], at: [410, 220], duration: .seconds(0.25)))
+crate.run(.changeMass(by: 50, duration: .seconds(1)))
+well.run(.repeatForever(.sequence([.strength(by: 4, duration: .seconds(1)),
+                                   .strength(by: 0.25, duration: .seconds(1))])))
+```
+
+As measured from SpriteKit:
+- A force or torque pushes as calling `applyForce` or `applyTorque` every frame for the
+  duration would. An impulse is spread evenly over its duration, the same as a force of the
+  impulse over the duration. With no duration, neither pushes at all.
+- A timing mode moves the push toward the start or end and a speed shortens it, and the total
+  push stays the same.
+- A point is in the scene's coordinates, and pushing off the center of mass turns the body.
+- `changeMass` and `changeCharge` work out the change when they start and add it a step at a
+  time, so a value set meanwhile keeps the rest of the change. The mass stays at least a
+  hundred-thousandth.
+- `strength(to:)` moves a `FieldNode`'s strength to the value. `strength(by:)` multiplies it
+  by the factor, the way scaling by a factor does, by each step's ratio.
+- Nodes without bodies, or without the field properties, are left alone, and bodies that
+  aren't dynamic aren't pushed.
+
+SpriteKit's falloff actions leave the falloff as it is. Here `falloff(to:)` and `falloff(by:)`
+change it as the strength actions do, and archived ones only take their time, as in SpriteKit.
+Archives restore strength actions, reversed ones included, which SpriteKit archives with no
+duration. SpriteKit archives the other physics actions as blocks without their code, so they
+aren't restored. A fixture of fields changing strength matches SpriteKit's strengths and falloffs
+to within 0.001 every half second.
+
 ### Lights
 
 A `LightNode` lights sprites whose `lightingBitMask` shares a bit with its `categoryBitMask`, like
@@ -729,7 +764,7 @@ fixtures cover binary/XML decoding and simulation without requiring SpriteKit at
 Archived actions support relative/absolute movement (including single-axis movement),
 color-and-blend or blend-only colorization,
 Z rotation, two-axis scaling, single-axis absolute scaling, scaling sprites to a display size, absolute/relative sprite resizing (including independent width/height targets), fading, node-speed changes, waits, hide/unhide, removal, sequences, groups,
-finite repeats, repeat-forever, `SKFollowPath` paths, relative and root-relative child-path action dispatch with current/parent traversal, `SKAnimate` texture flipbooks and instantaneous texture replacement, and `SKPlaySound` callbacks. The ordered action list and keys are restored without
+finite repeats, repeat-forever, `SKFollowPath` paths, `SKStrength` and `SKFalloff` field changes, relative and root-relative child-path action dispatch with current/parent traversal, `SKAnimate` texture flipbooks and instantaneous texture replacement, and `SKPlaySound` callbacks. The ordered action list and keys are restored without
 duplicating keyed actions. Each `makeNode()` creates independent playback state, and
 standard timing modes follow SpriteKit's measured curves: ease-in is `t²(2 − t)`, ease-out
 mirrors it as `1 − (1 − t)²(1 + t)`, and ease-in-ease-out is `t²(3 − 2t)`. Size-based scaling resolves the
@@ -1079,10 +1114,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 73 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 74 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, tile layouts, emitter colors, emitter fields, follow paths, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, tile layouts, emitter colors, emitter fields, field actions, follow paths, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.
