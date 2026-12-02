@@ -3,7 +3,7 @@
 //  SpriteVideo
 //
 
-import CFFmpeg
+import CSpriteFFmpeg
 import SpriteCore
 
 /// An error opening or decoding a video.
