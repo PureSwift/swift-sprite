@@ -201,6 +201,27 @@ How closely this matches SpriteKit:
   SpriteKit, so they can't match its exact pushes.
 - SpriteKit's vortex does nothing below a mass-dependent strength; this engine always pushes.
 
+`physicsWorld.sampleFields(at:)` returns the push the fields would give at a point, like
+SpriteKit's:
+
+```swift
+let push = scene.physicsWorld.sampleFields(at: [150, 0])  // newtons
+```
+
+- The push is on a still body with a mass and a charge of 1 that every field reaches, so it's
+  in newtons, or meters per second squared, at 150 points per meter.
+- As in SpriteKit, fields are where the scene last simulated physics. A field added since
+  then isn't sampled until the next frame.
+- Fields that push only moving bodies, such as drag, magnetic and turbulence fields, add
+  nothing. Velocity fields add nothing either, and don't keep other fields out even when
+  exclusive.
+- Where the point is in an exclusive field's region, only the first such field counts.
+- At a vortex's or an electric field's exact center, where SpriteKit returns NaN, this
+  engine returns zero.
+
+The tests match SpriteKit's samples of each kind of field, of fields added up, and of
+exclusive, disabled, uncategorized, turned and scaled fields, to within 0.1%.
+
 Fields push the particles of emitters whose `fieldBitMask` shares a category with them. As in
 SpriteKit, an emitter's mask is empty by default, so its particles feel no fields until it's set.
 As measured from SpriteKit:
