@@ -60,8 +60,8 @@ public struct Action: Sendable {
         case resize(width: Float?, height: Float?)
         case resizeBy(Vector2)
         case colorize(Color?, blendFactor: Float)
-        case animate([Texture], resize: Bool, restore: Bool)
-        case setTexture(Texture, resize: Bool)
+        case animate([Texture], resize: Bool, restore: Bool, normal: Bool)
+        case setTexture(Texture, resize: Bool, normal: Bool)
         case warp([WarpGeometryGrid], times: [Double], restore: Bool)
         case hide(Bool)
         case wait
@@ -175,7 +175,8 @@ public extension Action {
         case let .colorize(color, blendFactor):
             let opposite = color.map { Color(red: 1 - $0.red, green: 1 - $0.green, blue: 1 - $0.blue, alpha: 1 - $0.alpha) }
             return with(.colorize(opposite, blendFactor: 1 - blendFactor))
-        case let .animate(textures, resize, restore): return with(.animate(textures.reversed(), resize: resize, restore: restore))
+        case let .animate(textures, resize, restore, normal):
+            return with(.animate(textures.reversed(), resize: resize, restore: restore, normal: normal))
         case let .hide(hidden): return with(.hide(!hidden))
         case let .runOn(action, path, every, key): return with(.runOn(action.reversed(), path: path, every: every, key: key))
         case let .sequence(actions): return .sequence(actions.reversed().map { $0.reversed() })
@@ -465,19 +466,43 @@ public extension Action {
         Action(.colorize(nil, blendFactor: blendFactor), duration: duration)
     }
 
-    /// Flipbook animation of a ``Sprite``'s texture.
+    /// Flipbook animation of a ``Sprite``'s texture. With `resize`, the sprite takes each
+    /// texture's size. With `restore`, as in SpriteKit, it gets back the texture and size it had when
+    /// the animation ends, and only the texture when it's cancelled.
     static func animate(
         with textures: [Texture],
         timePerFrame: Duration,
         resize: Bool = false,
         restore: Bool = false
     ) -> Action {
-        Action(.animate(textures, resize: resize, restore: restore),
+        Action(.animate(textures, resize: resize, restore: restore, normal: false),
                seconds: timePerFrame.seconds * Double(textures.count))
     }
 
     static func setTexture(_ texture: Texture, resize: Bool = false) -> Action {
-        Action(.setTexture(texture, resize: resize), seconds: 0)
+        Action(.setTexture(texture, resize: resize, normal: false), seconds: 0)
+    }
+
+    /// Flipbook animation of a ``Sprite``'s ``Sprite/normalTexture``, like
+    /// `SKAction.animate(withNormalTextures:timePerFrame:resize:restore:)`.
+    ///
+    /// As measured from SpriteKit, it plays as a texture animation does, on the normal texture:
+    /// `resize` sizes the sprite to each normal texture, and `restore` puts back the normal texture
+    /// and size the sprite had when it ends, and only the normal texture when it's cancelled.
+    static func animate(
+        withNormalTextures textures: [Texture],
+        timePerFrame: Duration,
+        resize: Bool = false,
+        restore: Bool = false
+    ) -> Action {
+        Action(.animate(textures, resize: resize, restore: restore, normal: true),
+               seconds: timePerFrame.seconds * Double(textures.count))
+    }
+
+    /// Sets a ``Sprite``'s ``Sprite/normalTexture``, sizing the sprite to it with `resize`, like
+    /// `SKAction.setNormalTexture(_:resize:)`.
+    static func setNormalTexture(_ texture: Texture, resize: Bool = false) -> Action {
+        Action(.setTexture(texture, resize: resize, normal: true), seconds: 0)
     }
 }
 
