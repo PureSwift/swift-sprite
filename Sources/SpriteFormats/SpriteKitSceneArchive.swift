@@ -132,6 +132,7 @@ public struct SpriteKitSceneArchive: Sendable {
         var shader: ArchiveShader?
         var attributeValues: [String: [Float]] = [:]
         var autoplayLooped = true
+        var userData: [String: UserDataValue]?
         /// The product of the ancestors' scales, which SpriteKit scales the node's body by.
         var ancestorScale = Vector2.one
         /// The archive reference of the node's physics body, which joints name it by.
@@ -271,10 +272,14 @@ public struct SpriteKitSceneArchive: Sendable {
                     }
                 }
             }
-            if try !graph.isEmpty(fields["_userData"]) {
-                diagnostics.append("Object \(id): userData is not imported.")
-            }
             var record = Record(id: id, className: className)
+            if let value = fields["_userData"], try !graph.isNull(value) {
+                let userData = try ArchiveUserData(value, graph: graph)
+                record.userData = userData.values
+                for entry in userData.skipped {
+                    diagnostics.append("Object \(id): userData entry \(entry) is not imported.")
+                }
+            }
             record.constraints = constraints
             record.effectsEnabled = effectsEnabled
             record.shader = shader
@@ -649,6 +654,7 @@ public struct SpriteKitSceneArchive: Sendable {
                 node.isHidden = record.hidden
                 node.isPaused = record.paused
                 node.speed = record.speed
+                node.userData = record.userData
                 node.physicsBody = record.physicsBody?.makeBody(scale: inheritedScale * record.ancestorScale)
                 for action in record.actions {
                     let resolved = try action.action.makeAction(texture: { try resolveTexture($0.reference, rect: $0.rect) },
