@@ -56,6 +56,7 @@ let package = Package(
         .package(url: "https://github.com/PureSwift/SDL.git", from: "3.3.0"),
         .package(url: "https://github.com/PureSwift/swift-freetype.git", from: "0.1.1"),
         .package(url: "https://github.com/PureSwift/swift-harfbuzz.git", from: "0.1.1"),
+        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.0"),
     ],
     targets: [
         // Pure Swift: 2D math, textures, atlases, quad batching and render backend protocol.
@@ -133,7 +134,8 @@ let package = Package(
         .executableTarget(
             name: "sprite-viewer",
             dependencies: ["SpriteCore", "SpriteGraph", "SpritePhysics", "SpriteSDL", "SpriteFormats", "SpriteText",
-                "SpriteAudio", "SpriteVideo", .product(name: "SDL3Swift", package: "SDL")],
+                "SpriteAudio", "SpriteVideo", .product(name: "SDL3Swift", package: "SDL"),
+                .product(name: "ArgumentParser", package: "swift-argument-parser")],
             path: "Tools/sprite-viewer",
             swiftSettings: swiftSettings
         ),
