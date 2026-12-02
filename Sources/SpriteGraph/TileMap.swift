@@ -23,12 +23,20 @@ public struct TileSet: Sendable {
     public let textures: [UInt32: Texture]
     public let animations: [UInt32: TileAnimation]
 
+    /// The size tiles of an ID are drawn at, when it isn't the map's tile size. A tile's
+    /// bottom-left corner is its cell's, so a larger tile reaches up and to the right.
+    public let sizes: [UInt32: Vector2]
+
     /// An animation overrides a static texture with the same ID.
-    public init(textures: [UInt32: Texture], animations: [UInt32: TileAnimation] = [:]) {
+    public init(textures: [UInt32: Texture], animations: [UInt32: TileAnimation] = [:], sizes: [UInt32: Vector2] = [:]) {
         var firstFrames = textures
         for (id, animation) in animations { firstFrames[id] = animation.textures[0] }
         self.textures = firstFrames
         self.animations = animations
+        for size in sizes.values {
+            precondition(size.x.isFinite && size.y.isFinite && size.x > 0 && size.y > 0, "Invalid tile size")
+        }
+        self.sizes = sizes
     }
 
     public subscript(id: UInt32) -> Texture? { textures[id] }
@@ -48,6 +56,21 @@ public struct Tile: Equatable, Sendable {
         self.flipDiagonally = flipDiagonally
     }
 
+    /// A tile turned counterclockwise by quarter turns and then mirrored, as a SpriteKit tile
+    /// definition's rotation and flips turn its texture within the tile's rectangle.
+    public init(id: UInt32, quarterTurns: Int, flipHorizontally: Bool = false, flipVertically: Bool = false) {
+        // The texture's turn and mirroring as a matrix, read back as Tiled's flags.
+        let turn = ((quarterTurns % 4) + 4) % 4
+        let (cosine, sine): (Float, Float) = [(1, 0), (0, 1), (-1, 0), (0, -1)][turn]
+        let x: Float = flipHorizontally ? -1 : 1, y: Float = flipVertically ? -1 : 1
+        let a = x * cosine, b = -x * sine, c = y * sine, d = y * cosine
+        if b == 0 {
+            self.init(id: id, flipHorizontally: a < 0, flipVertically: d < 0)
+        } else {
+            self.init(id: id, flipHorizontally: b > 0, flipVertically: c > 0, flipDiagonally: true)
+        }
+    }
+
     func transform(size: Vector2) -> Matrix3x3 {
         // Swap axes in image space (Y-down), then reflect horizontally/vertically.
         let diagonal = flipDiagonally
@@ -58,7 +81,9 @@ public struct Tile: Equatable, Sendable {
     }
 }
 
-/// Fixed grid with row zero at the bottom. Caches quads in 16×16 chunks.
+/// Cells in rows and columns, with row zero at the bottom, laid out as a grid, a diamond
+/// isometric map, or hexagons, as SpriteKit's tile maps are.
+///
 /// Animations start at frame zero, share a clock per definition within this map,
 /// and follow inherited pause/speed. Other maps maintain independent clocks.
 ///
@@ -66,15 +91,30 @@ public struct Tile: Equatable, Sendable {
 /// the next on the following one; after that each frame lasts until a whole `timePerFrame`
 /// has passed since the last change, so frames last a whole number of updates.
 open class TileMap: Node {
+
+    /// How cells are arranged, as `SKTileSetType` arranges them.
+    public enum Layout: Sendable, Equatable {
+        /// Rows and columns of tile-sized cells.
+        case grid
+        /// Diamonds: each column steps half a tile right and down, each row half a tile right and up.
+        case isometric
+        /// Hexagons with flat tops, as wide as a tile, in columns; odd columns sit half a hexagon higher.
+        case hexagonalFlat
+        /// Hexagons with pointed tops, as tall as a tile, in rows; odd rows sit half a hexagon to the right.
+        case hexagonalPointy
+    }
+
     public let columns: Int
     public let rows: Int
     public let tileSize: Vector2
     public let tileSet: TileSet
+    public let layout: Layout
     public var anchorPoint: Vector2 = .zero
     public var color: Color = .white
     public var blendMode: BlendMode = .alpha
     private var cells: [Tile?]
-    private var chunks: [Int: [(id: UInt32, quad: SpriteQuad)]] = [:]
+    /// Quads by line: rows, or columns of an isometric map, in the map's drawing order.
+    private var lines: [Int: [(id: UInt32, quad: SpriteQuad)]] = [:]
     private var animationStates: [UInt32: AnimationState] = [:]
 
     private struct AnimationState {
@@ -83,20 +123,49 @@ open class TileMap: Node {
         var elapsed: Double = 0
         var updates = 0
     }
-    private var chunkColumns: Int { (columns - 1) / 16 + 1 }
 
-    public init(tileSet: TileSet, columns: Int, rows: Int, tileSize: Vector2) {
+    public init(tileSet: TileSet, columns: Int, rows: Int, tileSize: Vector2, layout: Layout = .grid) {
         precondition(columns > 0 && rows > 0 && columns <= Int.max / rows)
         precondition(tileSize.x.isFinite && tileSize.y.isFinite && tileSize.x > 0 && tileSize.y > 0)
         self.tileSet = tileSet
         self.columns = columns
         self.rows = rows
         self.tileSize = tileSize
+        self.layout = layout
         cells = Array(repeating: nil, count: columns * rows)
         super.init()
     }
 
-    public var size: Vector2 { Vector2(Float(columns), Float(rows)) * tileSize }
+    private static let hexagonHeight = Float(0.75).squareRoot()
+
+    /// The space each cell takes: a tile, or for hexagons the distance between neighbours
+    /// across the hexagon, measured from the tile's width or height.
+    private var cellSize: Vector2 {
+        switch layout {
+        case .grid, .isometric: tileSize
+        case .hexagonalFlat: Vector2(tileSize.x, tileSize.x * Self.hexagonHeight)
+        case .hexagonalPointy: Vector2(tileSize.y * Self.hexagonHeight, tileSize.y)
+        }
+    }
+
+    /// The map's size, as SpriteKit measures it. As measured, a hexagonal map with an odd number
+    /// of columns (flat) or rows (pointy) is a hexagon and a half narrower or shorter than its
+    /// cells, which moves the cells by the anchor point.
+    public var size: Vector2 {
+        let columns = Float(columns), rows = Float(rows), cell = cellSize
+        switch layout {
+        case .grid:
+            return Vector2(columns, rows) * tileSize
+        case .isometric:
+            return tileSize * ((columns + rows) / 2)
+        case .hexagonalFlat:
+            let odd: Float = self.columns % 2 == 1 ? 1.5 : 0
+            return Vector2(tileSize.x * (0.75 * columns + 0.25 - odd), cell.y * (rows + 0.5))
+        case .hexagonalPointy:
+            let odd: Float = self.rows % 2 == 1 ? 1.5 : 0
+            return Vector2(cell.x * (columns + 0.5), tileSize.y * (0.75 * rows + 0.25 - odd))
+        }
+    }
 
     public subscript(column: Int, row: Int) -> Tile? {
         get {
@@ -107,7 +176,7 @@ open class TileMap: Node {
             precondition(contains(column: column, row: row), "Tile coordinate outside map")
             if let tile = newValue { precondition(tileSet[tile.id] != nil, "Unknown tile ID") }
             cells[row * columns + column] = newValue
-            chunks.removeValue(forKey: (row / 16) * chunkColumns + column / 16)
+            lines.removeValue(forKey: layout == .isometric ? column : row)
         }
     }
 
@@ -115,17 +184,71 @@ open class TileMap: Node {
         column >= 0 && column < columns && row >= 0 && row < rows
     }
 
+    /// A cell's center from the map's bottom-left corner, `-anchorPoint * size`.
+    private func center(column: Int, row: Int) -> Vector2 {
+        let column = Float(column), row = Float(row), odd: (Int) -> Float = { $0 % 2 == 0 ? 0 : 0.5 }
+        switch layout {
+        case .grid:
+            return (Vector2(column, row) + 0.5) * tileSize
+        case .isometric:
+            return Vector2((column + row + 1) / 2 * tileSize.x, (row - column + Float(columns)) / 2 * tileSize.y)
+        case .hexagonalFlat:
+            let cell = cellSize
+            return Vector2(cell.x * (0.5 + 0.75 * column), cell.y * (0.5 + row + odd(Int(column))))
+        case .hexagonalPointy:
+            let cell = cellSize
+            return Vector2(cell.x * (0.5 + column + odd(Int(row))), cell.y * (0.5 + 0.75 * row))
+        }
+    }
+
     public func centerOfTile(column: Int, row: Int) -> Vector2 {
-        (Vector2(Float(column), Float(row)) + 0.5) * tileSize - anchorPoint * size
+        center(column: column, row: row) - anchorPoint * size
     }
 
+    /// The cell at a point: the grid cell or isometric diamond it's in, or the hexagon whose
+    /// center is nearest. `nil` outside the map, where SpriteKit gives the nearest edge cell
+    /// of a grid or isometric map.
     public func tileCoordinates(at point: Vector2) -> (column: Int, row: Int)? {
-        let grid = (point + anchorPoint * size) / tileSize
-        guard grid.x >= 0, grid.y >= 0, grid.x < Float(columns), grid.y < Float(rows) else { return nil }
-        return (Int(grid.x), Int(grid.y))
+        let local = point + anchorPoint * size
+        guard local.x.isFinite, local.y.isFinite, abs(local.x) < 1e9, abs(local.y) < 1e9 else { return nil }
+        let column: Int, row: Int
+        switch layout {
+        case .grid:
+            let grid = local / tileSize
+            guard grid.x >= 0, grid.y >= 0, grid.x < Float(columns), grid.y < Float(rows) else { return nil }
+            return (Int(grid.x), Int(grid.y))
+        case .isometric:
+            let across = local.x / (tileSize.x / 2) - 1, up = (local.y - Float(columns) * tileSize.y / 2) / (tileSize.y / 2)
+            column = Int(((across - up) / 2 + 0.5).rounded(.down))
+            row = Int(((across + up) / 2 + 0.5).rounded(.down))
+        case .hexagonalFlat, .hexagonalPointy:
+            let cell = cellSize
+            // A nearby cell, kept near the map so a far point can't overflow.
+            func near(_ value: Float, _ count: Int) -> Int { Int(min(max(value, -3), Float(count) + 2)) }
+            let guess = layout == .hexagonalFlat
+                ? (near((local.x / cell.x - 0.5) / 0.75, columns), near(local.y / cell.y - 0.5, rows))
+                : (near(local.x / cell.x - 0.5, columns), near((local.y / cell.y - 0.5) / 0.75, rows))
+            var nearest: (distance: Float, column: Int, row: Int)?
+            for candidateColumn in guess.0 - 2 ... guess.0 + 2 {
+                for candidateRow in guess.1 - 2 ... guess.1 + 2 {
+                    let offset = center(column: candidateColumn, row: candidateRow) - local
+                    let distance = offset.x * offset.x + offset.y * offset.y
+                    if distance < nearest?.distance ?? .infinity { nearest = (distance, candidateColumn, candidateRow) }
+                }
+            }
+            guard let nearest else { return nil }
+            (column, row) = (nearest.column, nearest.row)
+        }
+        return contains(column: column, row: row) ? (column, row) : nil
     }
 
-    open override var localBounds: Rect? { Rect(origin: -anchorPoint * size, size: size) }
+    /// The map's area as SpriteKit gives its frame: its ``size`` about the anchor point.
+    open override var localBounds: Rect? {
+        let size = size, origin = -anchorPoint * size
+        let corner = origin + size
+        return Rect(x: min(origin.x, corner.x), y: min(origin.y, corner.y),
+                    width: abs(size.x), height: abs(size.y))
+    }
 
     // Node action evaluation supplies elapsed time after applying inherited speed/pause.
     override func simulate(seconds: Double) {
@@ -148,27 +271,37 @@ open class TileMap: Node {
         return animation.textures[min(animationStates[id]?.frame ?? 0, animation.textures.count - 1)]
     }
 
+    /// The cells of a line in drawing order. As measured, SpriteKit draws a grid's rows from
+    /// the top, each from the right; a hexagonal map's rows from the top, each from the left;
+    /// and an isometric map's columns from the left, each from the top, so overlapping tiles
+    /// nearer the bottom of an isometric map draw over those behind them.
+    private func cells(inLine line: Int) -> [(column: Int, row: Int)] {
+        switch layout {
+        case .grid: (0 ..< columns).reversed().map { ($0, line) }
+        case .hexagonalFlat, .hexagonalPointy: (0 ..< columns).map { ($0, line) }
+        case .isometric: (0 ..< rows).reversed().map { (line, $0) }
+        }
+    }
+
     open override func draw(in context: inout RenderContext) {
-        for chunkRow in 0 ... (rows - 1) / 16 {
-            for chunkColumn in 0 ..< chunkColumns {
-                let key = chunkRow * chunkColumns + chunkColumn
-                if chunks[key] == nil {
-                    var quads: [(id: UInt32, quad: SpriteQuad)] = []
-                    for row in chunkRow * 16 ..< min(rows, (chunkRow + 1) * 16) {
-                        for column in chunkColumn * 16 ..< min(columns, (chunkColumn + 1) * 16) {
-                            guard let tile = self[column, row], let texture = tileSet[tile.id] else { continue }
-                            let center = (Vector2(Float(column), Float(row)) + 0.5) * tileSize
-                            quads.append((tile.id, SpriteQuad(texture: texture,
-                                transform: .translation(center) * tile.transform(size: tileSize), size: tileSize)))
-                        }
-                    }
-                    chunks[key] = quads
+        let lineOrder = layout == .isometric ? Array(0 ..< columns) : Array((0 ..< rows).reversed())
+        let origin = Matrix3x3.translation(-anchorPoint * size), cell = cellSize
+        for line in lineOrder {
+            if lines[line] == nil {
+                var quads: [(id: UInt32, quad: SpriteQuad)] = []
+                for (column, row) in cells(inLine: line) {
+                    guard let tile = self[column, row], let texture = tileSet[tile.id] else { continue }
+                    let size = tileSet.sizes[tile.id] ?? tileSize
+                    // A tile's bottom-left corner is its cell's.
+                    let center = center(column: column, row: row) - cell / 2 + size / 2
+                    quads.append((tile.id, SpriteQuad(texture: texture,
+                        transform: .translation(center) * tile.transform(size: size), size: size)))
                 }
-                for (id, quad) in chunks[key] ?? [] {
-                    context.submit(texture: texture(for: id, fallback: quad.texture), size: quad.size,
-                        offset: .translation(-anchorPoint * size) * quad.transform,
-                        color: color, blendMode: blendMode)
-                }
+                lines[line] = quads
+            }
+            for (id, quad) in lines[line] ?? [] {
+                context.submit(texture: texture(for: id, fallback: quad.texture), size: quad.size,
+                    offset: origin * quad.transform, color: color, blendMode: blendMode)
             }
         }
     }
