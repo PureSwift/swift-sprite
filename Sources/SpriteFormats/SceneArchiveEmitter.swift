@@ -17,7 +17,8 @@ struct ArchiveEmitter: Sendable {
     let blendSequence: KeyframeSequence<Float>?
 
     init(_ fields: [String: PropertyValue], graph: KeyedArchive) throws {
-        for key in ["_particleAction", "_particleRotationSequence", "_particleSpeedSequence", "_fieldInfluenceSequence"] {
+        // SpriteKit doesn't run particle actions (_particleAction), so they're left out and noted.
+        for key in ["_particleRotationSequence", "_particleSpeedSequence", "_fieldInfluenceSequence"] {
             guard try graph.isNull(fields[key]) else { throw SceneArchiveError.unsupported("Emitter \(key)") }
         }
         // As measured, SpriteKit draws every particle at the emitter's particle Z, so Z ranges
