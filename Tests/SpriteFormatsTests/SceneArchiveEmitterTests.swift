@@ -84,7 +84,31 @@ import SpriteGraph
         scene.advance(by: .seconds(1))
         #expect(scene.makeFrame(viewportSize: [100, 100]).vertices.first?.color == .red)
         scene.advance(by: .seconds(1))
-        #expect(scene.makeFrame(viewportSize: [100, 100]).vertices.first?.color == middle)
+        // Vertex colors are stored premultiplied in bytes, truncated, as SpriteKit draws them.
+        let drawn = Color(red: 143 / 255 / 0.75, green: 47 / 255 / 0.75, blue: 47 / 255 / 0.75, alpha: 0.75)
+        #expect(scene.makeFrame(viewportSize: [100, 100]).vertices.first?.color == drawn)
+    }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresColorRangesSpeedsAndBlendKeyframes(format: String) throws {
+        let archive = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("Emitters/colors." + format)))
+        let scene = try #require(archive.makeNode() as? Scene)
+        #expect(archive.diagnostics.isEmpty)
+        let ranged = try #require(scene.childNode(withName: "ranged") as? ParticleEmitter)
+        #expect(ranged.particleColorRedRange == 0.5 && ranged.particleColorGreenRange == 0.25)
+        #expect(ranged.particleColorBlueRange == 0.125 && ranged.particleColorAlphaRange == 0.5)
+        #expect(ranged.particleColorRedSpeed == 0.25 && ranged.particleColorGreenSpeed == -0.5)
+        #expect(ranged.particleColorBlueSpeed == 1 && ranged.particleColorAlphaSpeed == -0.25)
+        #expect(ranged.particleColorBlendFactor == 0.5 && ranged.particleColorBlendFactorRange == 0.25)
+        #expect(ranged.particleColorBlendFactorSpeed == 0.75 && ranged.particleColorBlendFactorSequence == nil)
+        // Z ranges and speeds don't change SpriteKit's drawing, so they're read and ignored.
+        #expect(ranged.particleZPosition == 0)
+
+        let keyed = try #require(scene.childNode(withName: "keyed") as? ParticleEmitter)
+        let blend = try #require(keyed.particleColorBlendFactorSequence)
+        #expect(blend.value(at: 0) == 0 && blend.value(at: 0.5) == 1 && blend.value(at: 1) == 0.25)
+        #expect(blend.value(at: 0.75) == 0.625)
+        #expect(keyed.particleColorRedRange == 0 && keyed.particleColorBlendFactorSpeed == 0)
     }
 
     @Test func rejectsMalformedColors() throws {
@@ -168,7 +192,7 @@ import SpriteGraph
         for key in ["_particleAction", "_particleColorSequence", "_particleSpeedSequence"] {
             #expect(throws: SceneArchiveError.self) { try ArchiveEmitter([key: .string("unsupported")], graph: graph) }
         }
-        for key in ["_colorSpeedR", "_startColorVarianceA", "_fieldBitMask", "_zPositionSpeed"] {
+        for key in ["_fieldBitMask", "_emissionDistance"] {
             #expect(throws: SceneArchiveError.self) { try ArchiveEmitter([key: .number(1)], graph: graph) }
         }
     }
