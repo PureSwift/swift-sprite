@@ -125,6 +125,16 @@ def main():
             header = stream.read(24)
         if header[:8] != b'\x89PNG\r\n\x1a\n' or header[16:24] != (960).to_bytes(4, 'big') + (640).to_bytes(4, 'big'):
             raise RuntimeError('Screenshot must be a 960x640 PNG')
+        # Shape shaders need SDL's OpenGL renderer too: in software, shapes draw their fill and
+        # stroke colors.
+        shaded_shapes = root / 'shape-shaders.png'
+        check('shape shaders without OpenGL', ['--shape-shaders', '--frames', '3', '--screenshot', shaded_shapes],
+              message='sprites draw without them')
+        for (x, y), expected in [((30, 30), (255, 255, 255)), ((260, 26), (255, 255, 255)),
+                                 ((660, 30), (255, 128, 64)), ((10, 10), (0, 0, 0))]:
+            pixel = png_pixel(shaded_shapes, x, 639 - y)[:3]
+            if any(abs(value - want) > 3 for value, want in zip(pixel, expected)):
+                raise RuntimeError(f'Shaded shapes must draw without shaders in software: ({x}, {y}) drew {pixel}')
         # The software renderer has no custom blend modes, so screen blending is drawn in passes.
         # An opaque (200, 100, 50) texel screened over the (38, 38, 38) background is
         # S + D(1 - S): (208, 123, 80), lighter than alpha blending and darker than addition.
