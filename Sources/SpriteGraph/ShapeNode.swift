@@ -9,7 +9,8 @@ import SpriteCore
 ///
 /// Subpaths fill independently, so holes are not supported. Strokes take ``lineCap``,
 /// ``lineJoin`` and ``miterLimit`` as Core Graphics does; a ``glowWidth`` draws the stroke as a
-/// glow, and textures stretch across the path's bounds. Edges aren't antialiased.
+/// glow, and textures stretch across the path's bounds. As in SpriteKit, an antialiased stroke's
+/// sides fade out, while fills are never antialiased.
 open class ShapeNode: Node {
 
     public var path: Path
@@ -40,7 +41,7 @@ open class ShapeNode: Node {
     /// The width of a soft glow around the stroke, in points.
     public var glowWidth: Float = 0
 
-    /// Whether edges are smoothed.
+    /// Whether the stroke's sides fade out smoothly, as SpriteKit's do. Fills are never smoothed.
     public var isAntialiased = true
 
     /// A texture the fill shows, tinted by ``fillColor``, across the path's bounds.
@@ -97,6 +98,10 @@ open class ShapeNode: Node {
             drawGlow(in: &context)
             return
         }
+        if isAntialiased {
+            drawAntialiasedStroke(in: &context, bounds: bounds)
+            return
+        }
         let pieces = path.strokePolygons(lineWidth: lineWidth, cap: lineCap, join: lineJoin, miterLimit: miterLimit)
         if let strokeTexture {
             // Each convex piece as a fan of triangles.
@@ -120,6 +125,27 @@ open class ShapeNode: Node {
                                bounds.height > 0 ? (point.y - bounds.minY) / bounds.height : 0)
         // Shape coordinates run up; texture coordinates run down.
         return Vector2(uv.minX + fraction.x * uv.width, uv.maxY - fraction.y * uv.height)
+    }
+
+    /// How far from the path an antialiased stroke of `lineWidth` is whole, and where it has faded
+    /// to nothing, both measured from SpriteKit. A stroke 1.8 points wide or more is whole to 0.8
+    /// points inside its edge and gone 0.4 points outside it, as a glow is. Thinner strokes are
+    /// whole only within 0.1 points of the path, and spread farther than their edges.
+    static func antialiasingRamp(lineWidth: Float) -> (inner: Float, outer: Float) {
+        let inner = max(0.1, lineWidth / 2 - 0.8)
+        let outer = lineWidth / 2 + 0.4 >= 1.3 ? lineWidth / 2 + 0.4 : max(0.75, min(0.75 * lineWidth + 0.1, 1.3))
+        return (inner, outer)
+    }
+
+    /// Draws the stroke with sides fading out over SpriteKit's ramp.
+    private func drawAntialiasedStroke(in context: inout RenderContext, bounds: Rect) {
+        let ramp = Self.antialiasingRamp(lineWidth: lineWidth)
+        let (positions, coverage) = path.fadingStrokeTriangles(lineWidth: lineWidth, inner: ramp.inner, outer: ramp.outer,
+            cap: lineCap, join: lineJoin, miterLimit: miterLimit)
+        let texCoords = strokeTexture.map { texture in positions.map { Self.texCoord($0, bounds: bounds, texture: texture) } }
+        context.submit(texture: strokeTexture ?? .none, triangles: positions,
+            texCoords: texCoords ?? Array(repeating: .zero, count: positions.count), color: strokeColor,
+            colors: coverage.map { Color(red: 1, green: 1, blue: 1, alpha: $0) }, blendMode: blendMode)
     }
 
     /// As measured from SpriteKit, a glowing stroke is the stroke color out to 0.8 points less
