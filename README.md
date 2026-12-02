@@ -364,8 +364,24 @@ included, with `v_tex_coord` across the screen. The OpenGL renderer copies the p
 offscreen image the shader reads into a texture of its own. Fixtures with an effect node
 shader and a scene shader match SpriteKit to 0.05 and 0.08 on macOS and Linux. `SKRenderer`
 emits no particles unless an emitter is advanced in code, so emitter shaders were checked by
-probing SpriteKit's inputs to them rather than by comparing fixtures. Shape node shaders aren't
-supported, and scene archives don't keep them.
+probing SpriteKit's inputs to them rather than by comparing fixtures.
+
+Shape nodes take a `fillShader` and a `strokeShader`, with `setValue(_:forAttribute:)`. As
+measured from SpriteKit:
+- A fill shader reads the fill color in `v_color_mix`, the fill texture (or white) in
+  `u_texture`, and `v_tex_coord` from 0 to 1 across the path's bounds, y up. `v_path_distance`
+  is 1 and `u_path_length` 0.
+- A stroke shader reads the stroke color in `v_color_mix`, faded at an antialiased stroke's
+  sides. `v_tex_coord` runs along the stroke a line width at a time, or a stroke texture's tile,
+  without repeating, and across it from 0 on its right to 1 on its left; the fading sides hold
+  0 or 1. `v_path_distance` is the distance along the path, and `u_path_length` its length.
+- SpriteKit's `v_path_distance` strays by up to two points near the start of a stroke, where
+  this one follows the path exactly. Its `v_tex_coord` along a fading side runs a few percent
+  short, too.
+
+`sprite-viewer --shape-shaders` draws shapes whose shaders show these inputs as colors. In
+SDL's OpenGL renderer they match SpriteKit's to within three levels on macOS and on Linux.
+SpriteKit's scene archives don't keep shape shaders.
 
 ### Effect node filters
 
@@ -623,8 +639,7 @@ even-odd fills matches SpriteKit to a mean channel difference of 0.19. The diffe
 - SpriteKit's stroke textures wrap where tiles meet, blending their two edges, while these stop
   at their edges. A mitered corner shows the column at the corner here, where SpriteKit carries
   each segment's tiles into its half of the miter.
-- Fill and stroke shaders aren't supported. Scene archives don't keep them, nor a shape's blend
-  mode.
+- Scene archives don't keep a shape's blend mode.
 
 ### Tile maps
 
@@ -1164,8 +1179,8 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 75 checks cover custom classes, references, effect nodes, lit and shaded sprites
-without shaders, sound actions and audio nodes
+audio driver, its 76 checks cover custom classes, references, effect nodes, lit and shaded sprites
+and shapes without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
 asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, tile layouts, emitter colors, emitter fields, field actions, follow paths, reach actions, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
 and invalid options or resources. Temporary derived archives stay outside the repository.
