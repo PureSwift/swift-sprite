@@ -11,6 +11,7 @@ import Glibc
 import Musl
 #endif
 import SpriteCore
+import SpritePhysics
 
 /// Node that emits and renders textured particles (like `SKEmitterNode`).
 ///
@@ -70,6 +71,8 @@ open class ParticleEmitter: Node {
     public var particleSpeed: Float = 0
     public var particleSpeedRange: Float = 0
 
+    /// Added to every particle's velocity each second. As in SpriteKit, it's ignored while
+    /// ``fieldBitMask`` is set: fields move the particles instead.
     public var acceleration: Vector2 = .zero
 
     public var xAcceleration: Float {
@@ -81,6 +84,17 @@ open class ParticleEmitter: Node {
         get { acceleration.y }
         set { acceleration.y = newValue }
     }
+
+    /// The categories of ``FieldNode``s that push this emitter's particles; none by default, as in
+    /// SpriteKit.
+    ///
+    /// As measured from SpriteKit, a field pushes a particle as it would a body with a mass and
+    /// a charge of 1, at the particle's position in the scene. The push is added to the
+    /// particle's velocity in the space it lives in (the emitter's, or the ``targetNode``'s)
+    /// without turning or scaling it into that space, so a rotated or scaled emitter turns or
+    /// scales its particles' pushes. Velocity fields and exclusive fields don't act on
+    /// particles. While any category is set, ``acceleration`` is ignored.
+    public var fieldBitMask: PhysicsCategory = .none
 
     public var particleRotation: Float = 0
     public var particleRotationRange: Float = 0
@@ -198,7 +212,20 @@ open class ParticleEmitter: Node {
         let dt = Float(seconds)
         guard dt > 0 else { return }
         elapsedTime += dt
-        particles.update(dt: dt, acceleration: acceleration)
+        if fieldBitMask == .none {
+            let acceleration = acceleration
+            particles.update(dt: dt) { _, _ in acceleration }
+        } else if let scene {
+            let fields = scene.particleFields()
+            let space = (scene.worldMatrix.inverse ?? .identity) * (targetNode ?? self).worldMatrix
+            let mask = fieldBitMask
+            particles.update(dt: dt) { position, velocity in
+                fields.isEmpty ? .zero : fields.acceleration(at: space.transform(point: position),
+                    velocity: space.transform(vector: velocity), fieldBitMask: mask, deltaTime: Double(dt))
+            }
+        } else {
+            particles.update(dt: dt) { _, _ in .zero }
+        }
         emit(dt)
     }
 
