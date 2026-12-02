@@ -3,7 +3,7 @@
 //  SpriteVideo
 //
 
-import CFFmpeg
+import CSpriteFFmpeg
 
 /// Decodes the sound of a video file's first audio stream with FFmpeg, as interleaved 32-bit
 /// float samples at a chosen rate and channel count.
