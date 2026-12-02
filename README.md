@@ -442,6 +442,35 @@ As measured from SpriteKit:
 A fixture of warped sprites, one of them in the middle of a warp action, matches SpriteKit to
 a mean channel difference of 0.05. A warp takes the place of a sprite's `centerRect` slicing.
 
+### Reversing actions
+
+`reversed()` returns the action that undoes one, like `SKAction.reversed()`:
+
+```swift
+let hop = Action.move(by: [0, 40], duration: .milliseconds(300)).timingMode(.easeOut)
+frog.run(.sequence([hop, hop.reversed()]))
+```
+
+As measured from SpriteKit:
+- Moving, turning, scaling and resizing by an amount go back by it, a scale by its reciprocal,
+  over the same time with the same timing mode and speed.
+- Following a path goes back along it. As an offset, the path starts where the node is.
+- Actions to a value (moving, turning, scaling or resizing to one) do nothing for their duration.
+- Fades reverse at once. Fading in and out swap, fading to an alpha fades to it again, and
+  fading by an amount fades back by it.
+- Changing speed or field strength by a factor changes it by the reciprocal at once; a factor of
+  0 stays 0. Changing either to a value does nothing.
+- Colorizing heads for 1 minus each channel of its color, alpha included, and 1 minus its blend
+  factor.
+- A texture animation plays its frames backwards, and hiding and unhiding swap.
+- A sequence runs its actions reversed and in reverse order, and groups and repeats run theirs
+  reversed. These start again with linear timing and a speed of 1.
+- Running an action on a child runs it reversed. Here running one on matching nodes does too.
+- Warps, reaching, setting a texture, waits, blocks, custom actions, removal, and the physics
+  and audio actions are unchanged.
+
+The tests check each case against SpriteKit's values.
+
 ### Following paths
 
 `Action.follow` moves a node along a `Path`, like `SKAction.follow`:
