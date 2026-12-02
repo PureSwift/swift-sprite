@@ -97,6 +97,17 @@ def make_bundle(scene, tool, output):
             wanted = entry.suffix == '.sks' or (index == 0 and entry.suffix.lower() in ('.png', '.jpg'))
             if wanted and entry.is_file() and not (resources / entry.name).exists():
                 (resources / entry.name).symlink_to(entry)
+    # Atlases in the searched folders or their subfolders, as the viewer finds them; a compiled
+    # atlas wins over its source folder.
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        for directory in [folder] + sorted(entry for entry in folder.iterdir() if entry.is_dir()):
+            for entry in sorted(directory.iterdir(), key=lambda entry: entry.suffix != '.atlasc'):
+                name = entry.with_suffix('').name
+                taken = (resources / (name + '.atlasc')).exists() or (resources / (name + '.atlas')).exists()
+                if entry.suffix in ('.atlas', '.atlasc') and entry.is_dir() and not taken:
+                    (resources / entry.name).symlink_to(entry)
     return executable
 
 
