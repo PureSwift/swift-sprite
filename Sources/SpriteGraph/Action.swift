@@ -69,6 +69,12 @@ public struct Action: Sendable {
         case removeFromParent
         case audio(AudioControl)
         case audioProperty(AudioProperty, Float, relative: Bool)
+        case impulse(Vector2, at: Vector2?)
+        case angularImpulse(Float)
+        case changeMass(Float, relative: Bool)
+        case changeCharge(Float, relative: Bool)
+        case fieldStrength(Float, relative: Bool)
+        case fieldFalloff(Float, relative: Bool)
         case sequence([Action])
         case group([Action])
         case `repeat`(Action, count: Int?)
@@ -120,6 +126,94 @@ public extension Action {
         var copy = self
         copy.speed = max(speed, 0)
         return copy
+    }
+}
+
+// MARK: - Physics
+
+public extension Action {
+
+    /// Pushes the node's physics body with a force for the duration, as calling
+    /// ``PhysicsBody/applyForce(_:at:)`` every frame would, like `SKAction.applyForce(_:duration:)`.
+    ///
+    /// The force is given to the body as impulses: each frame, the force times the time that frame
+    /// covers. A timing mode moves the push toward the start or end, and a speed shortens it while
+    /// giving the same total, as SpriteKit's does. A zero duration pushes nothing.
+    static func applyForce(_ force: Vector2, duration: Duration) -> Action {
+        Action(.impulse(force * Float(duration.seconds), at: nil), duration: duration)
+    }
+
+    /// Pushes the body at a point in the scene's coordinates, which may turn it.
+    static func applyForce(_ force: Vector2, at point: Vector2, duration: Duration) -> Action {
+        Action(.impulse(force * Float(duration.seconds), at: point), duration: duration)
+    }
+
+    /// Turns the node's physics body with a torque for the duration, like
+    /// `SKAction.applyTorque(_:duration:)`.
+    static func applyTorque(_ torque: Float, duration: Duration) -> Action {
+        Action(.angularImpulse(torque * Float(duration.seconds)), duration: duration)
+    }
+
+    /// Spreads an impulse evenly over the duration, the same as a force of `impulse / duration`, like
+    /// `SKAction.applyImpulse(_:duration:)`. As in SpriteKit, a zero duration applies nothing.
+    static func applyImpulse(_ impulse: Vector2, duration: Duration) -> Action {
+        Action(.impulse(duration.seconds > 0 ? impulse : .zero, at: nil), duration: duration)
+    }
+
+    /// Spreads an impulse over the duration at a point in the scene's coordinates.
+    static func applyImpulse(_ impulse: Vector2, at point: Vector2, duration: Duration) -> Action {
+        Action(.impulse(duration.seconds > 0 ? impulse : .zero, at: point), duration: duration)
+    }
+
+    /// Spreads an angular impulse over the duration, like `SKAction.applyAngularImpulse(_:duration:)`.
+    static func applyAngularImpulse(_ impulse: Float, duration: Duration) -> Action {
+        Action(.angularImpulse(duration.seconds > 0 ? impulse : 0), duration: duration)
+    }
+
+    /// Changes the physics body's mass to a value, like `SKAction.changeMass(to:duration:)`.
+    ///
+    /// As in SpriteKit, the change is worked out when the action starts and added a step at a time,
+    /// so the body's mass set meanwhile is kept and the change added to it.
+    static func changeMass(to mass: Float, duration: Duration) -> Action {
+        Action(.changeMass(mass, relative: false), duration: duration)
+    }
+
+    /// Adds to the physics body's mass over the duration.
+    static func changeMass(by delta: Float, duration: Duration) -> Action {
+        Action(.changeMass(delta, relative: true), duration: duration)
+    }
+
+    /// Changes the physics body's charge to a value, added a step at a time as mass is.
+    static func changeCharge(to charge: Float, duration: Duration) -> Action {
+        Action(.changeCharge(charge, relative: false), duration: duration)
+    }
+
+    /// Adds to the physics body's charge over the duration.
+    static func changeCharge(by delta: Float, duration: Duration) -> Action {
+        Action(.changeCharge(delta, relative: true), duration: duration)
+    }
+
+    /// Changes a ``FieldNode``'s strength to a value, like `SKAction.strength(to:duration:)`.
+    static func strength(to strength: Float, duration: Duration) -> Action {
+        Action(.fieldStrength(strength, relative: false), duration: duration)
+    }
+
+    /// Multiplies a ``FieldNode``'s strength by a factor over the duration, as SpriteKit's
+    /// `SKAction.strength(by:duration:)` does, the way scaling by a factor does.
+    static func strength(by factor: Float, duration: Duration) -> Action {
+        Action(.fieldStrength(factor, relative: true), duration: duration)
+    }
+
+    /// Changes a ``FieldNode``'s falloff to a value.
+    ///
+    /// - Note: SpriteKit's falloff actions leave the falloff as it is.
+    static func falloff(to falloff: Float, duration: Duration) -> Action {
+        Action(.fieldFalloff(falloff, relative: false), duration: duration)
+    }
+
+    /// Multiplies a ``FieldNode``'s falloff by a factor over the duration, as strength's does.
+    static func falloff(by factor: Float, duration: Duration) -> Action {
+        Action(.fieldFalloff(factor, relative: true), duration: duration)
     }
 }
 

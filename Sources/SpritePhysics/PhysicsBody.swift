@@ -153,6 +153,13 @@ public final class PhysicsBody {
 
     public internal(set) weak var world: PhysicsWorld?
 
+    /// Where the owner puts the body while it isn't in a world, in the world's coordinates.
+    ///
+    /// A body takes its node's place only when its scene steps, so before then its own position
+    /// would be wherever it was made. Asking the owner keeps points measured from the body, such as
+    /// an off-center impulse's, right before its first step.
+    package var detachedTransform: (() -> (position: Vector2, rotation: Float)?)?
+
     // MARK: - Box2D state
 
     private(set) var bodyID: b2BodyId?
@@ -196,7 +203,7 @@ public final class PhysicsBody {
     // MARK: - Transform & velocity
 
     public var position: Vector2 {
-        get { bodyID.map { Vector2(b2Body_GetPosition($0)) } ?? storedPosition }
+        get { bodyID.map { Vector2(b2Body_GetPosition($0)) } ?? detachedTransform?()?.position ?? storedPosition }
         set {
             storedPosition = newValue
             setTransform(position: newValue, rotation: rotation)
@@ -205,7 +212,7 @@ public final class PhysicsBody {
 
     /// Rotation in radians, counter-clockwise.
     public var rotation: Float {
-        get { bodyID.map { b2Body_GetRotation($0).angle } ?? storedRotation }
+        get { bodyID.map { b2Body_GetRotation($0).angle } ?? detachedTransform?()?.rotation ?? storedRotation }
         set {
             storedRotation = newValue
             setTransform(position: position, rotation: newValue)

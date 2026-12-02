@@ -118,6 +118,42 @@ extension Action {
                 guard let audio = node as? AudioNode else { return }
                 property.set(start + (value - start) * t, on: audio)
             }
+        case let .impulse(impulse, point):
+            return incremental { node, step in
+                guard impulse != .zero, step != 0 else { return }
+                // The point is in the scene, where the body is.
+                node.physicsBody?.applyImpulse(impulse * step, at: point)
+            }
+        case let .angularImpulse(impulse):
+            return incremental { node, step in
+                guard impulse != 0, step != 0 else { return }
+                node.physicsBody?.applyAngularImpulse(impulse * step)
+            }
+        case let .changeMass(value, relative):
+            // SpriteKit works out the change at the start and adds it a step at a time.
+            return accumulating(from: { node in
+                node.physicsBody.map { relative ? value : value - $0.mass } ?? 0
+            }) { node, delta in
+                guard let body = node.physicsBody else { return }
+                // SpriteKit keeps a body's mass at least a hundred-thousandth.
+                body.mass = max(body.mass + delta, 1e-5)
+            }
+        case let .changeCharge(value, relative):
+            return accumulating(from: { node in
+                node.physicsBody.map { relative ? value : value - $0.charge } ?? 0
+            }) { node, delta in node.physicsBody?.charge += delta }
+        case let .fieldStrength(target, relative: false):
+            return interpolating(from: { ($0 as? FieldNode)?.strength ?? 0 }) { node, start, t in
+                (node as? FieldNode)?.strength = start + (target - start) * t
+            }
+        case let .fieldStrength(factor, relative: true):
+            return scaling(by: factor) { node, ratio in (node as? FieldNode)?.strength *= ratio }
+        case let .fieldFalloff(target, relative: false):
+            return interpolating(from: { ($0 as? FieldNode)?.falloff ?? 0 }) { node, start, t in
+                (node as? FieldNode)?.falloff = start + (target - start) * t
+            }
+        case let .fieldFalloff(factor, relative: true):
+            return scaling(by: factor) { node, ratio in (node as? FieldNode)?.falloff *= ratio }
         case let .fade(by: delta):
             return incremental { node, step in node.alpha += delta * step }
         case let .fadeTo(target):
@@ -219,6 +255,39 @@ extension Action {
                 let progress = Float(t)
                 apply(node, progress - last)
                 last = progress
+            }
+        }
+    }
+
+    /// State working out a change when first run, then adding it a step at a time.
+    @MainActor
+    private func accumulating(
+        from change: @escaping (Node) -> Float,
+        _ apply: @escaping (Node, Float) -> Void
+    ) -> any ActionState {
+        IntervalState(seconds: seconds) { node in
+            let total = change(node)
+            var last: Float = 0
+            return { node, t in
+                let progress = Float(t)
+                let step = progress - last
+                last = progress
+                if step != 0 { apply(node, total * step) }
+            }
+        }
+    }
+
+    /// State growing a value toward `factor` times itself, by the ratio each step adds, so changes
+    /// made meanwhile are scaled too.
+    @MainActor
+    private func scaling(by factor: Float, _ apply: @escaping (Node, Float) -> Void) -> any ActionState {
+        IntervalState(seconds: seconds) { _ in
+            var last: Float = 1
+            return { node, t in
+                let current = 1 + (factor - 1) * Float(t)
+                // Once the value reaches zero no ratio brings it back.
+                if last != 0, current != last { apply(node, current / last) }
+                last = current
             }
         }
     }

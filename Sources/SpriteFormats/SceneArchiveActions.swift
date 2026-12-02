@@ -188,7 +188,8 @@ struct ArchiveActionDecoder {
         }
         if try flag("_isReversed") {
             // Native archives store reversed deltas or reciprocal scale/speed factors in the target fields.
-            guard ["SKMove", "SKRotate", "SKResize", "SKScale", "SKSpeed"].contains(name), try flag("_isRelative") else {
+            guard ["SKMove", "SKRotate", "SKResize", "SKScale", "SKSpeed", "SKStrength", "SKFalloff"].contains(name),
+                  try flag("_isRelative") else {
                 throw SceneArchiveError.unsupported("Reversed action")
             }
         }
@@ -307,6 +308,19 @@ struct ArchiveActionDecoder {
             }
             action = try flag("_isRelative") ? .changeSpeed(by: target, duration: duration)
                 : .changeSpeed(to: target, duration: duration)
+        case "SKStrength":
+            guard try number("_deltastrength") == 0 else {
+                throw SceneArchiveError.unsupported("Partially executed strength action")
+            }
+            let target = try number("_strengthTarget")
+            action = try flag("_isRelative") ? .strength(by: target, duration: duration)
+                : .strength(to: target, duration: duration)
+        case "SKFalloff":
+            guard try number("_deltafalloff") == 0 else {
+                throw SceneArchiveError.unsupported("Partially executed falloff action")
+            }
+            // SpriteKit's falloff actions leave the falloff as it is, so an archived one only takes time.
+            action = .wait(for: duration)
         case "SKRunAction":
             guard seconds == 0, try flag("_runOnSubSprite"), try !flag("_waitForKeyedAction"),
                   try graph.isNull(fields["_actionKey"]) else {
