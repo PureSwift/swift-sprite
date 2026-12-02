@@ -188,4 +188,48 @@ import SpriteCore
         let xs = frame(of: shape).vertices.map(\.position.x)
         #expect(xs.max() == 52 && xs.min() == 48)
     }
+
+    @Test func strokeTexturesRepeatAlongThePathAsSpriteKitsDo() {
+        // A 32 by 16 texture makes tiles twice the line width long.
+        let texture = Texture(id: TextureID(rawValue: 5), textureSize: [32, 16])
+        var path = Path()
+        path.move(to: [-25, 0])
+        path.addLine(to: [25, 0])
+        let shape = ShapeNode(path: path)
+        shape.lineWidth = 10
+        shape.strokeTexture = texture
+        shape.isAntialiased = false
+        let frame = frame(of: shape)
+        #expect(frame.batches.allSatisfy { $0.texture == texture.id })
+        // Frames run y down: the stroke's right side, y 55 here, is the bottom of the texture.
+        for vertex in frame.vertices {
+            var u = (vertex.position.x - 25) / 20
+            u -= u.rounded(.down)
+            let v = (vertex.position.y - 45) / 10
+            #expect(abs(vertex.texCoord.x - u) < 1e-4 || abs(vertex.texCoord.x - 1) < 1e-4)
+            #expect(abs(vertex.texCoord.y - v) < 1e-4)
+        }
+        // Split where tiles meet: 50 points of 20-point tiles is three pieces.
+        let edges = Set(frame.vertices.map(\.position.x))
+        #expect(edges.isSuperset(of: [25, 45, 65, 75]))
+    }
+
+    @Test func antialiasedStrokeTexturesFadeWithTheTexturesCorner() {
+        let texture = Texture(id: TextureID(rawValue: 5), textureSize: [16, 16])
+        var path = Path()
+        path.move(to: [-25, 0])
+        path.addLine(to: [25, 0])
+        let shape = ShapeNode(path: path)
+        shape.lineWidth = 10
+        shape.strokeTexture = texture
+        let frame = frame(of: shape)
+        // The whole part spans the texture; the fading parts sample its lower left corner.
+        let fading = frame.vertices.filter { $0.color.alpha < 1 }
+        #expect(!fading.isEmpty && fading.allSatisfy { $0.texCoord == [0, 1] })
+        // The whole part's left edge, 0.8 points inside the line's, is the top of the texture;
+        // the fading strips start there too, at the corner.
+        let edge = frame.vertices.filter { abs($0.position.y - 45.8) < 1e-4 }
+        #expect(edge.contains { abs($0.texCoord.y) < 1e-4 })
+        #expect(edge.allSatisfy { abs($0.texCoord.y) < 1e-4 || $0.texCoord == [0, 1] })
+    }
 }
