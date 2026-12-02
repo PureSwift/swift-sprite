@@ -167,7 +167,7 @@ extension Action {
             return scaling(by: factor) { node, ratio in (node as? FieldNode)?.falloff *= ratio }
         case let .fade(by: delta):
             return incremental { node, step in node.alpha += delta * step }
-        case let .fadeTo(target):
+        case let .fadeTo(target, _):
             return interpolating(from: { $0.alpha }) { node, start, t in
                 node.alpha = start + (target - start) * t
             }
@@ -223,6 +223,14 @@ extension Action {
             return IntervalState(seconds: seconds) { _ in { _, _ in } }
         case let .run(block):
             return instant(block)
+        case let .runOn(action, path, every, key):
+            return instant { node in
+                if every {
+                    for target in node.nodes(matching: path) { target.run(action, withKey: key) }
+                } else {
+                    node.childNode(withName: path)?.run(action)
+                }
+            }
         case let .custom(block):
             let seconds = seconds
             return IntervalState(seconds: seconds) { _ in
