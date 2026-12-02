@@ -279,34 +279,45 @@ public struct Path: Equatable, Sendable {
     }
 
     /// Triangles covering the outline of every subpath, three corners each, with each corner's
-    /// coverage: whole out to `inner` from the path, fading to nothing at `outer`. Butt and
-    /// square ends are cut off sharply; round caps and the outsides of joins fade as the sides
-    /// do. Pieces overlap on the inside of corners, as in ``strokePolygons(lineWidth:cap:join:miterLimit:tolerance:)``.
+    /// coverage: whole out to `inner` from the path, fading to nothing at `outer`. With `outer`
+    /// equal to `inner`, nothing fades. Butt and square ends are cut off sharply; round caps and
+    /// the outsides of joins fade as the sides do. Pieces overlap on the inside of corners, as in
+    /// ``strokePolygons(lineWidth:cap:join:miterLimit:tolerance:)``.
+    ///
+    /// Each corner also has stroke coordinates, as SpriteKit lays a stroke texture along a path,
+    /// measured from it: x is the distance along the path from its start, and y runs across the
+    /// whole part of the stroke from 0 on its right to 1 on its left. Caps carry on the ends'
+    /// coordinates, and joins take the corner's distance, with y one half at the corner and 0 or 1
+    /// at the outside. The fading parts are all at zero.
     public func fadingStrokeTriangles(lineWidth: Float, inner: Float, outer: Float, cap: LineCap = .butt,
-                                      join: LineJoin = .bevel, miterLimit: Float = 10,
-                                      tolerance: Float = 0.25) -> (positions: [Vector2], coverage: [Float]) {
+                                      join: LineJoin = .bevel, miterLimit: Float = 10, tolerance: Float = 0.25)
+        -> (positions: [Vector2], coverage: [Float], strokeCoordinates: [Vector2]) {
         var positions: [Vector2] = []
         var coverage: [Float] = []
-        guard lineWidth > 0, outer > inner, inner >= 0 else { return (positions, coverage) }
+        var coordinates: [Vector2] = []
+        guard lineWidth > 0, outer >= inner, inner >= 0 else { return (positions, coverage, coordinates) }
         let half = lineWidth / 2
-        func triangle(_ a: Vector2, _ b: Vector2, _ c: Vector2, _ ca: Float, _ cb: Float, _ cc: Float) {
+        func triangle(_ a: Vector2, _ b: Vector2, _ c: Vector2, _ ca: Float, _ cb: Float, _ cc: Float,
+                      _ coordinate: (Vector2) -> Vector2) {
             positions += [a, b, c]
             coverage += [ca, cb, cc]
+            coordinates += [coordinate(a), coordinate(b), coordinate(c)]
         }
         /// A strip from an outline at `inner`, whole, to the same outline at `outer`, clear.
         func fade(_ innerPoints: [Vector2], _ outerPoints: [Vector2]) {
+            guard outer > inner else { return }
             for index in 0 ..< innerPoints.count - 1 {
                 let a = innerPoints[index], b = innerPoints[index + 1]
                 let c = outerPoints[index + 1], d = outerPoints[index]
-                triangle(a, b, c, 1, 1, 0)
-                triangle(a, c, d, 1, 0, 0)
+                triangle(a, b, c, 1, 1, 0) { _ in .zero }
+                triangle(a, c, d, 1, 0, 0) { _ in .zero }
             }
         }
         /// The whole part of a wedge or cap: a fan from `center` out to an outline at `inner`.
-        func fan(_ center: Vector2, _ points: [Vector2]) {
+        func fan(_ center: Vector2, _ points: [Vector2], _ coordinate: (Vector2) -> Vector2) {
             guard inner > 0 else { return }
             for index in 0 ..< points.count - 1 {
-                triangle(center, points[index], points[index + 1], 1, 1, 1)
+                triangle(center, points[index], points[index + 1], 1, 1, 1, coordinate)
             }
         }
         /// Unit directions around an arc, turning counterclockwise from one to the other.
@@ -319,6 +330,15 @@ public struct Path: Equatable, Sendable {
             return (0 ... steps).map { step in
                 let angle = first + sweep * Float(step) / Float(steps)
                 return Vector2(cosf(angle), sinf(angle))
+            }
+        }
+        /// Stroke coordinates laid along a segment from `origin`, `distance` along the path.
+        func along(_ origin: Vector2, _ direction: Vector2, _ distance: Float) -> (Vector2) -> Vector2 {
+            let normal = Vector2(-direction.y, direction.x)
+            return { point in
+                let offset = point - origin
+                return Vector2(distance + (offset * direction).sum(),
+                               inner > 0 ? ((offset * normal).sum() + inner) / (2 * inner) : 0.5)
             }
         }
         for subpath in flattened(tolerance: tolerance) {
@@ -336,31 +356,41 @@ public struct Path: Equatable, Sendable {
             func leftNormal(_ direction: Vector2) -> Vector2 {
                 Vector2(-direction.y, direction.x)
             }
+            // How far along the path each point is.
+            var distances: [Float] = [0]
+            for segment in 0 ..< segmentCount {
+                let delta = points[(segment + 1) % count] - points[segment]
+                distances.append(distances[segment] + (delta * delta).sum().squareRoot())
+            }
 
             for segment in 0 ..< segmentCount {
                 var a = points[segment], b = points[(segment + 1) % count]
-                let along = direction(segment)
+                let direction = direction(segment)
+                let coordinate = along(points[segment], direction, distances[segment])
                 if !closed, cap == .square {
-                    if segment == 0 { a -= along * half }
-                    if segment == segmentCount - 1 { b += along * half }
+                    if segment == 0 { a -= direction * half }
+                    if segment == segmentCount - 1 { b += direction * half }
                 }
-                let n = leftNormal(along)
+                let n = leftNormal(direction)
                 if inner > 0 {
-                    triangle(a + n * inner, b + n * inner, b - n * inner, 1, 1, 1)
-                    triangle(a + n * inner, b - n * inner, a - n * inner, 1, 1, 1)
+                    triangle(a + n * inner, b + n * inner, b - n * inner, 1, 1, 1, coordinate)
+                    triangle(a + n * inner, b - n * inner, a - n * inner, 1, 1, 1, coordinate)
                 }
-                for side in [n, -n] {
-                    triangle(a + side * inner, b + side * inner, b + side * outer, 1, 1, 0)
-                    triangle(a + side * inner, b + side * outer, a + side * outer, 1, 0, 0)
+                if outer > inner {
+                    for side in [n, -n] {
+                        triangle(a + side * inner, b + side * inner, b + side * outer, 1, 1, 0) { _ in .zero }
+                        triangle(a + side * inner, b + side * outer, a + side * outer, 1, 0, 0) { _ in .zero }
+                    }
                 }
             }
             if !closed, cap == .round {
-                let ends = [(points[0], leftNormal(direction(0))),
-                            (points[count - 1], -leftNormal(direction(segmentCount - 1)))]
-                for (center, normal) in ends {
+                let ends = [(points[0], leftNormal(direction(0)), along(points[0], direction(0), 0)),
+                            (points[count - 1], -leftNormal(direction(segmentCount - 1)),
+                             along(points[count - 1], direction(segmentCount - 1), distances[segmentCount]))]
+                for (center, normal, coordinate) in ends {
                     let directions = arc(from: normal, to: -normal)
                     let innerPoints = directions.map { center + $0 * inner }
-                    fan(center, innerPoints)
+                    fan(center, innerPoints, coordinate)
                     fade(innerPoints, directions.map { center + $0 * outer })
                 }
             }
@@ -385,11 +415,14 @@ public struct Path: Equatable, Sendable {
                     outerPoints = Self.joinOutline(at: p, from: from, to: to, before: before, after: after,
                         radius: outer, halfWidth: half, limit: limit)
                 }
-                fan(p, innerPoints)
+                // A closing corner takes the whole length of the path.
+                let distance = vertex == 0 ? distances[segmentCount] : distances[vertex]
+                let outside: Float = side > 0 ? 1 : 0
+                fan(p, innerPoints) { Vector2(distance, $0 == p ? 0.5 : outside) }
                 fade(innerPoints, outerPoints)
             }
         }
-        return (positions, coverage)
+        return (positions, coverage, coordinates)
     }
 
     /// The outside edge of a bevel or miter join at `corner`, from the side `radius` out along the
