@@ -100,6 +100,7 @@ def main():
         check('shape nodes', scene_options(fixtures / 'Shapes/shapes.sks'))
         check('attributed labels', scene_options(fixtures / 'Labels/attributed.sks'))
         check('tile layouts', scene_options(fixtures / 'Tiles/layouts.sks'))
+        check('emitter colors', scene_options(fixtures / 'Emitters/colors.sks'))
         check('user data', scene_options(fixtures / 'UserData/userdata.sks'),
               message='userData entry when (NSDate) is not imported.')
         # The atlas beside the fixtures is found without --atlas, and image data needs no file.

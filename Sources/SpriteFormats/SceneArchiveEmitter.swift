@@ -14,16 +14,15 @@ struct ArchiveEmitter: Sendable {
     let colorSequence: KeyframeSequence<Color>?
     let alphaSequence: KeyframeSequence<Float>?
     let scaleSequence: KeyframeSequence<Float>?
+    let blendSequence: KeyframeSequence<Float>?
 
     init(_ fields: [String: PropertyValue], graph: KeyedArchive) throws {
-        for key in ["_particleAction", "_particleColorBlendFactorSequence",
-                    "_particleRotationSequence", "_particleSpeedSequence", "_fieldInfluenceSequence"] {
+        for key in ["_particleAction", "_particleRotationSequence", "_particleSpeedSequence", "_fieldInfluenceSequence"] {
             guard try graph.isNull(fields[key]) else { throw SceneArchiveError.unsupported("Emitter \(key)") }
         }
-        for key in ["_startColorVarianceR", "_startColorVarianceG", "_startColorVarianceB", "_startColorVarianceA",
-                    "_colorSpeedR", "_colorSpeedG", "_colorSpeedB", "_colorSpeedA",
-                    "_colorBlendSpeed", "_startZPositionVariance", "_zPositionSpeed", "_emissionDistance",
-                    "_emissionDistanceRange", "_fieldBitMask"] {
+        // As measured, SpriteKit draws every particle at the emitter's particle Z, so Z ranges
+        // and speeds (_startZPositionVariance, _zPositionSpeed) change nothing and are ignored.
+        for key in ["_emissionDistance", "_emissionDistanceRange", "_fieldBitMask"] {
             guard try graph.number(fields[key], default: 0) == 0 else {
                 throw SceneArchiveError.unsupported("Emitter \(key)")
             }
@@ -33,7 +32,9 @@ struct ArchiveEmitter: Sendable {
             "_startRotation": 0, "_startRotationVariance": 0, "_rotationSpeed": 0,
             "_startOpacity": 1, "_startOpacityVariance": 0, "_opacitySpeed": 0,
             "_startScale": 1, "_startScaleVariance": 0, "_scaleSpeed": 0,
-            "_startZPosition": 0, "_startColorMix": 0, "_startColorBlendVariance": 0]
+            "_startZPosition": 0, "_startColorMix": 0, "_startColorBlendVariance": 0, "_colorBlendSpeed": 0,
+            "_startColorVarianceR": 0, "_startColorVarianceG": 0, "_startColorVarianceB": 0, "_startColorVarianceA": 0,
+            "_colorSpeedR": 0, "_colorSpeedG": 0, "_colorSpeedB": 0, "_colorSpeedA": 0]
         var numbers: [String: Float] = [:]
         for (key, fallback) in defaults {
             let value = try graph.number(fields[key], default: fallback)
@@ -65,6 +66,7 @@ struct ArchiveEmitter: Sendable {
         colorSequence = try Self.sequence(fields["_particleColorSequence"], graph: graph) { try Self.archivedColor($0, graph: graph) }
         alphaSequence = try Self.sequence(fields["_particleAlphaSequence"], graph: graph)
         scaleSequence = try Self.sequence(fields["_particleScaleSequence"], graph: graph)
+        blendSequence = try Self.sequence(fields["_particleColorBlendFactorSequence"], graph: graph)
     }
 
     @MainActor func makeEmitter(texture: Texture?) -> ParticleEmitter {
@@ -82,6 +84,7 @@ struct ArchiveEmitter: Sendable {
         emitter.particleColorSequence = colorSequence
         emitter.particleAlphaSequence = alphaSequence
         emitter.particleScaleSequence = scaleSequence
+        emitter.particleColorBlendFactorSequence = blendSequence
         let properties: [(String, ReferenceWritableKeyPath<ParticleEmitter, Float>)] = [
             ("_birthrate", \.particleBirthRate), ("_lifetime", \.particleLifetime),
             ("_lifetimeVariance", \.particleLifetimeRange), ("_emissionAngle", \.emissionAngle),
@@ -92,7 +95,12 @@ struct ArchiveEmitter: Sendable {
             ("_opacitySpeed", \.particleAlphaSpeed), ("_startScale", \.particleScale),
             ("_startScaleVariance", \.particleScaleRange), ("_scaleSpeed", \.particleScaleSpeed),
             ("_startColorBlendVariance", \.particleColorBlendFactorRange),
-            ("_startZPosition", \.particleZPosition), ("_startColorMix", \.particleColorBlendFactor)]
+            ("_startZPosition", \.particleZPosition), ("_startColorMix", \.particleColorBlendFactor),
+            ("_colorBlendSpeed", \.particleColorBlendFactorSpeed),
+            ("_startColorVarianceR", \.particleColorRedRange), ("_startColorVarianceG", \.particleColorGreenRange),
+            ("_startColorVarianceB", \.particleColorBlueRange), ("_startColorVarianceA", \.particleColorAlphaRange),
+            ("_colorSpeedR", \.particleColorRedSpeed), ("_colorSpeedG", \.particleColorGreenSpeed),
+            ("_colorSpeedB", \.particleColorBlueSpeed), ("_colorSpeedA", \.particleColorAlphaSpeed)]
         for (key, path) in properties {
             if let value = values[key] { emitter[keyPath: path] = value }
         }

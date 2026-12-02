@@ -842,8 +842,18 @@ Starting color-blend variance is supported: each particle samples the base facto
 plus a random offset within half the range, then clamps it to `0...1`. The sampled
 factor stays fixed for its lifetime; changes to the emitter affect future particles.
 
-Per-channel color ranges/speeds, color-blend speeds/sequences, particle
-actions, speed/rotation keyframes, fields, emission distance, and Z ranges/speeds are
+Per-channel color ranges and speeds, color-blend speeds and keyframe sequences are
+supported as SpriteKit measures them. Each starting channel, alpha included, is the
+base plus a random offset within half its range, clamped to `0...1`; speeds then move
+the color and blend factor each second without clamping. A color or blend keyframe
+sequence overrides the matching speeds and ranges. When drawn, the tint is white mixed
+toward the particle color by the blend factor (clamped to `0...1`), and the alpha is
+clamped. As in SpriteKit, the premultiplied channels are truncated to a byte and wrap
+past it, so a channel of 0.3 draws as 76/255 and a red pushed past 1 wraps to dark.
+Particle Z ranges and speeds change nothing in SpriteKit, which draws every particle
+at the emitter's particle Z, so they're read and ignored.
+
+Particle actions, speed/rotation keyframes, fields, and emission distance are
 currently unsupported. Imported emitters start with no live particles and retain the
 engine's 10,000-live-particle cap; simulation is not intended to reproduce SpriteKit's
 random particle stream exactly.
@@ -1014,10 +1024,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 70 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 71 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, tile layouts, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, tile layouts, emitter colors, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.
