@@ -36,6 +36,12 @@ open class Scene: Node {
     /// Ignored when a ``camera`` is set.
     public var anchorPoint: Vector2 = .zero
 
+    /// The scene's rectangle, placed by its ``anchorPoint`` as SpriteKit places a scene's
+    /// frame.
+    open override var localBounds: Rect? {
+        Rect(origin: -anchorPoint * size, size: size)
+    }
+
     /// Camera defining the visible region; typically also a child of the scene.
     public var camera: Camera?
 
