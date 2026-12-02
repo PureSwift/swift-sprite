@@ -200,7 +200,24 @@ How closely this matches SpriteKit:
 - Noise and turbulence use this engine's own smooth noise, at the strength measured from
   SpriteKit, so they can't match its exact pushes.
 - SpriteKit's vortex does nothing below a mass-dependent strength; this engine always pushes.
-- Fields don't act on particles.
+
+Fields push the particles of emitters whose `fieldBitMask` shares a category with them. As in
+SpriteKit, an emitter's mask is empty by default, so its particles feel no fields until it's set.
+As measured from SpriteKit:
+- A field pushes a particle as it would a body with a mass and a charge of 1, whatever the
+  particle's scale: linear gravity of strength 1 accelerates it 150 points a second squared.
+- Distances and regions use the particle's position in the scene.
+- The push is added to the particle's velocity in the space it lives in (the emitter's, or its
+  `targetNode`'s) without turning or scaling it into that space, so a rotated or scaled emitter
+  turns or scales its particles' pushes.
+- While the mask is set, the emitter's own acceleration is ignored, even with no field nearby.
+- Velocity fields and exclusive fields don't act on particles, and an exclusive field keeps no
+  other field from acting on them.
+- The physics world's gravity and speed don't affect particles.
+
+Each field's push on a particle in the tests is within 2 points of SpriteKit's after a second
+(3 for the electric field and 4 for the magnetic one, whose pushes change as the particle
+moves). Noise and turbulence push particles with this engine's own noise, as they do bodies.
 
 ### Lights
 
@@ -891,7 +908,8 @@ SpriteKit doesn't run particle actions: as measured in a running `SKView`, a par
 movement, rotation, scale, alpha, color, size and texture stay as the emitter set them, whatever
 the action. An archived particle action is left out and noted in `diagnostics`.
 
-Speed/rotation keyframes, fields, and emission distance are currently unsupported. Imported emitters start with no live particles and retain the
+Emitter field categories (`_fieldBitMask`) are restored. Speed/rotation keyframes and emission
+distance are currently unsupported. Imported emitters start with no live particles and retain the
 engine's 10,000-live-particle cap; simulation is not intended to reproduce SpriteKit's
 random particle stream exactly.
 
@@ -1061,10 +1079,10 @@ without loading audio files.
 
 The script uses SDL's dummy video driver and software renderer, requires clean exits
 and completed frames for successful loads, and treats timeouts as failures. With SDL's dummy
-audio driver, its 72 checks cover custom classes, references, effect nodes, lit and shaded sprites
+audio driver, its 73 checks cover custom classes, references, effect nodes, lit and shaded sprites
 without shaders, sound actions and audio nodes
 (played, missing and muted), video nodes (shown and missing), screenshots, screen blending, source/compiled atlases,
-asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, tile layouts, emitter colors, follow paths, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
+asset catalogs and tile sets in parent folders, label fonts in the project or missing, attributed labels, user data, tile layouts, emitter colors, emitter fields, follow paths, physics and field fixtures, warped sprites, shape nodes, filters without shaders,
 and invalid options or resources. Temporary derived archives stay outside the repository.
 The `Viewer smoke tests` workflow builds the viewer, runs the full Swift test suite,
 and runs these checks on pushes and pull requests.
