@@ -1,4 +1,4 @@
-module CFFmpeg [system] {
+module CSpriteFFmpeg [system] {
     header "shim.h"
     link "avformat"
     link "avcodec"
