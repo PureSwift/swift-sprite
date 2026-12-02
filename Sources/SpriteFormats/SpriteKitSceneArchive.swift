@@ -437,6 +437,9 @@ public struct SpriteKitSceneArchive: Sendable {
             }
             if className == "SKEmitterNode" {
                 record.emitter = try ArchiveEmitter(fields, graph: graph)
+                if let action = fields["_particleAction"], try !graph.isNull(action) {
+                    diagnostics.append("Object \(id): particle action is not run, as SpriteKit doesn't run particle actions.")
+                }
                 if try !graph.isNull(fields["_target"]) {
                     record.target = try graph.reference(fields["_target"], field: "_target")
                 }
