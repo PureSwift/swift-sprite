@@ -790,4 +790,21 @@ import SpriteGraph
         #expect(near(ell.position, [280, 280]) && !ell.hasActions)
         #expect(orbit.hasActions)
     }
+
+    @MainActor @Test(arguments: ["sks", "xml"])
+    func restoresFieldActions(format: String) throws {
+        let archive = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("SceneArchives/field-actions." + format)))
+        let scene = try #require(archive.makeNode() as? Scene)
+        #expect(archive.diagnostics.isEmpty)
+        let fields = try ["gravity", "pull", "push"].map { try #require(scene.childNode(withName: $0) as? FieldNode) }
+        // SpriteKit's strengths and falloffs each half second, stepping at 120 Hz: a rise from nothing,
+        // an eased swell to four times and back to a quarter, and a push halved at once by a reversed
+        // change, its falloff left as it was.
+        let measured: [[Float]] = [[0.75, 2.5, 1], [1.5, 4, 1], [2.25, 2.5, 1], [3, 1, 1], [3, 2.5, 1], [3, 4, 1]]
+        for expected in measured {
+            for _ in 0 ..< 60 { scene.advance(by: .seconds(1.0 / 120)) }
+            #expect(zip(fields.map(\.strength), expected).allSatisfy { abs($0 - $1) < 0.001 })
+            #expect(fields.map(\.falloff) == [0, 2, 0])
+        }
+    }
 }
