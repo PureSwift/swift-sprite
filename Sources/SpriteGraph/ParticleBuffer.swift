@@ -21,6 +21,10 @@ struct ParticleBuffer {
     var alpha: [Float] = []
     var alphaSpeed: [Float] = []
     var colorBlendFactor: [Float] = []
+    var colorBlendFactorSpeed: [Float] = []
+    /// Starting color and its change per second, channel by channel.
+    var color: [Color] = []
+    var colorSpeed: [Color] = []
 
     var count: Int {
         position.count
@@ -38,6 +42,9 @@ struct ParticleBuffer {
         alpha.reserveCapacity(capacity)
         alphaSpeed.reserveCapacity(capacity)
         colorBlendFactor.reserveCapacity(capacity)
+        colorBlendFactorSpeed.reserveCapacity(capacity)
+        color.reserveCapacity(capacity)
+        colorSpeed.reserveCapacity(capacity)
     }
 
     mutating func append(
@@ -51,7 +58,10 @@ struct ParticleBuffer {
         scaleSpeed: Float,
         alpha: Float,
         alphaSpeed: Float,
-        colorBlendFactor: Float
+        colorBlendFactor: Float,
+        colorBlendFactorSpeed: Float = 0,
+        color: Color = .white,
+        colorSpeed: Color = Color(red: 0, green: 0, blue: 0, alpha: 0)
     ) {
         self.position.append(position)
         self.velocity.append(velocity)
@@ -64,6 +74,9 @@ struct ParticleBuffer {
         self.alpha.append(alpha)
         self.alphaSpeed.append(alphaSpeed)
         self.colorBlendFactor.append(colorBlendFactor)
+        self.colorBlendFactorSpeed.append(colorBlendFactorSpeed)
+        self.color.append(color)
+        self.colorSpeed.append(colorSpeed)
     }
 
     /// Removes a particle by moving the last particle into its slot.
@@ -79,6 +92,9 @@ struct ParticleBuffer {
         alpha.swapAt(index, alpha.count - 1); alpha.removeLast()
         alphaSpeed.swapAt(index, alphaSpeed.count - 1); alphaSpeed.removeLast()
         colorBlendFactor.swapAt(index, colorBlendFactor.count - 1); colorBlendFactor.removeLast()
+        colorBlendFactorSpeed.swapAt(index, colorBlendFactorSpeed.count - 1); colorBlendFactorSpeed.removeLast()
+        color.swapAt(index, color.count - 1); color.removeLast()
+        colorSpeed.swapAt(index, colorSpeed.count - 1); colorSpeed.removeLast()
     }
 
     mutating func removeAll() {
@@ -99,6 +115,10 @@ struct ParticleBuffer {
             rotation[i] += rotationSpeed[i] * dt
             scale[i] += scaleSpeed[i] * dt
             alpha[i] += alphaSpeed[i] * dt
+            colorBlendFactor[i] += colorBlendFactorSpeed[i] * dt
+            let change = colorSpeed[i]
+            color[i] = Color(red: color[i].red + change.red * dt, green: color[i].green + change.green * dt,
+                             blue: color[i].blue + change.blue * dt, alpha: color[i].alpha + change.alpha * dt)
             i += 1
         }
     }
