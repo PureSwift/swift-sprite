@@ -55,7 +55,7 @@ public struct Action: Sendable {
         case scaleTo(x: Float?, y: Float?)
         case scaleToSize(Vector2)
         case fade(by: Float)
-        case fadeTo(Float)
+        case fadeTo(Float, fadesInOrOut: Bool)
         case changeSpeed(Float, relative: Bool)
         case resize(width: Float?, height: Float?)
         case resizeBy(Vector2)
@@ -66,6 +66,7 @@ public struct Action: Sendable {
         case hide(Bool)
         case wait
         case run(Block)
+        case runOn(Action, path: String, every: Bool, key: String?)
         case custom(CustomBlock)
         case removeFromParent
         case audio(AudioControl)
@@ -127,6 +128,64 @@ public extension Action {
         var copy = self
         copy.speed = max(speed, 0)
         return copy
+    }
+
+    /// The action that undoes this one, as SpriteKit's `reversed()` makes it.
+    ///
+    /// As measured from SpriteKit:
+    /// - Moving, turning, scaling and resizing by an amount go back by it, a scale by its
+    ///   reciprocal, keeping the timing mode and speed. Following a path goes back along it,
+    ///   from wherever the node is when it's an offset.
+    /// - Actions to a value do nothing for their duration, and a change of speed or field
+    ///   strength to a value does nothing at once.
+    /// - Fading in and out swap, fading to an alpha fades to it, and fading by an amount fades
+    ///   back by it, at once. Changing speed, field strength or falloff by a factor changes it by
+    ///   the reciprocal at once, and a factor of 0 stays 0.
+    /// - Colorizing heads for the opposite of each of its color's channels and blend factor.
+    /// - A texture animation plays its frames backwards. Hiding and unhiding swap.
+    /// - A sequence runs its actions reversed in reverse order, and a group and a repeat run
+    ///   theirs reversed; each starts again with linear timing and a speed of 1.
+    /// - Running an action on other nodes runs it reversed.
+    /// - Warps, reaching, physics and audio actions, textures, waits, blocks, custom actions and
+    ///   removal are unchanged.
+    func reversed() -> Action {
+        func with(_ kind: Kind, seconds: Double? = nil) -> Action {
+            var copy = Action(kind, seconds: seconds ?? self.seconds)
+            copy.timingMode = timingMode
+            copy.speed = speed
+            return copy
+        }
+        func reciprocal(_ value: Float) -> Float { value == 0 ? 0 : 1 / value }
+        switch kind {
+        case let .move(by: delta): return with(.move(by: -delta))
+        case let .follow(path, asOffset, orientToPath):
+            return with(.follow(path.reversed(asOffset: asOffset), asOffset: asOffset, orientToPath: orientToPath))
+        case let .rotate(by: radians): return with(.rotate(by: -radians))
+        case let .scale(by: factor): return with(.scale(by: Vector2(reciprocal(factor.x), reciprocal(factor.y))))
+        case let .resizeBy(delta): return with(.resizeBy(-delta))
+        case .moveTo, .rotateTo, .scaleTo, .scaleToSize, .resize: return with(.wait)
+        case let .fade(by: delta): return with(.fade(by: -delta), seconds: 0)
+        case let .fadeTo(alpha, fadesInOrOut):
+            return with(.fadeTo(fadesInOrOut ? 1 - alpha : alpha, fadesInOrOut: fadesInOrOut), seconds: 0)
+        case let .changeSpeed(factor, relative: true): return with(.changeSpeed(reciprocal(factor), relative: true), seconds: 0)
+        case let .fieldStrength(factor, relative: true): return with(.fieldStrength(reciprocal(factor), relative: true), seconds: 0)
+        case let .fieldFalloff(factor, relative: true): return with(.fieldFalloff(reciprocal(factor), relative: true), seconds: 0)
+        case .changeSpeed(_, relative: false), .fieldStrength(_, relative: false), .fieldFalloff(_, relative: false):
+            return with(.wait, seconds: 0)
+        case let .colorize(color, blendFactor):
+            let opposite = color.map { Color(red: 1 - $0.red, green: 1 - $0.green, blue: 1 - $0.blue, alpha: 1 - $0.alpha) }
+            return with(.colorize(opposite, blendFactor: 1 - blendFactor))
+        case let .animate(textures, resize, restore): return with(.animate(textures.reversed(), resize: resize, restore: restore))
+        case let .hide(hidden): return with(.hide(!hidden))
+        case let .runOn(action, path, every, key): return with(.runOn(action.reversed(), path: path, every: every, key: key))
+        case let .sequence(actions): return .sequence(actions.reversed().map { $0.reversed() })
+        case let .group(actions): return .group(actions.map { $0.reversed() })
+        case let .repeat(action, count):
+            return count.map { .repeat(action.reversed(), count: $0) } ?? .repeatForever(action.reversed())
+        case .reach, .setTexture, .warp, .wait, .run, .custom, .removeFromParent, .audio, .audioProperty,
+             .impulse, .angularImpulse, .changeMass, .changeCharge:
+            return self
+        }
     }
 }
 
@@ -343,12 +402,14 @@ public extension Action {
 
 public extension Action {
 
+    /// Fades to fully opaque. Unlike fading to an alpha of 1, it reverses into ``fadeOut(duration:)``.
     static func fadeIn(duration: Duration) -> Action {
-        fadeAlpha(to: 1, duration: duration)
+        Action(.fadeTo(1, fadesInOrOut: true), duration: duration)
     }
 
+    /// Fades to fully transparent. Unlike fading to an alpha of 0, it reverses into ``fadeIn(duration:)``.
     static func fadeOut(duration: Duration) -> Action {
-        fadeAlpha(to: 0, duration: duration)
+        Action(.fadeTo(0, fadesInOrOut: true), duration: duration)
     }
 
     static func fadeAlpha(by delta: Float, duration: Duration) -> Action {
@@ -356,7 +417,7 @@ public extension Action {
     }
 
     static func fadeAlpha(to alpha: Float, duration: Duration) -> Action {
-        Action(.fadeTo(alpha), duration: duration)
+        Action(.fadeTo(alpha, fadesInOrOut: false), duration: duration)
     }
 
     static var hide: Action {
@@ -468,11 +529,10 @@ public extension Action {
     /// Within a path, `//` searches descendants of the preceding matches.
     /// `*` matches zero or more characters in a name, including unnamed nodes for `*`. Bracket sets and ranges match one character.
     /// Lookup happens at playback time. A missing child is a no-op.
-    /// This action completes immediately without waiting for the child's action.
+    /// This action completes immediately without waiting for the child's action. Reversed, it runs
+    /// the child's action reversed, as SpriteKit's does.
     static func run(_ action: Action, onChildWithName name: String) -> Action {
-        .run { node in
-            node.childNode(withName: name)?.run(action)
-        }
+        Action(.runOn(action, path: name, every: false, key: nil), seconds: 0)
     }
 
     /// Starts independent playback on every node matching the path at dispatch time.
@@ -484,12 +544,9 @@ public extension Action {
 
     /// Dispatches with a per-recipient key, replacing any action under that key.
     /// Other keys are unaffected. Pass nil to append unkeyed playback.
+    /// Reversed, it runs the action reversed, as running on a child does.
     static func run(_ action: Action, onNodesMatching path: String, withKey key: String?) -> Action {
-        .run { node in
-            for target in node.nodes(matching: path) {
-                target.run(action, withKey: key)
-            }
-        }
+        Action(.runOn(action, path: path, every: true, key: key), seconds: 0)
     }
 
     /// Cancels the keyed action on every path match at playback time.
@@ -598,6 +655,18 @@ struct FollowPath: Sendable {
     let distances: [Float]
 
     var length: Float { distances.last ?? 0 }
+
+    /// The path backwards. As an offset, it's moved to start at the origin, as SpriteKit's reversed
+    /// path is, so a node retraces its steps from wherever it is.
+    func reversed(asOffset: Bool) -> FollowPath {
+        let end = asOffset ? points.last ?? .zero : .zero
+        return FollowPath(points: points.reversed().map { $0 - end }, distances: distances.reversed().map { length - $0 })
+    }
+
+    private init(points: [Vector2], distances: [Float]) {
+        self.points = points
+        self.distances = distances
+    }
 
     init(_ path: Path) {
         var points: [Vector2] = []
