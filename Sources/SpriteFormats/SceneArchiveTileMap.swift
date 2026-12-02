@@ -5,10 +5,16 @@ import SpriteGraph
 /// A SpriteKit tile set's baked definitions, usable with named tile-map references.
 public struct SpriteKitTileSetArchive: Sendable {
     public let name: String?
+    /// How maps using the set arrange their cells.
+    public let layout: TileMap.Layout
     struct Definition: Sendable {
         let textures: [ArchiveTexture]
         let timePerFrame: Double
         let size: Vector2
+        /// Counterclockwise quarter turns of the texture, then its mirroring.
+        let quarterTurns: Int
+        let flipHorizontally: Bool
+        let flipVertically: Bool
     }
     let definitions: [Definition]
     let groups: [Set<Int>]
@@ -27,8 +33,13 @@ public struct SpriteKitTileSetArchive: Sendable {
 
     init(_ value: PropertyValue, graph: KeyedArchive) throws {
         let fields = try graph.dictionary(value)
-        guard try graph.className(fields) == "SKTileSet", try graph.number(fields["_type"], default: -1) == 0 else {
-            throw SceneArchiveError.unsupported("Only grid tile sets are supported")
+        guard try graph.className(fields) == "SKTileSet" else { throw SceneArchiveError.unsupported("Tile set class") }
+        switch try graph.number(fields["_type"], default: 0) {
+        case 0: layout = .grid
+        case 1: layout = .isometric
+        case 2: layout = .hexagonalFlat
+        case 3: layout = .hexagonalPointy
+        default: throw SceneArchiveError.unsupported("Tile set type")
         }
         name = try graph.string(fields["_name"])
         let groupValues = try graph.array(fields["_groups"])
@@ -62,10 +73,15 @@ public struct SpriteKitTileSetArchive: Sendable {
                     }
                     budget -= textures.count
                     guard budget >= 0 else { throw SceneArchiveError.invalid("Excessive tile animation frames") }
-                    guard try graph.array(definition["_normals"]).isEmpty,
-                          try graph.number(definition["_orientation"], default: 0) == 0 else {
-                        throw SceneArchiveError.unsupported("Oriented or normal-mapped tile definition")
+                    guard try graph.array(definition["_normals"]).isEmpty else {
+                        throw SceneArchiveError.unsupported("Normal-mapped tile definition")
                     }
+                    // Quarter turns in the low bits, then vertical (4) and horizontal (8) flips.
+                    let orientation = try graph.number(definition["_orientation"], default: 0)
+                    guard orientation >= 0, orientation < 16, orientation.rounded() == orientation else {
+                        throw SceneArchiveError.invalid("Invalid tile definition orientation")
+                    }
+                    let flags = Int(orientation)
                     let timePerFrame = Double(try graph.number(definition["_timePerFrame"], default: 0))
                     guard timePerFrame >= 0, timePerFrame <= 31_536_000,
                           textures.count == 1 || timePerFrame >= 1e-9 else {
@@ -77,7 +93,8 @@ public struct SpriteKitTileSetArchive: Sendable {
                     indices[id] = index
                     members.insert(index)
                     definitions.append(Definition(textures: try textures.map { try ArchiveTexture($0, graph: graph) },
-                                                  timePerFrame: timePerFrame, size: size))
+                        timePerFrame: timePerFrame, size: size, quarterTurns: flags & 3,
+                        flipHorizontally: flags & 8 != 0, flipVertically: flags & 4 != 0))
                 }
             }
             groups.append(members)
@@ -144,9 +161,6 @@ struct ArchiveTileMap: Sendable {
             guard set.groups.indices.contains(group), set.groups[group].contains(definition) else {
                 throw SceneArchiveError.invalid("Tile cell references an unknown group or definition")
             }
-            guard set.definitions[definition].size == size else {
-                throw SceneArchiveError.unsupported("Tile definition size differs from the map cell size")
-            }
         }
     }
 
@@ -155,10 +169,12 @@ struct ArchiveTileMap: Sendable {
         try validate(set)
         var textures: [UInt32: Texture] = [:]
         var animations: [UInt32: TileAnimation] = [:]
+        var sizes: [UInt32: Vector2] = [:]
         for cell in cells where cell != 0x7fffffff {
             let id = cell & 0xffff
             if textures[id] == nil {
                 let definition = set.definitions[Int(id)]
+                if definition.size != size { sizes[id] = definition.size }
                 let frames = try definition.textures.map(texture)
                 textures[id] = frames[0]
                 if frames.count > 1 {
@@ -169,12 +185,15 @@ struct ArchiveTileMap: Sendable {
                 }
             }
         }
-        let map = TileMap(tileSet: TileSet(textures: textures, animations: animations), columns: columns, rows: rows, tileSize: size)
+        let map = TileMap(tileSet: TileSet(textures: textures, animations: animations, sizes: sizes),
+                          columns: columns, rows: rows, tileSize: size, layout: set.layout)
         map.anchorPoint = anchor
         map.color = color
         map.blendMode = blend
         for (index, cell) in cells.enumerated() where cell != 0x7fffffff {
-            map[index % columns, index / columns] = Tile(id: cell & 0xffff)
+            let definition = set.definitions[Int(cell & 0xffff)]
+            map[index % columns, index / columns] = Tile(id: cell & 0xffff, quarterTurns: definition.quarterTurns,
+                flipHorizontally: definition.flipHorizontally, flipVertically: definition.flipVertically)
         }
         return map
     }
