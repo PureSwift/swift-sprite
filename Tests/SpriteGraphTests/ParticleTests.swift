@@ -169,7 +169,7 @@ import SpriteCore
         #expect(emitter.particles.position[0] == [13, 24])
         let frame = scene.makeFrame(viewportSize: [100, 100])
         #expect(frame.vertices.count == 4)
-        #expect(frame.vertices.allSatisfy { $0.color == Color(red: 1, green: 0.5, blue: 0.5) })
+        #expect(frame.vertices.allSatisfy { $0.color == ParticleEmitter.vertexColor(Color(red: 1, green: 0.5, blue: 0.5)) })
         emitter.particleColorBlendFactor = 0
         // Changing the emitter only affects newly born particles.
         #expect(scene.makeFrame(viewportSize: [100, 100]).vertices == frame.vertices)
@@ -201,7 +201,8 @@ import SpriteCore
         let first = frame()
         #expect(frame().vertices == first.vertices)
         for i in factors.indices {
-            #expect(first.vertices[i * 4].color == Color(red: 1, green: 1 - factors[i], blue: 1 - factors[i]))
+            #expect(first.vertices[i * 4].color
+                == ParticleEmitter.vertexColor(Color(red: 1, green: 1 - factors[i], blue: 1 - factors[i])))
         }
         emitter.particles.lifetime[0] = 0.01
         emitter.evaluateActions(seconds: 0.02)
@@ -218,5 +219,85 @@ import SpriteCore
         emitter.particleColorBlendFactorRange = 1
         emitter.evaluateActions(seconds: 0.1)
         #expect(emitter.particles.colorBlendFactor == [base < 0 ? 0 : 1])
+    }
+
+    /// Draws the emitter's particles alone and returns the first vertex color of each.
+    func colors(_ emitter: ParticleEmitter) -> [Color] {
+        var context = RenderContext()
+        emitter.draw(in: &context)
+        let vertices = context.batcher.makeFrame().vertices
+        return stride(from: 0, to: vertices.count, by: 4).map { vertices[$0].color }
+    }
+
+    @Test func vertexColorsTruncateAndWrapBytes() {
+        // Premultiplied channels are truncated to a byte, so 0.3 draws as 76/255.
+        #expect(ParticleEmitter.vertexColor(Color(red: 0.3, green: 1, blue: 0)) == Color(red: 76 / 255, green: 1, blue: 0))
+        // Channels past 1 wrap around: 1.5 is 382 → 126.
+        let wrapped = ParticleEmitter.vertexColor(Color(red: 1.5, green: -0.5, blue: 0.5, alpha: 1))
+        #expect(wrapped.red == 126 / 255 && wrapped.green == 129 / 255 && wrapped.blue == 127 / 255)
+        // Alpha scales the stored bytes, and the color comes back unpremultiplied.
+        let half = ParticleEmitter.vertexColor(Color(red: 1, green: 0.5, blue: 0, alpha: 0.5))
+        #expect(half.alpha == 0.5 && half.red == 127 / 255 / 0.5 && half.green == 63 / 255 / 0.5)
+        #expect(ParticleEmitter.vertexColor(Color(red: 1, green: 1, blue: 1, alpha: 0)) == .clear)
+    }
+
+    @Test func colorRangesStayWithinBoundsAndClamp() {
+        let emitter = makeEmitter()
+        emitter.particleBirthRate = 1000
+        emitter.numParticlesToEmit = 200
+        emitter.particleColor = Color(red: 0.5, green: 0.9, blue: 0.1, alpha: 0.75)
+        emitter.particleColorRedRange = 0.5
+        emitter.particleColorGreenRange = 1
+        emitter.particleColorBlueRange = 1
+        emitter.particleColorAlphaRange = 0.2
+        emitter.evaluateActions(seconds: 1)
+        let colors = emitter.particles.color
+        #expect(colors.count == 200)
+        #expect(colors.allSatisfy { (0.25 ... 0.75).contains($0.red) && (0.4 ... 1).contains($0.green)
+            && (0 ... 0.6).contains($0.blue) && (0.65 ... 0.85).contains($0.alpha) })
+        // Channels pushed past 0 or 1 clamp there, so some sit exactly at the bounds.
+        #expect(colors.contains { $0.green == 1 } && colors.contains { $0.blue == 0 })
+        #expect(Set(colors.map(\.red)).count > 100)
+    }
+
+    @Test func colorAndBlendSpeedsChangeParticles() {
+        let emitter = makeEmitter()
+        emitter.numParticlesToEmit = 1
+        emitter.particleColor = Color(red: 0.25, green: 1, blue: 0.5, alpha: 1)
+        emitter.particleColorRedSpeed = 0.5
+        emitter.particleColorGreenSpeed = -0.25
+        emitter.particleColorAlphaSpeed = -0.5
+        emitter.particleColorBlendFactor = 0.25
+        emitter.particleColorBlendFactorSpeed = 0.5
+        emitter.evaluateActions(seconds: 0.1)
+        emitter.evaluateActions(seconds: 1)
+        let color = emitter.particles.color[0], age = 1 as Float
+        #expect(abs(color.red - (0.25 + 0.5 * age)) < 1e-4 && abs(color.green - (1 - 0.25 * age)) < 1e-4)
+        #expect(abs(color.alpha - (1 - 0.5 * age)) < 1e-4 && color.blue == 0.5)
+        #expect(abs(emitter.particles.colorBlendFactor[0] - (0.25 + 0.5 * age)) < 1e-4)
+        // Speeds run past the bounds; drawing clamps them, and a particle faded out draws nothing.
+        emitter.evaluateActions(seconds: 3)
+        #expect(emitter.particles.colorBlendFactor[0] > 1 && emitter.particles.color[0].alpha < 0)
+        #expect(colors(emitter).isEmpty)
+    }
+
+    @Test func blendAndColorSequencesOverrideSpeeds() {
+        let emitter = makeEmitter()
+        emitter.numParticlesToEmit = 1
+        emitter.particleLifetime = 2
+        emitter.particleColor = .red
+        emitter.particleColorBlendFactor = 1
+        emitter.particleColorBlendFactorSpeed = -10
+        emitter.particleColorRedSpeed = -10
+        emitter.particleColorBlendFactorSequence = KeyframeSequence([(time: 0, value: 0), (time: 1, value: 1)])
+        emitter.evaluateActions(seconds: 0.001)
+        emitter.evaluateActions(seconds: 0.999)
+        // Half way through its life the sequence's 0.5 holds, whatever the speeds did.
+        let age = emitter.particles.age[0] / emitter.particles.lifetime[0]
+        let blended = colors(emitter)[0]
+        #expect(abs(blended.green - (1 - age)) < 2 / 255)
+        emitter.particleColorSequence = KeyframeSequence([(time: 0, value: Color.blue)])
+        let blue = colors(emitter)[0]
+        #expect(abs(blue.red - (1 - age)) < 2 / 255 && blue.blue == 1)
     }
 }
