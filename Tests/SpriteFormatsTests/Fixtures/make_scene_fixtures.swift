@@ -1750,3 +1750,67 @@ func writeTextureFixture() throws {
     }
 }
 try writeTextureFixture()
+
+// Labels with attributed text: runs in their own fonts, sizes, colors and kerning, paragraph
+// styles over several lines, a tinted label, and a long hidden run.
+func writeAttributedLabelFixture() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Labels")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    func runs(_ parts: [(String, String, CGFloat, NSColor)], _ extra: [NSAttributedString.Key: Any] = [:]) -> NSMutableAttributedString {
+        let text = NSMutableAttributedString()
+        for (string, font, size, color) in parts {
+            var attributes: [NSAttributedString.Key: Any] = [.font: NSFont(name: font, size: size)!, .foregroundColor: color]
+            attributes.merge(extra) { $1 }
+            text.append(NSAttributedString(string: string, attributes: attributes))
+        }
+        return text
+    }
+    let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+    let orange = NSColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1)
+    let cyan = NSColor(srgbRed: 0, green: 1, blue: 1, alpha: 1)
+    let scene = SKScene(size: CGSize(width: 960, height: 640))
+    scene.anchorPoint = .zero
+    scene.backgroundColor = NSColor(srgbRed: 0.1, green: 0.1, blue: 0.2, alpha: 1)
+    func add(_ name: String, _ text: NSAttributedString, at point: CGPoint, lines: Int = 1,
+             _ horizontal: SKLabelHorizontalAlignmentMode = .left, _ vertical: SKLabelVerticalAlignmentMode = .baseline) -> SKLabelNode {
+        let label = SKLabelNode(attributedText: text)
+        label.name = name
+        label.position = point
+        label.numberOfLines = lines
+        label.horizontalAlignmentMode = horizontal
+        label.verticalAlignmentMode = vertical
+        scene.addChild(label)
+        return label
+    }
+    _ = add("mixed", runs([("Big", "Menlo-Regular", 48, orange), ("small", "Menlo-Regular", 20, cyan),
+        ("Mid", "Helvetica", 32, white)]), at: CGPoint(x: 40, y: 540))
+    _ = add("centered", runs([("Top", "Menlo-Regular", 40, white), ("mid", "Helvetica", 24, cyan)]),
+        at: CGPoint(x: 720, y: 560), .center, .center)
+    let kerned = runs([("Kern", "Menlo-Regular", 32, white)], [.kern: 8])
+    kerned.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 0, length: 2))
+    _ = add("kerned", kerned, at: CGPoint(x: 40, y: 420))
+    _ = add("green", runs([("Green", "Helvetica", 30, NSColor(srgbRed: 0.2, green: 0.9, blue: 0.3, alpha: 1))]),
+        at: CGPoint(x: 920, y: 420), .right, .top)
+    let right = NSMutableParagraphStyle()
+    right.alignment = .right
+    right.lineSpacing = 6
+    _ = add("paragraph", runs([("Café au lait\nand ", "Menlo-Regular", 26, white), ("more", "Helvetica", 34, orange)],
+        [.paragraphStyle: right]), at: CGPoint(x: 40, y: 200), lines: 0)
+    let center = NSMutableParagraphStyle()
+    center.alignment = .center
+    _ = add("stacked", runs([("One line\n", "Menlo-Regular", 22, cyan), ("two", "Menlo-Regular", 40, white)],
+        [.paragraphStyle: center]), at: CGPoint(x: 480, y: 200), lines: 0, .center, .top)
+    let tinted = add("tinted", runs([("Tinted", "Menlo-Regular", 36, NSColor(srgbRed: 0.5, green: 1, blue: 1, alpha: 1))]),
+        at: CGPoint(x: 700, y: 120))
+    tinted.color = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+    tinted.colorBlendFactor = 0.5
+    let hidden = add("long", runs([(String(repeating: "a", count: 200), "Menlo-Regular", 10, white),
+        ("b", "Helvetica", 10, white)]), at: CGPoint(x: 0, y: 0))
+    hidden.isHidden = true
+    let plist = try tilePlist(scene)
+    for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.binary), ("xml", .xml)] {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+            .write(to: folder.appendingPathComponent("attributed." + suffix))
+    }
+}
+try writeAttributedLabelFixture()
