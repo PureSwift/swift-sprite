@@ -70,6 +70,24 @@ scene.children[1].run(.repeatForever(.sequence([
 try scene.present(on: backend, deltaTime: .milliseconds(16))
 ```
 
+`move(toParent:)` moves a node under another parent without moving it on screen, like
+SpriteKit's:
+
+```swift
+cargo.move(toParent: truck)  // stays where it is, now carried by the truck
+```
+
+- As in SpriteKit, only the position is converted. Rotation, scale and `zPosition` stay as
+  they are, so under a turned or scaled parent the node turns or scales with it.
+- The node goes last among the new parent's children. Moving it to its own parent does
+  nothing.
+- Positions convert through each tree's root, as if both roots shared one space. A node
+  without a parent counts its position as already there.
+- Under a parent scaled to zero the position becomes NaN, as in SpriteKit.
+
+The tests match the positions SpriteKit gave for moves between translated, turned, scaled and
+mirrored parents, inside and outside scenes.
+
 ### Fonts
 
 `SpriteText` rasterizes TrueType and OpenType fonts (including `.ttc` collections) into

@@ -238,6 +238,23 @@ open class Node {
         self.parent = nil
     }
 
+    /// Moves the node to the end of `newParent`'s children, keeping its position where it
+    /// is, like SpriteKit's `move(toParent:)`.
+    ///
+    /// As in SpriteKit, only the position is converted: the rotation, scale and `zPosition`
+    /// are kept as they are, so a node under a turned or scaled parent turns or scales with
+    /// its new one. Positions are converted through each node's root, as if both trees
+    /// shared one space, and a node without a parent counts its position as already there.
+    /// Moving to the node's own parent does nothing. Under a parent scaled to zero, which
+    /// has no inverse, the position becomes NaN, as in SpriteKit.
+    public func move(toParent newParent: Node) {
+        guard newParent !== parent else { return }
+        let point = parent?.worldMatrix.transform(point: position) ?? position
+        let inverse = newParent.worldMatrix.inverse
+        newParent.addChild(self)
+        position = inverse?.transform(point: point) ?? Vector2(repeating: .nan)
+    }
+
     public func removeAllChildren() {
         for child in children {
             child.parent = nil
