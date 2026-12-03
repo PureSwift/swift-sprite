@@ -15,5 +15,5 @@ jobs:
     container: swift:6.4.2
     steps:
       - uses: actions/checkout@v4
-      - name: Build for x86_64 Linux, armv7 and x86_64 bare metal
+      - name: Build for x86_64 Linux, armv7 and x86_64 bare metal, and wasm32
         run: Scripts/build-embedded.sh
