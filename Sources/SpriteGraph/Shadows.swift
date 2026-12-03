@@ -6,7 +6,7 @@
 import SpriteCore
 
 /// A light's shadows this frame: the layer holding its casters, and how to shade them.
-struct SceneShadow {
+nonisolated struct SceneShadow {
     var layer: Int
     var casting: ShadowCasting
 }
@@ -18,7 +18,7 @@ extension Scene {
     ///
     /// Casters inside effect nodes don't cast shadows.
     func gatherShadows(view: Matrix3x3, viewport: Vector2, layers: inout [RenderLayer]) -> [SceneShadow] {
-        struct Caster {
+        nonisolated struct Caster {
             var sprite: Sprite
             var transform: Matrix3x3
         }
@@ -64,7 +64,7 @@ extension Scene {
     }
 }
 
-extension RenderContext {
+nonisolated extension RenderContext {
 
     /// Draws the frame's shadows over the render target, after everything at a z position of
     /// `0` or below and before everything above: SpriteKit shades the same, wherever the casters
