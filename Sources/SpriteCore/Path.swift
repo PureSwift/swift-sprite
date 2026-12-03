@@ -3,13 +3,7 @@
 //  SpriteCore
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
+import SpriteMath
 
 /// Vector outline built from lines and Bézier curves, in a Y-up coordinate space.
 /// How a stroke ends an open subpath, like `CGLineCap`.
@@ -115,7 +109,7 @@ public struct Path: Equatable, Sendable {
 
     /// Smallest rectangle containing every point of the path, including curve control extents.
     public var boundingBox: Rect {
-        let points = flattened().flatMap(\.points)
+        let points = flattened().flatMap { $0.points }
         guard let first = points.first else { return .zero }
         var low = first, high = first
         for point in points {
@@ -299,15 +293,15 @@ public struct Path: Equatable, Sendable {
         // Points around an arc of the line's circle at `center`, from one offset to another, turning
         // counterclockwise.
         func arc(_ center: Vector2, from start: Vector2, to end: Vector2) -> [Vector2] {
-            var sweep = atan2f(end.y, end.x) - atan2f(start.y, start.x)
+            var sweep = Math.atan2(end.y, end.x) - Math.atan2(start.y, start.x)
             while sweep < 0 { sweep += 2 * .pi }
             // Steps short enough that the arc strays at most 0.05 points from the circle.
-            let step = half > 0.05 ? 2 * acosf(1 - 0.05 / half) : .pi / 2
+            let step = half > 0.05 ? 2 * Math.acos(1 - 0.05 / half) : .pi / 2
             let steps = max(2, Int((sweep / step - 1e-3).rounded(.up)))
-            let first = atan2f(start.y, start.x)
+            let first = Math.atan2(start.y, start.x)
             return (0 ... steps).map { step in
                 let angle = first + sweep * Float(step) / Float(steps)
-                return center + Vector2(cosf(angle), sinf(angle)) * half
+                return center + Vector2(Math.cos(angle), Math.sin(angle)) * half
             }
         }
         for subpath in flattened(tolerance: tolerance) {
@@ -416,14 +410,14 @@ public struct Path: Equatable, Sendable {
         }
         /// Unit directions around an arc, turning counterclockwise from one to the other.
         func arc(from start: Vector2, to end: Vector2) -> [Vector2] {
-            var sweep = atan2f(end.y, end.x) - atan2f(start.y, start.x)
+            var sweep = Math.atan2(end.y, end.x) - Math.atan2(start.y, start.x)
             while sweep < 0 { sweep += 2 * .pi }
-            let step = outer > 0.05 ? 2 * acosf(1 - 0.05 / outer) : .pi / 2
+            let step = outer > 0.05 ? 2 * Math.acos(1 - 0.05 / outer) : .pi / 2
             let steps = max(2, Int((sweep / step - 1e-3).rounded(.up)))
-            let first = atan2f(start.y, start.x)
+            let first = Math.atan2(start.y, start.x)
             return (0 ... steps).map { step in
                 let angle = first + sweep * Float(step) / Float(steps)
-                return Vector2(cosf(angle), sinf(angle))
+                return Vector2(Math.cos(angle), Math.sin(angle))
             }
         }
         /// Stroke coordinates laid along a segment from `origin`, `distance` along the path.
