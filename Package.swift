@@ -71,6 +71,7 @@ let package = Package(
         // Pure Swift: 2D math, textures, atlases, quad batching and render backend protocol.
         .target(
             name: "SpriteCore",
+            dependencies: ["SpriteMath"],
             swiftSettings: swiftSettings
         ),
         // System module map for the Box2D v3 C library.
