@@ -36,7 +36,7 @@ public struct ClipRegion: Equatable, Sendable {
             let subject = a.map { ClipPoint(position: $0, texCoord: .zero) }
             for b in other.polygons {
                 let clipped = Self.clip(subject, to: b)
-                if clipped.count >= 3 { result.append(clipped.map(\.position)) }
+                if clipped.count >= 3 { result.append(clipped.map { $0.position }) }
             }
         }
         return ClipRegion(polygons: result)
