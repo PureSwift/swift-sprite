@@ -3,13 +3,7 @@
 //  SpriteCore
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
+import SpriteMath
 
 /// 2D vector type used throughout the engine.
 public typealias Vector2 = SIMD2<Float>
@@ -64,8 +58,8 @@ public extension Matrix3x3 {
 
     /// Counter-clockwise rotation in radians (Y-up coordinate space).
     static func rotation(_ radians: Float) -> Matrix3x3 {
-        let c = cosf(radians)
-        let s = sinf(radians)
+        let c = Math.cos(radians)
+        let s = Math.sin(radians)
         return Matrix3x3(SIMD3(c, s, 0), SIMD3(-s, c, 0), SIMD3(0, 0, 1))
     }
 
