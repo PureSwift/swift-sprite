@@ -1,7 +1,12 @@
 # Porting phases
 
-What phase 2 ported, and what it leaves to phase 3 (the solver) and
-phase 4 (the joints).
+How the port of Box2D was split. Phase 1 ported collision. Phase 2 ported the
+world, and the sections below record what it left to phases 3 and 4. Phases 3
+and 4 (the solver and the joints) then landed together, because `b2Solve`
+calls into the joint code: every function listed under (a) and (b) is now
+ported. Not ported: Box2D's 8-wide (AVX2) contact solver, which it builds only
+for x86-64 with AVX2; the 4-wide solver runs everywhere, as on arm64, with its
+min, max and clamp following NEON's bits.
 
 Phase 2 ports Box2D's world: `physics_world.c`, `body.c`, `shape.c`, `contact.c`,
 `broad_phase.c`, `sensor.c`, `island.c`, `solver_set.c`, `constraint_graph.c`
