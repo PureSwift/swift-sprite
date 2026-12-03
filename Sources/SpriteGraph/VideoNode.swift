@@ -51,12 +51,14 @@ open class VideoNode: Sprite {
         isPlaying = false
     }
 
+    @export(interface)
     override func simulate(seconds: Double) {
         guard isPlaying, seconds > 0 else { return }
         currentTime += seconds
         if let duration, currentTime >= duration { isPlaying = false }
     }
 
+    @export(interface)
     open override func draw(in context: inout RenderContext) {
         // Nothing shows until the video output gives the node a frame.
         guard texture != nil else { return }
