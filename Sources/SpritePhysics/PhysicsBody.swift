@@ -3,7 +3,7 @@
 //  SpritePhysics
 //
 
-import CBox2D
+import Physics2D
 import SpriteCore
 
 /// Rigid body simulated by a ``PhysicsWorld`` (backed by a Box2D body).
@@ -383,7 +383,7 @@ public final class PhysicsBody {
         definition.motionLocks = motionLocks
         definition.isBullet = usesContinuousCollisionDetection
         definition.userData = Unmanaged.passUnretained(self).toOpaque()
-        bodyID = b2CreateBody(worldID, &definition)
+        bodyID = b2CreateBody(worldID, definition)
         createShapes()
         updatePin()
     }
@@ -417,14 +417,14 @@ public final class PhysicsBody {
         let worldID = b2Body_GetWorld(bodyID)
         var anchor = b2DefaultBodyDef()
         anchor.position = b2Body_GetPosition(bodyID)
-        let anchorID = b2CreateBody(worldID, &anchor)
+        let anchorID = b2CreateBody(worldID, anchor)
         pinAnchorID = anchorID
         var joint = b2DefaultRevoluteJointDef()
         joint.base.bodyIdA = anchorID
         joint.base.bodyIdB = bodyID
         joint.base.localFrameA = b2Transform(p: b2Vec2(x: 0, y: 0), q: b2Rot(c: 1, s: 0))
         joint.base.localFrameB = joint.base.localFrameA
-        _ = b2CreateRevoluteJoint(worldID, &joint)
+        _ = b2CreateRevoluteJoint(worldID, joint)
         b2Body_SetAwake(bodyID, true)
     }
 
