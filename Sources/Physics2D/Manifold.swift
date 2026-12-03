@@ -928,15 +928,19 @@ private func b2ClipSegments(
     return manifold
 }
 
-private enum b2NormalType {
+/// A struct rather than an enum: an enum is Hashable on its own, and hashing
+/// pulls a random seed (arc4random_buf) into Embedded builds.
+private struct b2NormalType: Equatable {
+    let rawValue: Int32
+
     /// This means the normal points in a direction that is non-smooth relative to a convex vertex and should be skipped
-    case b2_normalSkip
+    static let b2_normalSkip = b2NormalType(rawValue: 0)
 
     /// This means the normal points in a direction that is smooth relative to a convex vertex and should be used for collision
-    case b2_normalAdmit
+    static let b2_normalAdmit = b2NormalType(rawValue: 1)
 
     /// This means the normal is in a region of a concave vertex and should be snapped to the segment normal
-    case b2_normalSnap
+    static let b2_normalSnap = b2NormalType(rawValue: 2)
 }
 
 private struct b2ChainSegmentParams {
