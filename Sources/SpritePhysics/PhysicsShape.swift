@@ -124,7 +124,7 @@ extension PhysicsShape {
             guard let first = points.first else { return [] }
             return Self.segments(points + [first])
         case let .compound(shapes):
-            return shapes.flatMap(\.primitives)
+            return shapes.flatMap { $0.primitives }
         }
     }
 
