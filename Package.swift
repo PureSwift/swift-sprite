@@ -95,7 +95,7 @@ let package = Package(
         // 2D rigid-body physics backed by Box2D: bodies, shapes, joints, contacts and ray casts.
         .target(
             name: "SpritePhysics",
-            dependencies: ["SpriteCore", "CBox2D"],
+            dependencies: ["SpriteCore", "Physics2D"],
             swiftSettings: swiftSettings
         ),
         // Scene tree: Scene, Node, Sprite, Label, Camera, Action and ParticleEmitter.
