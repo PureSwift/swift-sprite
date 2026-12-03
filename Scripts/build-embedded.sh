@@ -1,0 +1,48 @@
+#!/bin/bash
+# Builds the modules that support Embedded Swift for Linux on this machine's architecture (the
+# toolchain has Embedded's hosted standard library only for its own) and two bare-metal targets,
+# each module against the ones before it, and lists the outside symbols each target needs.
+#
+#   Scripts/build-embedded.sh [module ...]
+#
+# Needs a Swift toolchain with the Embedded standard library, such as the swift:6.4 image:
+#
+#   docker run --rm -v "$PWD:/src" -w /src swift:6.4.2 Scripts/build-embedded.sh
+
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+modules=("$@")
+if [ ${#modules[@]} -eq 0 ]; then
+    modules=(SpriteMath SpriteCore Physics2D SpritePhysics)
+fi
+targets=(${EMBEDDED_TARGETS:-$(uname -m)-unknown-linux-gnu armv7-none-none-eabi x86_64-unknown-none-elf})
+build="${EMBEDDED_BUILD_DIR:-$root/.build/embedded}"
+
+status=0
+for target in "${targets[@]}"; do
+    out="$build/$target"
+    mkdir -p "$out"
+    for module in "${modules[@]}"; do
+        sources=()
+        while IFS= read -r -d '' file; do sources+=("$file"); done \
+            < <(find "$root/Sources/$module" -name '*.swift' -print0 | sort -z)
+        if ! swiftc -enable-experimental-feature Embedded -wmo -parse-as-library -Osize \
+            -target "$target" -I "$out" \
+            -module-name "$module" -package-name SwiftSprite \
+            -emit-module -emit-module-path "$out/$module.swiftmodule" \
+            -c -o "$out/$module.o" "${sources[@]}"; then
+            echo "error: $module doesn't build as Embedded Swift for $target" >&2
+            status=1
+            continue 2
+        fi
+    done
+    echo "$target: ${modules[*]}"
+    if command -v llvm-nm > /dev/null; then
+        for module in "${modules[@]}"; do
+            llvm-nm -u "$out/$module.o"
+        done | awk '{print $2}' | grep -v '^\$s' | sort -u | tr '\n' ' '
+        echo
+    fi
+done
+exit $status
