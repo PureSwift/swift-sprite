@@ -3,20 +3,13 @@
 //  SpriteGraph
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
 import SpriteCore
+import SpriteMath
 import SpritePhysics
 
 public extension PhysicsBody {
 
     /// The node this body is attached to, if any.
-    @MainActor
     var node: Node? {
         owner as? Node
     }
@@ -53,7 +46,7 @@ extension Scene {
             node.physicsSyncedTransform = (position, rotation)
         }
 
-        physicsWorld.bodies = nodes.compactMap(\.physicsBody)
+        physicsWorld.bodies = nodes.compactMap { $0.physicsBody }
         var fields: [PhysicsField] = []
         enumerateDescendants { node, _ in
             if let field = node as? FieldNode, field.isEnabled {
@@ -94,7 +87,7 @@ extension Scene {
 
     /// Translation and rotation of an affine matrix.
     static func decompose(_ matrix: Matrix3x3) -> (position: Vector2, rotation: Float) {
-        (matrix.translation, atan2f(matrix.columns.0.y, matrix.columns.0.x))
+        (matrix.translation, Math.atan2(matrix.columns.0.y, matrix.columns.0.x))
     }
 
     private func length(_ v: Vector2) -> Float {
