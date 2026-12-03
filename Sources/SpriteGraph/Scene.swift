@@ -89,15 +89,19 @@ open class Scene: Node {
     // MARK: - Overridable hooks
 
     /// Called once per frame before actions are evaluated.
+    @export(interface)
     open func update(_ deltaTime: Duration) { }
 
     /// Called after actions are evaluated each frame.
+    @export(interface)
     open func didEvaluateActions() { }
 
     /// Called after physics is simulated each frame.
+    @export(interface)
     open func didSimulatePhysics() { }
 
     /// Called after node constraints are applied each frame.
+    @export(interface)
     open func didApplyConstraints() { }
 
     #if $Embedded
@@ -120,16 +124,20 @@ open class Scene: Node {
     public var videoOutput: (any SceneVideoOutput)?
 
     /// Called at the end of each ``advance(by:)``.
+    @export(interface)
     open func didFinishUpdate() { }
 
     /// Called when ``size`` changes.
+    @export(interface)
     open func didChangeSize(_ oldSize: Vector2) { }
 
     /// Called when something starts showing the scene, with the size in pixels it's shown at,
     /// like `SKScene.didMove(to:)`. A ``ScaleMode/resizeFill`` scene already has that size.
+    @export(interface)
     open func didMove(toViewOfSize size: Vector2) { }
 
     /// Called when what shows the scene is about to stop, like `SKScene.willMove(from:)`.
+    @export(interface)
     open func willMoveFromView() { }
 
     // MARK: - Being shown
@@ -215,7 +223,7 @@ open class Scene: Node {
     }
 
     /// Builds the frame geometry for the given viewport size in pixels.
-    public func makeFrame(viewportSize viewport: Vector2) -> SpriteFrame {
+    public final func makeFrame(viewportSize viewport: Vector2) -> SpriteFrame {
         viewportSize = viewport
         if scaleMode == .resizeFill, size != viewport {
             size = viewport

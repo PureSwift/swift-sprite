@@ -56,10 +56,9 @@ open class Node {
     public var constraints: [Constraint] = []
 
     #if $Embedded
-    public private(set) var parent: Node? {
-        get { _parent.node }
-        set { _parent = NodeLink(newValue) }
-    }
+    // Get-only, since an Embedded app copies the methods that set it, and they can't call a
+    // setter that isn't public.
+    public var parent: Node? { _parent.node }
 
     private var _parent = NodeLink<Node>()
     #else
@@ -248,6 +247,7 @@ open class Node {
     /// Each node's own ``frame``, without its children's, is compared as an axis-aligned
     /// rectangle in its root's space, as if both roots shared one. A frame without area, such
     /// as that of a node that draws nothing, intersects nothing. Hidden nodes still intersect.
+    @export(interface)
     public func intersects(_ node: Node) -> Bool {
         rootFrame.touches(node.rootFrame)
     }
@@ -277,7 +277,11 @@ open class Node {
         precondition(node !== self, "A node cannot be its own child")
         precondition(!isDescendant(of: node), "Adding an ancestor as a child would create a cycle")
         node.removeFromParent()
+        #if $Embedded
+        node._parent = NodeLink(self)
+        #else
         node.parent = self
+        #endif
         children.insert(node, at: index)
     }
 
@@ -293,7 +297,11 @@ open class Node {
     public func removeFromParent() {
         guard let parent else { return }
         parent.children.removeAll { $0 === self }
+        #if $Embedded
+        _parent = NodeLink()
+        #else
         self.parent = nil
+        #endif
     }
 
     /// Moves the node to the end of `newParent`'s children, keeping its position where it
@@ -315,7 +323,11 @@ open class Node {
 
     public func removeAllChildren() {
         for child in children {
+            #if $Embedded
+            child._parent = NodeLink()
+            #else
             child.parent = nil
+            #endif
         }
         children.removeAll()
     }
@@ -422,6 +434,7 @@ open class Node {
 
     /// Per-frame simulation hook (e.g. particles), called with time scaled by `speed`
     /// and skipped while paused.
+    @export(interface)
     func simulate(seconds: Double) { }
 
     // MARK: - Rendering
@@ -429,8 +442,10 @@ open class Node {
     /// Appends this node's own geometry (not its children) to `context`.
     ///
     /// `context` carries the accumulated world transform, alpha and z position.
+    @export(interface)
     open func draw(in context: inout RenderContext) { }
 
+    @export(interface)
     func render(into context: inout RenderContext, parentTransform: Matrix3x3, parentAlpha: Float, parentZ: Float) {
         guard !isHidden else { return }
         let world = parentTransform * localMatrix

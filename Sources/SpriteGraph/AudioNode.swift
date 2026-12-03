@@ -122,6 +122,7 @@ extension Scene {
 
     /// Describes the scene's audio nodes to ``audioOutput``, starting looping sounds the first
     /// time they are in the scene.
+    @export(interface)
     func updateAudio() {
         guard let audioOutput else { return }
         var voices: [AudioVoice] = []

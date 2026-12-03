@@ -51,6 +51,7 @@ open class EffectNode: Node, Warpable {
         super.init()
     }
 
+    @export(interface)
     override func render(into context: inout RenderContext, parentTransform: Matrix3x3, parentAlpha: Float, parentZ: Float) {
         guard shouldEnableEffects, context.viewportSize.x > 0, context.viewportSize.y > 0,
               let toScene = context.viewTransform.inverse else {

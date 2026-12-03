@@ -105,6 +105,7 @@ open class ShapeNode: Node {
         path.isEmpty ? nil : path.boundingBox
     }
 
+    @export(interface)
     open override func draw(in context: inout RenderContext) {
         let bounds = path.isEmpty ? Rect(x: 0, y: 0, width: 1, height: 1) : path.boundingBox
         if fillColor.alpha > 0 {

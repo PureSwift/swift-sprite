@@ -21,6 +21,7 @@ extension Scene {
     ///
     /// Bodies are simulated in scene coordinates. A node moved directly since the last
     /// step teleports its body; afterwards dynamic bodies write back to their nodes.
+    @export(interface)
     func simulatePhysics(seconds: Double) {
         var nodes = [Node]()
         if physicsBody != nil {
