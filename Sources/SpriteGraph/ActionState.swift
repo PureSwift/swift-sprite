@@ -5,6 +5,7 @@
 
 import SpriteCore
 import SpriteMath
+import SpritePhysics
 
 /// Mutable running state of an ``Action`` on a specific node.
 protocol ActionState: AnyObject {
