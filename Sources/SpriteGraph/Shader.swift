@@ -10,7 +10,7 @@ import SpriteCore
 ///
 /// Sprites drawn with the same shader, uniform values and attribute values batch together.
 /// Backends that can't run custom shaders draw the sprites without them.
-@MainActor public final class Shader {
+public final class Shader {
 
     public var source: String {
         didSet { if source != oldValue { compiled = nil } }
@@ -53,13 +53,13 @@ import SpriteCore
         let attributes = program.attributes.map { declaration in
             attributeValues[declaration.name].flatMap { $0.type == declaration.type ? $0 : nil } ?? .zero(declaration.type)
         }
-        return CustomShading(program: program, uniforms: uniforms.map(\.value), attributes: attributes,
+        return CustomShading(program: program, uniforms: uniforms.map { $0.value }, attributes: attributes,
             time: Float(time))
     }
 }
 
 /// A named value a ``Shader`` reads, like SpriteKit's `SKUniform`.
-@MainActor public final class ShaderUniform {
+public final class ShaderUniform {
 
     public let name: String
 
