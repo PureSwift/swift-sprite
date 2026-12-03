@@ -3,13 +3,7 @@
 //  SpriteCore
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
+import SpriteMath
 
 /// A filter applied to an offscreen image as it is drawn, as ``SpriteShader/filter(_:)``
 /// draws it.
@@ -47,7 +41,7 @@ public struct ColorTransform: Hashable, Sendable {
         var output = SIMD4<Float>((rows[0] * input).sum(), (rows[1] * input).sum(), (rows[2] * input).sum(),
                                   (rows[3] * input).sum()) + bias
         output = output.clamped(lowerBound: .zero, upperBound: .one)
-        func raise(_ value: Float) -> Float { power == 1 ? value : powf(value, power) }
+        func raise(_ value: Float) -> Float { power == 1 ? value : Math.pow(value, power) }
         return Color(red: raise(output.x), green: raise(output.y), blue: raise(output.z), alpha: output.w)
     }
 }
