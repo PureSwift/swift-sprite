@@ -3,16 +3,10 @@
 //  SpritePhysics
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
 import Physics2D
-import Foundation
 import SpriteCore
+import SpriteMath
+import Synchronization
 
 extension b2Vec2 {
 
@@ -31,11 +25,11 @@ extension Vector2 {
 extension b2Rot {
 
     init(angle: Float) {
-        self.init(c: cosf(angle), s: sinf(angle))
+        self.init(c: Math.cos(angle), s: Math.sin(angle))
     }
 
     var angle: Float {
-        atan2f(s, c)
+        Math.atan2(s, c)
     }
 
     func apply(_ v: Vector2) -> Vector2 {
@@ -75,7 +69,21 @@ func normalize(_ v: Vector2) -> Vector2 {
 
 /// Serializes `b2CreateWorld` / `b2DestroyWorld`, which update Box2D's global world
 /// table without synchronization. Separate worlds may otherwise be used concurrently.
-let box2DWorldLock = NSLock()
+let box2DWorldLock = WorldTableLock()
+
+/// A spin lock over an atomic flag, which Embedded Swift has where it has no `NSLock` or
+/// `Mutex`. Worlds are made and destroyed rarely and the table update is short, so spinning
+/// costs nothing in practice.
+final class WorldTableLock: Sendable {
+
+    private let locked = Atomic<Bool>(false)
+
+    func withLock<T>(_ body: () throws -> T) rethrows -> T {
+        while !locked.compareExchange(expected: false, desired: true, ordering: .acquiring).exchanged {}
+        defer { locked.store(false, ordering: .releasing) }
+        return try body()
+    }
+}
 
 /// Box2D is tuned for meters; scene units are points with 100 points per meter.
 ///
