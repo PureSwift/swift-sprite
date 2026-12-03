@@ -313,6 +313,7 @@ open class Node {
         position = inverse?.transform(point: point) ?? Vector2(repeating: .nan)
     }
 
+    @export(interface)
     public func removeAllChildren() {
         for child in children {
             child.parent = nil
