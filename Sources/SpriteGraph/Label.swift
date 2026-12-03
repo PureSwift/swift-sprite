@@ -147,6 +147,7 @@ open class Label: Node {
         return bounds
     }
 
+    @export(interface)
     open override func draw(in context: inout RenderContext) {
         let runs = self.runs
         for glyph in layout {
