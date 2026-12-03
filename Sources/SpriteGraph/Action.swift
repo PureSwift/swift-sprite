@@ -39,13 +39,14 @@ nonisolated public struct Action: Sendable {
     }
 
     #if $Embedded
-    // Embedded Swift has no main actor; everything runs where the scene does.
+    // Embedded Swift has no main actor; everything runs where the scene does, on one thread, so
+    // blocks needn't be Sendable and can capture nodes.
 
     /// Callback invoked with the node running the action.
-    public typealias Block = @Sendable (Node) -> Void
+    public typealias Block = (Node) -> Void
 
     /// Callback invoked with the node and elapsed time of a custom action.
-    public typealias CustomBlock = @Sendable (Node, Duration) -> Void
+    public typealias CustomBlock = (Node, Duration) -> Void
 
     /// Callback invoked when an action a node runs completes.
     public typealias Completion = () -> Void
@@ -81,9 +82,15 @@ nonisolated public struct Action: Sendable {
         case warp([WarpGeometryGrid], times: [Double], restore: Bool)
         case hide(Bool)
         case wait
+        #if $Embedded
+        case run(ActionBlock<Block>)
+        case runOn(Action, path: String, every: Bool, key: String?)
+        case custom(ActionBlock<CustomBlock>)
+        #else
         case run(Block)
         case runOn(Action, path: String, every: Bool, key: String?)
         case custom(CustomBlock)
+        #endif
         case removeFromParent
         case audio(AudioControl)
         case audioProperty(AudioProperty, Float, relative: Bool)
@@ -615,7 +622,11 @@ nonisolated public extension Action {
     }
 
     static func run(_ block: @escaping Block) -> Action {
+        #if $Embedded
+        Action(.run(ActionBlock(function: block)), seconds: 0)
+        #else
         Action(.run(block), seconds: 0)
+        #endif
     }
 
     /// Starts or resumes an ``AudioNode``, like `SKAction.play()`.
@@ -652,7 +663,11 @@ nonisolated public extension Action {
     }
 
     static func customAction(duration: Duration, _ block: @escaping CustomBlock) -> Action {
+        #if $Embedded
+        Action(.custom(ActionBlock(function: block)), duration: duration)
+        #else
         Action(.custom(block), duration: duration)
+        #endif
     }
 
     /// Detaches every path match from its parent at playback time.
@@ -689,6 +704,14 @@ nonisolated public extension Action {
 }
 
 /// A path's first subpath as straight segments, measured along its length, for following.
+#if $Embedded
+/// A block an action keeps. Embedded builds run a scene on one thread, so the block needn't be
+/// Sendable for the action to be.
+nonisolated struct ActionBlock<Function>: @unchecked Sendable {
+    let function: Function
+}
+#endif
+
 nonisolated struct FollowPath: Sendable {
 
     /// The points to pass through, in order; one alone for a path that only moves.
