@@ -188,7 +188,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SpriteSDLTests",
-            dependencies: ["SpriteSDL", .product(name: "SDL3Swift", package: "SDL")],
+            dependencies: ["SpriteSDL", "SpriteGraph", .product(name: "SDL3Swift", package: "SDL")],
             swiftSettings: swiftSettings
         ),
     ]
