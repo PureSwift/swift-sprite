@@ -126,6 +126,7 @@ public protocol SceneVideoOutput: AnyObject {
 extension Scene {
 
     /// Gives the scene's video nodes their frames from ``videoOutput``.
+    @export(interface)
     func updateVideo() {
         guard let videoOutput else { return }
         var nodes: [ObjectIdentifier: VideoNode] = [:]
