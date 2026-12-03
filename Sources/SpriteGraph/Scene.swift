@@ -125,6 +125,40 @@ open class Scene: Node {
     /// Called when ``size`` changes.
     open func didChangeSize(_ oldSize: Vector2) { }
 
+    /// Called when something starts showing the scene, with the size in pixels it's shown at,
+    /// like `SKScene.didMove(to:)`. A ``ScaleMode/resizeFill`` scene already has that size.
+    open func didMove(toViewOfSize size: Vector2) { }
+
+    /// Called when what shows the scene is about to stop, like `SKScene.willMove(from:)`.
+    open func willMoveFromView() { }
+
+    // MARK: - Being shown
+
+    /// Whether something is showing the scene: between ``moveToView(ofSize:)`` and
+    /// ``moveFromView()``.
+    public private(set) var isInView = false
+
+    /// For whatever shows the scene (an SDL window, a view in an app) to call when it starts:
+    /// a ``ScaleMode/resizeFill`` scene takes `size`, then ``didMove(toViewOfSize:)`` is
+    /// called. Showing a scene that's already shown moves it from its view first. It names no
+    /// view type, so SpriteGraph stays free of any toolkit.
+    public final func moveToView(ofSize size: Vector2) {
+        if isInView { moveFromView() }
+        isInView = true
+        if scaleMode == .resizeFill, self.size != size {
+            self.size = size
+        }
+        didMove(toViewOfSize: size)
+    }
+
+    /// For whatever shows the scene to call when it stops: ``willMoveFromView()`` is called,
+    /// once, if the scene was shown.
+    public final func moveFromView() {
+        guard isInView else { return }
+        willMoveFromView()
+        isInView = false
+    }
+
     // MARK: - Update loop
 
     /// Advances the scene by one frame: `update`, actions, physics, constraints, then
