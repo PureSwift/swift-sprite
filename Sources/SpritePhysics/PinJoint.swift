@@ -3,7 +3,7 @@
 //  SpritePhysics
 //
 
-import CBox2D
+import Physics2D
 import SpriteCore
 
 /// Pins two bodies together at an anchor point, allowing free rotation about it (Box2D revolute joint).
@@ -54,7 +54,7 @@ public final class PinJoint: PhysicsJoint {
         definition.enableLimit = shouldEnableLimits
         definition.lowerAngle = min(lowerAngleLimit, upperAngleLimit)
         definition.upperAngle = max(lowerAngleLimit, upperAngleLimit)
-        return b2CreateRevoluteJoint(world, &definition)
+        return b2CreateRevoluteJoint(world, definition)
     }
 
     private func updateLimits() {

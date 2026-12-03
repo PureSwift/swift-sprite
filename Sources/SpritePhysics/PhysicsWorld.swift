@@ -3,7 +3,7 @@
 //  SpritePhysics
 //
 
-import CBox2D
+import Physics2D
 import SpriteCore
 
 /// Simulates rigid bodies and joints using Box2D v3 with a fixed timestep.
@@ -77,7 +77,7 @@ public final class PhysicsWorld {
         var definition = b2DefaultWorldDef()
         definition.gravity = b2Vec2(x: 0, y: -980)
         definition.restitutionThreshold = restitutionThreshold
-        worldID = box2DWorldLock.withLock { b2CreateWorld(&definition) }
+        worldID = box2DWorldLock.withLock { b2CreateWorld(definition) }
     }
 
     deinit {
@@ -262,24 +262,24 @@ public final class PhysicsWorld {
 
         let contactEvents = b2World_GetContactEvents(worldID)
         for i in 0 ..< Int(contactEvents.beginCount) {
-            let event = contactEvents.beginEvents[i]
+            let event = contactEvents.beginEvents![i]
             guard let a = PhysicsBody.from(shape: event.shapeIdA), let b = PhysicsBody.from(shape: event.shapeIdB) else { continue }
             touch(a, b, began: true) { Self.makeContact(a, b, contact: event.contactId) }
         }
         for i in 0 ..< Int(contactEvents.endCount) {
-            let event = contactEvents.endEvents[i]
+            let event = contactEvents.endEvents![i]
             guard let a = PhysicsBody.from(shape: event.shapeIdA), let b = PhysicsBody.from(shape: event.shapeIdB) else { continue }
             touch(a, b, began: false) { Self.makeContact(a, b) }
         }
 
         let sensorEvents = b2World_GetSensorEvents(worldID)
         for i in 0 ..< Int(sensorEvents.beginCount) {
-            let event = sensorEvents.beginEvents[i]
+            let event = sensorEvents.beginEvents![i]
             guard let a = PhysicsBody.from(shape: event.sensorShapeId), let b = PhysicsBody.from(shape: event.visitorShapeId) else { continue }
             touch(a, b, began: true) { Self.makeContact(a, b) }
         }
         for i in 0 ..< Int(sensorEvents.endCount) {
-            let event = sensorEvents.endEvents[i]
+            let event = sensorEvents.endEvents![i]
             guard let a = PhysicsBody.from(shape: event.sensorShapeId), let b = PhysicsBody.from(shape: event.visitorShapeId) else { continue }
             touch(a, b, began: false) { Self.makeContact(a, b) }
         }

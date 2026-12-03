@@ -3,7 +3,7 @@
 //  SpritePhysics
 //
 
-import CBox2D
+import Physics2D
 import SpriteCore
 
 /// Collision geometry of a ``PhysicsBody`` in the body's local coordinates.
@@ -55,8 +55,8 @@ enum ShapePrimitive {
         switch self {
         case let .circle(circle):
             return .pi * circle.radius * circle.radius
-        case var .polygon(polygon):
-            return b2ComputePolygonMass(&polygon, 1).mass
+        case let .polygon(polygon):
+            return b2ComputePolygonMass(polygon, 1).mass
         case .segment:
             return 0
         }
@@ -64,10 +64,10 @@ enum ShapePrimitive {
 
     func massData(density: Float) -> b2MassData {
         switch self {
-        case var .circle(circle):
-            return b2ComputeCircleMass(&circle, density)
-        case var .polygon(polygon):
-            return b2ComputePolygonMass(&polygon, density)
+        case let .circle(circle):
+            return b2ComputeCircleMass(circle, density)
+        case let .polygon(polygon):
+            return b2ComputePolygonMass(polygon, density)
         case .segment:
             return b2MassData(mass: 0, center: b2Vec2(x: 0, y: 0), rotationalInertia: 0)
         }
@@ -91,12 +91,12 @@ enum ShapePrimitive {
     @discardableResult
     func create(on body: b2BodyId, definition: inout b2ShapeDef) -> b2ShapeId {
         switch self {
-        case var .circle(circle):
-            return b2CreateCircleShape(body, &definition, &circle)
-        case var .polygon(polygon):
-            return b2CreatePolygonShape(body, &definition, &polygon)
-        case var .segment(segment):
-            return b2CreateSegmentShape(body, &definition, &segment)
+        case let .circle(circle):
+            return b2CreateCircleShape(body, definition, circle)
+        case let .polygon(polygon):
+            return b2CreatePolygonShape(body, definition, polygon)
+        case let .segment(segment):
+            return b2CreateSegmentShape(body, definition, segment)
         }
     }
 }
@@ -153,9 +153,9 @@ extension PhysicsShape {
         }
         return pieces.compactMap { piece in
             var points = piece.map(b2Vec2.init)
-            var b2hull = b2ComputeHull(&points, Int32(points.count))
+            let b2hull = b2ComputeHull(&points, Int32(points.count))
             guard b2hull.count >= 3 else { return nil }
-            return b2MakePolygon(&b2hull, 0)
+            return b2MakePolygon(b2hull, 0)
         }
     }
 }

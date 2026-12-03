@@ -10,7 +10,7 @@ import Glibc
 #elseif canImport(Musl)
 import Musl
 #endif
-import CBox2D
+import Physics2D
 import SpriteCore
 
 /// Lets two bodies slide along an axis without turning against each other, like SpriteKit's
@@ -59,7 +59,7 @@ public final class SlidingJoint: PhysicsJoint {
         definition.enableLimit = shouldEnableLimits
         definition.lowerTranslation = min(lowerDistanceLimit, upperDistanceLimit)
         definition.upperTranslation = max(lowerDistanceLimit, upperDistanceLimit)
-        return b2CreatePrismaticJoint(world, &definition)
+        return b2CreatePrismaticJoint(world, definition)
     }
 
     private func updateLimits() {

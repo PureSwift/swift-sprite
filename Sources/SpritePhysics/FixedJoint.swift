@@ -3,7 +3,7 @@
 //  SpritePhysics
 //
 
-import CBox2D
+import Physics2D
 import SpriteCore
 
 /// Welds two bodies together, preventing relative translation and rotation (Box2D weld joint).
@@ -25,6 +25,6 @@ public final class FixedJoint: PhysicsJoint {
         // Zero stiffness makes the weld rigid.
         definition.linearHertz = 0
         definition.angularHertz = 0
-        return b2CreateWeldJoint(world, &definition)
+        return b2CreateWeldJoint(world, definition)
     }
 }

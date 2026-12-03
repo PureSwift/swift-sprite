@@ -3,7 +3,7 @@
 //  SpritePhysics
 //
 
-import CBox2D
+import Physics2D
 import SpriteCore
 
 /// Damped spring between two anchors (Box2D distance joint with a spring).
@@ -56,6 +56,6 @@ public final class SpringJoint: PhysicsJoint {
         definition.hertz = frequency
         definition.dampingRatio = damping
         definition.enableLimit = false
-        return b2CreateDistanceJoint(world, &definition)
+        return b2CreateDistanceJoint(world, definition)
     }
 }
