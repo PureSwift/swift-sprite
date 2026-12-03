@@ -148,10 +148,20 @@ public final class PhysicsBody {
 
     // MARK: - Ownership
 
+    #if $Embedded
+    /// Object represented by this body, such as a scene node.
+    ///
+    /// Embedded Swift has no weak references, so the body doesn't know when its owner goes away:
+    /// an owner must set this back to `nil` before it's freed.
+    public unowned(unsafe) var owner: AnyObject?
+    #else
     /// Object represented by this body, such as a scene node.
     public weak var owner: AnyObject?
+    #endif
 
-    public internal(set) weak var world: PhysicsWorld?
+    /// The world the body is in. A world sets this back to `nil` when the body leaves it, and
+    /// when the world is freed, so it never dangles.
+    public internal(set) unowned(unsafe) var world: PhysicsWorld?
 
     /// Where the owner puts the body while it isn't in a world, in the world's coordinates.
     ///
