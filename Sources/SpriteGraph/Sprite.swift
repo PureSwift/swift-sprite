@@ -3,14 +3,8 @@
 //  SpriteGraph
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
 import SpriteCore
+import SpriteMath
 
 /// Node that draws a textured or solid-color rectangle.
 open class Sprite: Node, Warpable {
@@ -154,9 +148,9 @@ open class Sprite: Node, Warpable {
         // The sprite's rotation on screen, counterclockwise; pixel rows run down, so the
         // render target's angle is the opposite.
         let screen = context.viewTransform * context.transform
-        let rotation = -atan2f(screen.columns.0.y, screen.columns.0.x)
+        let rotation = -Math.atan2(screen.columns.0.y, screen.columns.0.x)
         let height = Lighting.heightFraction * min(context.viewportSize.x, context.viewportSize.y)
-        return Lighting(ambient: ambient, lights: matching.map(\.light), height: height, normalTexture: normalTexture,
+        return Lighting(ambient: ambient, lights: matching.map { $0.light }, height: height, normalTexture: normalTexture,
                         textureRect: texture.uvRect, rotation: rotation)
     }
 

@@ -17,10 +17,10 @@ import SpriteCore
 /// ]).timingMode(.easeInEaseOut)
 /// node.run(.repeatForever(pulse))
 /// ```
-public struct Action: Sendable {
+nonisolated public struct Action: Sendable {
 
     /// Easing applied to an action's progress.
-    public enum TimingMode: Hashable, Sendable {
+    nonisolated public enum TimingMode: Hashable, Sendable {
         case linear
         case easeIn
         case easeOut
@@ -38,13 +38,29 @@ public struct Action: Sendable {
         }
     }
 
+    #if $Embedded
+    // Embedded Swift has no main actor; everything runs where the scene does.
+
+    /// Callback invoked with the node running the action.
+    public typealias Block = @Sendable (Node) -> Void
+
+    /// Callback invoked with the node and elapsed time of a custom action.
+    public typealias CustomBlock = @Sendable (Node, Duration) -> Void
+
+    /// Callback invoked when an action a node runs completes.
+    public typealias Completion = () -> Void
+    #else
     /// Callback invoked on the main actor with the node running the action.
     public typealias Block = @MainActor @Sendable (Node) -> Void
 
     /// Callback invoked with the node and elapsed time of a custom action.
     public typealias CustomBlock = @MainActor @Sendable (Node, Duration) -> Void
 
-    indirect enum Kind: Sendable {
+    /// Callback invoked on the main actor when an action a node runs completes.
+    public typealias Completion = @MainActor () -> Void
+    #endif
+
+    nonisolated indirect enum Kind: Sendable {
         case move(by: Vector2)
         case moveTo(x: Float?, y: Float?)
         case follow(FollowPath, asOffset: Bool, orientToPath: Bool)
@@ -114,7 +130,7 @@ public struct Action: Sendable {
 
 // MARK: - Modifiers
 
-public extension Action {
+nonisolated public extension Action {
 
     /// Returns a copy with the given easing applied over its whole duration.
     func timingMode(_ mode: TimingMode) -> Action {
@@ -192,7 +208,7 @@ public extension Action {
 
 // MARK: - Physics
 
-public extension Action {
+nonisolated public extension Action {
 
     /// Pushes the node's physics body with a force for the duration, as calling
     /// ``PhysicsBody/applyForce(_:at:)`` every frame would, like `SKAction.applyForce(_:duration:)`.
@@ -280,7 +296,7 @@ public extension Action {
 
 // MARK: - Transform
 
-public extension Action {
+nonisolated public extension Action {
 
     static func move(by delta: Vector2, duration: Duration) -> Action {
         Action(.move(by: delta), duration: duration)
@@ -336,33 +352,6 @@ public extension Action {
         Action(.reach(.node(NodeReference(node)), root: rootNode.map(NodeReference.init)), duration: duration)
     }
 
-    /// Reaches for a point at a speed in points a second, like `SKAction.reach(to:rootNode:velocity:)`.
-    ///
-    /// As in SpriteKit, the duration is worked out now, from the chain down the root's first
-    /// children to its last node and the turns that end would take: it's the distance the end
-    /// moves over the first seven eighths of the turns, at the speed. A speed of zero never gets
-    /// under way, so the action has no duration.
-    @MainActor
-    static func reach(to point: Vector2, rootNode: Node, velocity: Float) -> Action {
-        let end = rootNode.firstDescendantLeaf
-        let solver = ReachSolver(end: end, root: rootNode)
-        let distance = solver.distance(to: solver.solve(toward: point))
-        return Action(.reach(.point(point), root: NodeReference(rootNode)),
-                      seconds: velocity == 0 ? (distance > 0 ? .infinity : 0) : Double(distance / velocity))
-    }
-
-    /// Reaches for where `node` is when the action starts, at a speed in points a second. The
-    /// duration is worked out from where `node` is now.
-    @MainActor
-    static func reach(to node: Node, rootNode: Node, velocity: Float) -> Action {
-        let end = rootNode.firstDescendantLeaf
-        let solver = ReachSolver(end: end, root: rootNode)
-        let target = ReachTarget.node(NodeReference(node))
-        let distance = target.point(in: solver.top).map { solver.distance(to: solver.solve(toward: $0)) } ?? 0
-        return Action(.reach(target, root: NodeReference(rootNode)),
-                      seconds: velocity == 0 ? (distance > 0 ? .infinity : 0) : Double(distance / velocity))
-    }
-
     static func rotate(by radians: Float, duration: Duration) -> Action {
         Action(.rotate(by: radians), duration: duration)
     }
@@ -399,9 +388,38 @@ public extension Action {
     }
 }
 
+/// The reach factories work out a duration from nodes, so they run on the main actor.
+public extension Action {
+
+    /// Reaches for a point at a speed in points a second, like `SKAction.reach(to:rootNode:velocity:)`.
+    ///
+    /// As in SpriteKit, the duration is worked out now, from the chain down the root's first
+    /// children to its last node and the turns that end would take: it's the distance the end
+    /// moves over the first seven eighths of the turns, at the speed. A speed of zero never gets
+    /// under way, so the action has no duration.
+    static func reach(to point: Vector2, rootNode: Node, velocity: Float) -> Action {
+        let end = rootNode.firstDescendantLeaf
+        let solver = ReachSolver(end: end, root: rootNode)
+        let distance = solver.distance(to: solver.solve(toward: point))
+        return Action(.reach(.point(point), root: NodeReference(rootNode)),
+                      seconds: velocity == 0 ? (distance > 0 ? .infinity : 0) : Double(distance / velocity))
+    }
+
+    /// Reaches for where `node` is when the action starts, at a speed in points a second. The
+    /// duration is worked out from where `node` is now.
+    static func reach(to node: Node, rootNode: Node, velocity: Float) -> Action {
+        let end = rootNode.firstDescendantLeaf
+        let solver = ReachSolver(end: end, root: rootNode)
+        let target = ReachTarget.node(NodeReference(node))
+        let distance = target.point(in: solver.top).map { solver.distance(to: solver.solve(toward: $0)) } ?? 0
+        return Action(.reach(target, root: NodeReference(rootNode)),
+                      seconds: velocity == 0 ? (distance > 0 ? .infinity : 0) : Double(distance / velocity))
+    }
+}
+
 // MARK: - Appearance
 
-public extension Action {
+nonisolated public extension Action {
 
     /// Fades to fully opaque. Unlike fading to an alpha of 1, it reverses into ``fadeOut(duration:)``.
     static func fadeIn(duration: Duration) -> Action {
@@ -508,7 +526,7 @@ public extension Action {
 
 // MARK: - Control
 
-public extension Action {
+nonisolated public extension Action {
 
     /// Animates the node's playback speed to a nonnegative target.
     /// The node's current speed also controls this action's progress.
@@ -658,7 +676,7 @@ public extension Action {
     }
 
     static func group(_ actions: [Action]) -> Action {
-        Action(.group(actions), seconds: actions.map(\.scaledSeconds).max() ?? 0)
+        Action(.group(actions), seconds: actions.map { $0.scaledSeconds }.max() ?? 0)
     }
 
     static func `repeat`(_ action: Action, count: Int) -> Action {
@@ -671,7 +689,7 @@ public extension Action {
 }
 
 /// A path's first subpath as straight segments, measured along its length, for following.
-struct FollowPath: Sendable {
+nonisolated struct FollowPath: Sendable {
 
     /// The points to pass through, in order; one alone for a path that only moves.
     let points: [Vector2]
@@ -775,18 +793,21 @@ struct FollowPath: Sendable {
     }
 }
 
-enum AudioControl: Sendable {
+nonisolated enum AudioControl: Sendable {
     case play
     case pause
     case stop
 }
 
-enum AudioProperty: Sendable {
+nonisolated enum AudioProperty: Sendable {
     case volume
     case stereoPan
     case playbackRate
+}
 
-    @MainActor func value(of node: AudioNode) -> Float {
+extension AudioProperty {
+
+    func value(of node: AudioNode) -> Float {
         switch self {
         case .volume: node.volume
         case .stereoPan: node.stereoPan
@@ -794,7 +815,7 @@ enum AudioProperty: Sendable {
         }
     }
 
-    @MainActor func set(_ value: Float, on node: AudioNode) {
+    func set(_ value: Float, on node: AudioNode) {
         switch self {
         case .volume: node.volume = max(0, value)
         case .stereoPan: node.stereoPan = max(-1, min(1, value))

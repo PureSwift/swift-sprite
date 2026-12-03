@@ -10,7 +10,6 @@ import SpritePhysics
 ///
 /// Coordinates are Y-up. A node's transform is applied as translate → rotate → scale,
 /// and `zPosition`, `alpha`, `speed` and `isPaused` accumulate down the hierarchy.
-@MainActor
 open class Node {
 
     // MARK: - Properties
@@ -56,7 +55,16 @@ open class Node {
     /// and physics.
     public var constraints: [Constraint] = []
 
+    #if $Embedded
+    public private(set) var parent: Node? {
+        get { _parent.node }
+        set { _parent = NodeLink(newValue) }
+    }
+
+    private var _parent = NodeLink<Node>()
+    #else
     public private(set) weak var parent: Node?
+    #endif
 
     public private(set) var children: [Node] = []
 
@@ -75,16 +83,40 @@ open class Node {
             }
             physicsBody?.owner = self
             // Until the scene steps, the body is where the node is in the scene.
-            physicsBody?.detachedTransform = { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, let scene = self.scene else { return nil }
-                    let sceneInverse = scene.worldMatrix.inverse ?? .identity
-                    return Scene.decompose(sceneInverse * self.worldMatrix)
-                }
+            #if $Embedded
+            // The node clears this when it's freed, so it never runs on a freed node.
+            physicsBody?.detachedTransform = { [unowned(unsafe) self] in
+                self.transformInScene
             }
+            #else
+            physicsBody?.detachedTransform = { [weak self] in
+                MainActor.assumeIsolated { self?.transformInScene }
+            }
+            #endif
             physicsSyncedTransform = nil
         }
     }
+
+    /// Where the node is in its scene's coordinates, or `nil` outside a scene.
+    private var transformInScene: (position: Vector2, rotation: Float)? {
+        guard let scene else { return nil }
+        let sceneInverse = scene.worldMatrix.inverse ?? .identity
+        return Scene.decompose(sceneInverse * worldMatrix)
+    }
+
+    #if $Embedded
+    /// Marked when the node is freed, for the ``NodeLink``s that refer to it.
+    let lifetime = NodeLifetime()
+
+    deinit {
+        lifetime.isAlive = false
+        // Embedded Swift has no weak references: the body's owner must be let go by hand.
+        if let physicsBody, physicsBody.owner === self {
+            physicsBody.owner = nil
+            physicsBody.detachedTransform = nil
+        }
+    }
+    #endif
 
     /// The rotations this node may take as a joint of a reach action, like SpriteKit's
     /// `reachConstraints`. Without them it may turn any way.
@@ -201,7 +233,7 @@ open class Node {
             }
         }
         visit(self, point, 0)
-        return hits.sorted { ($0.z, $0.order) > ($1.z, $1.order) }.map(\.node)
+        return hits.sorted { ($0.z, $0.order) > ($1.z, $1.order) }.map { $0.node }
     }
 
     /// The topmost visible descendant at `point` (in this node's space), the first of
@@ -348,7 +380,7 @@ open class Node {
             if component == "." { continue }
             if component == ".." {
                 var seen = Set<ObjectIdentifier>()
-                candidates = candidates.compactMap(\.parent).filter { seen.insert(ObjectIdentifier($0)).inserted }
+                candidates = candidates.compactMap { $0.parent }.filter { seen.insert(ObjectIdentifier($0)).inserted }
             } else {
                 candidates = candidates.flatMap { parent in
                     parent.children.filter { pattern.matches($0.name) }
@@ -414,7 +446,7 @@ open class Node {
     }
 }
 
-extension Rect {
+nonisolated extension Rect {
 
     /// Whether `point` is inside or on an edge, as SpriteKit tests nodes.
     func containsIncludingEdges(_ point: Vector2) -> Bool {

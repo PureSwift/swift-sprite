@@ -67,6 +67,42 @@ import Testing
         #expect(NodeNamePattern("]")?.matches("]") == true)
     }
 
+    /// Embedded Swift's expressions, against the `Regex` other builds use, for every pattern
+    /// above and more.
+    @Test func embeddedExpressionsMatchAsRegexDoes() {
+        func expanded(_ pattern: String) -> String {
+            pattern.unicodeScalars.map { $0 == "*" ? ".*" : $0 == "?" ? ".?" : String($0) }.joined()
+        }
+        let taken = [
+            "a", "**", "a*", "?", "x?y", "??", "[^a]", "[!a]", "[^a,b]", "[a,]", "[a-]", "[-a]", "[]a]",
+            "[^]a]", "[*]", "[?]", "\\[", "\\]", "\\\\", "[\\]]", "[\\^]", "\\*", "x\\*y", "\\é", "\\Qa\\E",
+            "\\Qa*\\E", "\\a", "a.b", "a|b", "(a)", "(?:a|x)y", "a{2}", "a{1,}", "a{0,1}b", "a+", "a+?", "(a|b)+",
+            "]", "}", "x.y", "enemy[1-3]", "[a-c,x-z]", "[🐱,🐶]", "*[0-9]*end", "^a$", "a\\.b", "[\\.]", "日*",
+            // A `?` stands for `.?`, so this is a group, not a lookahead.
+            "(?=a)",
+        ]
+        let rejected = [
+            "[]", "[", "[a", "[^]", "[[]", "[9-0]", "a(", "(", "+", "{", "a{", "{2}", "a{,2}", "\\", "a\\", "[a\\]",
+            "\\w", "\\sb", "[[:alpha:]]", "a++", "a{2}{3}",
+        ]
+        let names = Self.names.compactMap { $0 }.filter { !$0.isEmpty }
+            + ["aaa", "aab", "xay", "ay", "enemy2", "enemy4", "item42end", "itemend", "y", "🐱", "a.b", "日本"]
+        for pattern in taken {
+            guard let expression = NamePatternExpression(expanded(pattern)) else {
+                Issue.record("\(pattern) isn't taken")
+                continue
+            }
+            let regex = NodeNamePattern(pattern)
+            #expect(regex != nil, "\(pattern)")
+            for name in names {
+                #expect(expression.matches(name) == regex?.matches(name), "\(pattern) on \(name)")
+            }
+        }
+        for pattern in rejected {
+            #expect(NamePatternExpression(expanded(pattern)) == nil, "\(pattern)")
+        }
+    }
+
     @Test func pathsSplitBeforeMatching() {
         let root = Node()
         for name in ["ab", ".", "a.b"] {

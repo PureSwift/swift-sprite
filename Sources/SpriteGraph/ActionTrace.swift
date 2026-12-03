@@ -3,6 +3,7 @@
 //  SpriteGraph
 //
 
+#if !$Embedded
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -10,8 +11,9 @@ import Glibc
 #elseif canImport(Musl)
 import Musl
 #endif
+#endif
 
-extension Action: CustomStringConvertible {
+nonisolated extension Action: CustomStringConvertible {
 
     /// Compact summary, e.g. `sequence [move 1.0s, wait 0.5s, block]`.
     public var description: String {
@@ -43,17 +45,20 @@ extension Action: CustomStringConvertible {
         case .changeCharge: return "changeCharge" + time
         case .fieldStrength: return "strength" + time
         case .fieldFalloff: return "falloff" + time
-        case .sequence(let actions): return "sequence [\(actions.map(\.description).joined(separator: ", "))]"
-        case .group(let actions): return "group [\(actions.map(\.description).joined(separator: ", "))]"
+        case .sequence(let actions): return "sequence [\(actions.map { $0.description }.joined(separator: ", "))]"
+        case .group(let actions): return "group [\(actions.map { $0.description }.joined(separator: ", "))]"
         case .`repeat`(let action, let count):
             return count.map { "repeat \($0) (\(action))" } ?? "forever (\(action))"
         }
     }
 }
 
-@MainActor
 enum ActionTrace {
 
+    #if $Embedded
+    // Embedded Swift has no environment or standard error to trace to.
+    static func started(_ action: Action, on node: Node, key: String?) {}
+    #else
     /// With `SPRITE_TRACE_ACTIONS` set, every action a node is given is written to standard error.
     static let isEnabled = getenv("SPRITE_TRACE_ACTIONS") != nil
 
@@ -65,4 +70,5 @@ enum ActionTrace {
         var line = Array("sprite: \(target) runs \(action)\(suffix)\n".utf8)
         _ = line.withUnsafeMutableBytes { write(2, $0.baseAddress, $0.count) }
     }
+    #endif
 }

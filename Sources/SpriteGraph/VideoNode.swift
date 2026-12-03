@@ -78,7 +78,7 @@ open class VideoNode: Sprite {
 }
 
 /// Where a video node is in its video this frame.
-public struct VideoPlayback: Hashable, Sendable {
+nonisolated public struct VideoPlayback: Hashable, Sendable {
     /// Identifies the node across frames.
     public var id: ObjectIdentifier
     public var fileName: String
@@ -100,7 +100,7 @@ public struct VideoPlayback: Hashable, Sendable {
 }
 
 /// The frame a video output shows for a video node.
-public struct VideoFrame: Hashable, Sendable {
+nonisolated public struct VideoFrame: Hashable, Sendable {
     public var texture: Texture
     /// The video's display size in points, which can differ from the texture's pixel size.
     public var size: Vector2
@@ -116,7 +116,7 @@ public struct VideoFrame: Hashable, Sendable {
 
 /// Shows a scene's video nodes. The scene calls it at the end of each frame with every video
 /// node in its tree; a node missing from the list has left the scene, and its video can close.
-@MainActor public protocol SceneVideoOutput: AnyObject {
+public protocol SceneVideoOutput: AnyObject {
 
     /// The frame to show for each video, by ``VideoPlayback/id``; a video missing from the
     /// result shows nothing new.

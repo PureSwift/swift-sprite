@@ -3,17 +3,11 @@
 //  SpriteGraph
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
 import SpriteCore
+import SpriteMath
 
 /// The rotations a node may take as a joint of a reach, like `SKReachConstraints`.
-public struct ReachConstraints: Hashable, Sendable {
+nonisolated public struct ReachConstraints: Hashable, Sendable {
 
     /// The smallest rotation, in radians.
     public var lowerAngleLimit: Float
@@ -29,10 +23,18 @@ public struct ReachConstraints: Hashable, Sendable {
 }
 
 /// A node an action refers to without keeping it.
-@MainActor
 final class NodeReference {
 
+    #if $Embedded
+    var node: Node? {
+        get { _node.node }
+        set { _node = NodeLink(newValue) }
+    }
+
+    private var _node = NodeLink<Node>()
+    #else
     weak var node: Node?
+    #endif
 
     nonisolated init(_ node: Node?) {
         self.node = node
@@ -40,7 +42,7 @@ final class NodeReference {
 }
 
 /// Where a reach action stretches to.
-enum ReachTarget: Sendable {
+nonisolated enum ReachTarget: Sendable {
 
     /// A point in the scene's coordinates.
     case point(Vector2)
@@ -56,7 +58,6 @@ enum ReachTarget: Sendable {
 /// solve stops once every joint of a pass skips its turn, or once the end node is within a point
 /// of the target. Each joint is kept within its ``Node/reachConstraints``. All of this, the
 /// thresholds included, was measured from SpriteKit.
-@MainActor
 struct ReachSolver {
 
     /// SpriteKit stops once the end node is closer than this, in points.
@@ -98,7 +99,7 @@ struct ReachSolver {
             ancestor = node.parent
         }
         self.joints = found ? joints.reversed() : []
-        start = self.joints.map(\.zRotation)
+        start = self.joints.map { $0.zRotation }
         var top = end
         while let parent = top.parent { top = parent }
         let toTop = top.localMatrix.inverse ?? .identity
@@ -163,12 +164,12 @@ struct ReachSolver {
         guard lengths > 0 else { return 0 }
         let cosine = min(max((a * b).sum() / lengths, -1), 1)
         let cross = a.x * b.y - a.y * b.x
-        return cross > 0 ? acosf(cosine) : cross < 0 ? -acosf(cosine) : 0
+        return cross > 0 ? Math.acos(cosine) : cross < 0 ? -Math.acos(cosine) : 0
     }
 
     /// An angle in `[-π, π)`.
     static func wrap(_ angle: Float) -> Float {
-        var wrapped = fmodf(angle + .pi, 2 * .pi)
+        var wrapped = Math.fmod(angle + .pi, 2 * .pi)
         if wrapped < 0 { wrapped += 2 * .pi }
         return wrapped - .pi
     }
@@ -200,7 +201,6 @@ extension ReachTarget {
 
     /// The target in the space of `top`, the top of the reaching node's tree: a scene's
     /// coordinates when it's a scene. A node in another tree is taken at its position.
-    @MainActor
     func point(in top: Node) -> Vector2? {
         switch self {
         case let .point(point):
@@ -216,7 +216,7 @@ extension ReachTarget {
 }
 
 /// A vector's length.
-private func magnitude(_ vector: Vector2) -> Float {
+nonisolated private func magnitude(_ vector: Vector2) -> Float {
     (vector * vector).sum().squareRoot()
 }
 

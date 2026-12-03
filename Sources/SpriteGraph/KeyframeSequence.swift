@@ -6,13 +6,13 @@
 import SpriteCore
 
 /// Value that keyframe sequences can interpolate.
-public protocol Interpolatable: Sendable {
+nonisolated public protocol Interpolatable: Sendable {
     static func interpolate(_ a: Self, _ b: Self, fraction: Float) -> Self
     /// The sum of four values, each scaled by its weight, for spline interpolation.
     static func combine(_ a: Self, _ b: Self, _ c: Self, _ d: Self, weights: SIMD4<Float>) -> Self
 }
 
-extension Float: Interpolatable {
+nonisolated extension Float: Interpolatable {
     public static func interpolate(_ a: Float, _ b: Float, fraction: Float) -> Float {
         a + (b - a) * fraction
     }
@@ -22,7 +22,7 @@ extension Float: Interpolatable {
     }
 }
 
-extension SIMD2: Interpolatable where Scalar == Float {
+nonisolated extension SIMD2: Interpolatable where Scalar == Float {
     public static func interpolate(_ a: SIMD2<Float>, _ b: SIMD2<Float>, fraction: Float) -> SIMD2<Float> {
         a + (b - a) * fraction
     }
@@ -33,7 +33,7 @@ extension SIMD2: Interpolatable where Scalar == Float {
     }
 }
 
-extension Color: Interpolatable {
+nonisolated extension Color: Interpolatable {
     public static func interpolate(_ a: Color, _ b: Color, fraction: Float) -> Color {
         a.mix(with: b, fraction: fraction)
     }
@@ -42,7 +42,7 @@ extension Color: Interpolatable {
         func channel(_ value: (Color) -> Float) -> Float {
             (SIMD4(value(a), value(b), value(c), value(d)) * weights).sum()
         }
-        return Color(red: channel(\.red), green: channel(\.green), blue: channel(\.blue), alpha: channel(\.alpha))
+        return Color(red: channel { $0.red }, green: channel { $0.green }, blue: channel { $0.blue }, alpha: channel { $0.alpha })
     }
 }
 
@@ -53,10 +53,10 @@ extension Color: Interpolatable {
 ///     (0, .white), (0.5, .yellow), (1, Color(red: 1, green: 0, blue: 0, alpha: 0)),
 /// ])
 /// ```
-public struct KeyframeSequence<Value: Interpolatable>: Sendable {
+nonisolated public struct KeyframeSequence<Value: Interpolatable>: Sendable {
 
     /// How values between keyframes are found, as in `SKInterpolationMode`.
-    public enum InterpolationMode: Sendable {
+    nonisolated public enum InterpolationMode: Sendable {
         /// Straight lines between keyframes.
         case linear
         /// A cubic curve through the keyframes, flat at the first and last. At each other
@@ -68,14 +68,14 @@ public struct KeyframeSequence<Value: Interpolatable>: Sendable {
     }
 
     /// What times past the last keyframe sample, as in `SKRepeatMode`.
-    public enum RepeatMode: Sendable {
+    nonisolated public enum RepeatMode: Sendable {
         /// The first keyframe's value before it and the last's after it.
         case clamp
         /// Time wraps to zero at the last keyframe's time, before and after.
         case loop
     }
 
-    public struct Keyframe: Sendable {
+    nonisolated public struct Keyframe: Sendable {
         public var time: Float
         public var value: Value
 

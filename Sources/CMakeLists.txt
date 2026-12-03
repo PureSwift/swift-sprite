@@ -9,7 +9,9 @@ sprite_add_library(SpritePhysics)
 target_link_libraries(SpritePhysics PUBLIC SpriteMath SpriteCore Physics2D)
 
 sprite_add_library(SpriteGraph)
-target_link_libraries(SpriteGraph PUBLIC SpriteCore SpritePhysics)
+# Main-actor unless marked otherwise; an Embedded build, which has no main actor, leaves this out.
+target_compile_options(SpriteGraph PRIVATE "SHELL:-default-isolation MainActor")
+target_link_libraries(SpriteGraph PUBLIC SpriteMath SpriteCore SpritePhysics)
 
 sprite_add_library(SpriteFormats)
 target_link_libraries(SpriteFormats PUBLIC SpriteCore SpriteGraph SpritePhysics PNG)

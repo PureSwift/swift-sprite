@@ -3,17 +3,10 @@
 //  SpriteGraph
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
 import SpriteCore
+import SpriteMath
 
 /// Mutable running state of an ``Action`` on a specific node.
-@MainActor
 protocol ActionState: AnyObject {
 
     /// Advances by `dt` seconds.
@@ -33,14 +26,12 @@ private let epsilon = 1e-9
 
 extension Action {
 
-    @MainActor
     func makeState() -> any ActionState {
         let base = makeBaseState()
         guard speed != 1 || timingMode != .linear else { return base }
         return ModifiedState(base, seconds: seconds, speed: speed, timingMode: timingMode)
     }
 
-    @MainActor
     private func makeBaseState() -> any ActionState {
         switch kind {
         case let .move(by: delta):
@@ -57,7 +48,7 @@ extension Action {
                 node.position = asOffset ? start + point : point
                 // SpriteKit turns the node only once the action is under way.
                 if orientToPath, t > 0, let direction {
-                    node.zRotation = atan2f(direction.y, direction.x) - .pi / 2
+                    node.zRotation = Math.atan2(direction.y, direction.x) - .pi / 2
                 }
             }
         case let .reach(target, root):
@@ -212,8 +203,8 @@ extension Action {
             }
         case let .warp(grids, times, restore):
             let seconds = seconds
-            return interpolating(from: { ($0 as? any Warpable)?.warpGeometry }) { node, start, t in
-                guard let warpable = node as? any Warpable else { return }
+            return interpolating(from: { Self.warpable($0)?.warpGeometry }) { node, start, t in
+                guard let warpable = Self.warpable(node) else { return }
                 warpable.warpGeometry = Self.warp(from: start, through: grids, times: times, restore: restore,
                     at: Double(t) * seconds, finished: t >= 1)
             }
@@ -247,6 +238,17 @@ extension Action {
         }
     }
 
+    /// The node as a ``Warpable``. Embedded Swift can't look up a conformance while running, so
+    /// there it finds SpriteGraph's own: ``Sprite`` and ``EffectNode``.
+    private static func warpable(_ node: Node) -> (any Warpable)? {
+        #if $Embedded
+        if let sprite = node as? Sprite { return sprite }
+        return node as? EffectNode
+        #else
+        return node as? any Warpable
+        #endif
+    }
+
     /// The grid `time` seconds into a warp animation that started from `start`.
     static func warp(from start: WarpGeometryGrid?, through grids: [WarpGeometryGrid], times: [Double], restore: Bool,
                      at time: Double, finished: Bool) -> WarpGeometryGrid? {
@@ -266,7 +268,6 @@ extension Action {
     }
 
     /// State applying `step` (the change in progress since the last frame) each frame.
-    @MainActor
     private func incremental(_ apply: @escaping (Node, Float) -> Void) -> any ActionState {
         IntervalState(seconds: seconds) { _ in
             var last: Float = 0
@@ -279,7 +280,6 @@ extension Action {
     }
 
     /// State working out a change when first run, then adding it a step at a time.
-    @MainActor
     private func accumulating(
         from change: @escaping (Node) -> Float,
         _ apply: @escaping (Node, Float) -> Void
@@ -298,7 +298,6 @@ extension Action {
 
     /// State growing a value toward `factor` times itself, by the ratio each step adds, so changes
     /// made meanwhile are scaled too.
-    @MainActor
     private func scaling(by factor: Float, _ apply: @escaping (Node, Float) -> Void) -> any ActionState {
         IntervalState(seconds: seconds) { _ in
             var last: Float = 1
@@ -312,7 +311,6 @@ extension Action {
     }
 
     /// State capturing a starting value when first run, then interpolating from it.
-    @MainActor
     private func interpolating<Value>(
         from start: @escaping (Node) -> Value,
         _ apply: @escaping (Node, Value, Float) -> Void
@@ -323,8 +321,7 @@ extension Action {
         }
     }
 
-    @MainActor
-    private func instant(_ apply: @escaping @MainActor (Node) -> Void) -> any ActionState {
+    private func instant(_ apply: @escaping (Node) -> Void) -> any ActionState {
         IntervalState(seconds: 0) { _ in { node, _ in apply(node) } }
     }
 }
@@ -332,7 +329,6 @@ extension Action {
 // MARK: - States
 
 /// Captures the original texture only when playback actually starts.
-@MainActor
 final class TextureAnimationState: ActionState {
     private let textures: [Texture]
     private let seconds: Double
@@ -388,7 +384,6 @@ final class TextureAnimationState: ActionState {
 }
 
 /// Leaf action interpolating progress `0...1` over a fixed duration.
-@MainActor
 final class IntervalState: ActionState {
 
     typealias Update = (Node, Double) -> Void
@@ -414,7 +409,6 @@ final class IntervalState: ActionState {
 }
 
 /// Runs actions one after another, carrying leftover time into the next.
-@MainActor
 final class SequenceState: ActionState {
 
     private let actions: [Action]
@@ -448,7 +442,6 @@ final class SequenceState: ActionState {
 }
 
 /// Runs actions simultaneously; completes when all have completed.
-@MainActor
 final class GroupState: ActionState {
 
     private var states: [any ActionState]
@@ -481,7 +474,6 @@ final class GroupState: ActionState {
 }
 
 /// Repeats an action a fixed number of times, or forever when `count` is `nil`.
-@MainActor
 final class RepeatState: ActionState {
 
     private let action: Action
@@ -519,7 +511,6 @@ final class RepeatState: ActionState {
 }
 
 /// Applies an action's speed and timing mode by remapping time passed to its base state.
-@MainActor
 final class ModifiedState: ActionState {
 
     private let base: any ActionState

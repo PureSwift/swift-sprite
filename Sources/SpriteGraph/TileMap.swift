@@ -1,7 +1,7 @@
 import SpriteCore
 
 /// A looping tile animation with uniformly timed frames.
-public struct TileAnimation: Sendable {
+nonisolated public struct TileAnimation: Sendable {
     public let textures: [Texture]
     public let timePerFrame: Duration
     let secondsPerFrame: Double
@@ -18,7 +18,7 @@ public struct TileAnimation: Sendable {
 }
 
 /// Immutable tile definitions shared by maps. IDs are application-defined.
-public struct TileSet: Sendable {
+nonisolated public struct TileSet: Sendable {
     /// Static textures and the first frame of each animation.
     public let textures: [UInt32: Texture]
     public let animations: [UInt32: TileAnimation]
@@ -43,7 +43,7 @@ public struct TileSet: Sendable {
 }
 
 /// A tile reference with Tiled-compatible flip flags.
-public struct Tile: Equatable, Sendable {
+nonisolated public struct Tile: Equatable, Sendable {
     public let id: UInt32
     public var flipHorizontally: Bool
     public var flipVertically: Bool
@@ -93,7 +93,7 @@ public struct Tile: Equatable, Sendable {
 open class TileMap: Node {
 
     /// How cells are arranged, as `SKTileSetType` arranges them.
-    public enum Layout: Sendable, Equatable {
+    nonisolated public enum Layout: Sendable, Equatable {
         /// Rows and columns of tile-sized cells.
         case grid
         /// Diamonds: each column steps half a tile right and down, each row half a tile right and up.
@@ -117,7 +117,7 @@ open class TileMap: Node {
     private var lines: [Int: [(id: UInt32, quad: SpriteQuad)]] = [:]
     private var animationStates: [UInt32: AnimationState] = [:]
 
-    private struct AnimationState {
+    nonisolated private struct AnimationState {
         var frame = 0
         /// Seconds since the frame changed.
         var elapsed: Double = 0

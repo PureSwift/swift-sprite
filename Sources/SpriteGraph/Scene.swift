@@ -10,7 +10,7 @@ import SpritePhysics
 open class Scene: Node {
 
     /// How the scene's ``size`` is mapped onto the viewport.
-    public enum ScaleMode: Hashable, Sendable {
+    nonisolated public enum ScaleMode: Hashable, Sendable {
         /// Stretches each axis independently to fill the viewport.
         case fill
         /// Uniformly scales to fill the viewport, cropping overflow.
@@ -100,8 +100,18 @@ open class Scene: Node {
     /// Called after node constraints are applied each frame.
     open func didApplyConstraints() { }
 
+    #if $Embedded
+    /// The node positional audio is heard from; without one, audio nodes aren't positional.
+    public var listener: Node? {
+        get { _listener.node }
+        set { _listener = NodeLink(newValue) }
+    }
+
+    private var _listener = NodeLink<Node>()
+    #else
     /// The node positional audio is heard from; without one, audio nodes aren't positional.
     public weak var listener: Node?
+    #endif
 
     /// Plays the scene's ``AudioNode``s; updated at the end of each frame.
     public var audioOutput: (any SceneAudioOutput)?
@@ -233,13 +243,13 @@ open class Scene: Node {
     }
 
     /// Advances the scene, then renders and presents it through `backend`.
-    public func present(on backend: some SpriteRenderBackend, deltaTime: Duration) throws {
+    public final func present(on backend: some SpriteRenderBackend, deltaTime: Duration) throws {
         advance(by: deltaTime)
         try backend.render(makeFrame(viewportSize: backend.drawableSize), clearColor: backgroundColor)
     }
 }
 
-extension Duration {
+nonisolated extension Duration {
 
     /// Duration in seconds as a floating point value.
     var seconds: Double {

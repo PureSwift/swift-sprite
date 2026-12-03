@@ -3,18 +3,12 @@
 //  SpriteGraph
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
 import SpriteCore
+import SpriteMath
 
 /// Lower and upper limits for a constraint, like SpriteKit's `SKRange`. Either side may be
 /// unlimited.
-public struct ConstraintRange: Hashable, Sendable {
+nonisolated public struct ConstraintRange: Hashable, Sendable {
 
     public var lowerLimit: Float
     public var upperLimit: Float
@@ -45,10 +39,10 @@ public struct ConstraintRange: Hashable, Sendable {
 /// Limits a node's position or rotation each frame after actions and physics, like
 /// SpriteKit's `SKConstraint`. Constraints work in the node's parent's coordinates, or for
 /// position and rotation limits in ``referenceNode``'s, and apply in the order a node lists them.
-@MainActor public final class Constraint {
+public final class Constraint {
 
     /// What a distance or orientation constraint measures from.
-    public enum Target {
+    nonisolated public enum Target {
         case node(Node)
         /// A point in the constrained node's parent's coordinates.
         case point(Vector2)
@@ -56,7 +50,7 @@ public struct ConstraintRange: Hashable, Sendable {
         case pointInNode(Vector2, Node)
     }
 
-    public enum Kind {
+    nonisolated public enum Kind {
         /// Keeps the position within ranges on each axis.
         case position(x: ConstraintRange, y: ConstraintRange)
         /// Keeps the distance to a target within a range, moving along the line to it.
@@ -73,9 +67,20 @@ public struct ConstraintRange: Hashable, Sendable {
     /// Disabled constraints are skipped.
     public var isEnabled = true
 
+    #if $Embedded
+    /// For position and rotation limits, the node whose coordinates they are measured in,
+    /// instead of the constrained node's parent.
+    public var referenceNode: Node? {
+        get { _referenceNode.node }
+        set { _referenceNode = NodeLink(newValue) }
+    }
+
+    private var _referenceNode = NodeLink<Node>()
+    #else
     /// For position and rotation limits, the node whose coordinates they are measured in,
     /// instead of the constrained node's parent.
     public weak var referenceNode: Node?
+    #endif
 
     public init(_ kind: Kind) {
         self.kind = kind
@@ -147,7 +152,7 @@ public struct ConstraintRange: Hashable, Sendable {
             let delta = point - node.position
             guard delta.x != 0 || delta.y != 0 else { return }
             // SpriteKit reports the facing angle within [0, 2π) and clamps the raw difference.
-            var facing = atan2f(delta.y, delta.x)
+            var facing = Math.atan2(delta.y, delta.x)
             if facing < 0 { facing += 2 * .pi }
             node.zRotation = facing + offsetRange.clamp(node.zRotation - facing)
         case let .rotation(range):

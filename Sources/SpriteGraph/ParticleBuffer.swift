@@ -8,7 +8,7 @@ import SpriteCore
 /// Structure-of-arrays particle storage: each attribute is a contiguous array.
 ///
 /// Dead particles are swap-removed, so indices are not stable across updates.
-struct ParticleBuffer {
+nonisolated struct ParticleBuffer {
 
     var position: [Vector2] = []
     var velocity: [Vector2] = []

@@ -3,21 +3,15 @@
 //  SpriteGraph
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
 import SpriteCore
+import SpriteMath
 
 /// A filter an ``EffectNode`` draws its children's image through, standing in for the Core
 /// Image filter of the same name on an `SKEffectNode`.
 ///
 /// Each was measured from SpriteKit, which runs Core Image on the image's sRGB values without
 /// color management: color filters work on unpremultiplied color and clamp the result.
-public enum EffectFilter: Hashable, Sendable {
+nonisolated public enum EffectFilter: Hashable, Sendable {
     /// `CIGaussianBlur`: a Gaussian blur whose standard deviation is half the radius, in pixels.
     /// The image grows by three standard deviations each way.
     case gaussianBlur(radius: Float)
@@ -55,7 +49,7 @@ public enum EffectFilter: Hashable, Sendable {
             return .color(ColorTransform(rows: [[-1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, 0], [0, 0, 0, 1]],
                 bias: [1, 1, 1, 0]))
         case let .exposureAdjust(ev):
-            let scale = powf(2, ev)
+            let scale = Math.pow(2, ev)
             return .color(ColorTransform(rows: [[scale, 0, 0, 0], [0, scale, 0, 0], [0, 0, scale, 0], [0, 0, 0, 1]]))
         case let .gammaAdjust(power):
             return .color(ColorTransform(power: power))

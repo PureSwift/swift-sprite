@@ -5,7 +5,6 @@
 
 import SpriteCore
 
-@MainActor
 public extension SpriteRenderBackend {
 
     /// Draws a node and its descendants into a new texture, like SpriteKit's

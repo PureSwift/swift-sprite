@@ -209,7 +209,7 @@ open class ShapeNode: Node {
                 (positions[index], coverage[index],
                  fading ? .zero : Vector2(tileLength > 0 ? coordinates[index].x / tileLength : 0, coordinates[index].y))
             }
-            let us = corners.map(\.tile.x)
+            let us = corners.map { $0.tile.x }
             // A triangle at one distance, as a join is, lies in a single tile.
             let first = (us.min()! + 1e-5).rounded(.down), last = max(first, (us.max()! - 1e-5).rounded(.down))
             var tile = first

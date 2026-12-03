@@ -10,7 +10,7 @@ import SpriteCore
 open class Label: Node {
 
     /// A span of text drawn in its own font, size and color, like a run of an attributed string.
-    public struct TextRun: Sendable {
+    nonisolated public struct TextRun: Sendable {
 
         public var text: String
 
@@ -44,13 +44,13 @@ open class Label: Node {
         }
     }
 
-    public enum HorizontalAlignment: Hashable, Sendable {
+    nonisolated public enum HorizontalAlignment: Hashable, Sendable {
         case left
         case center
         case right
     }
 
-    public enum VerticalAlignment: Hashable, Sendable {
+    nonisolated public enum VerticalAlignment: Hashable, Sendable {
         /// The first line's baseline sits at the node's origin.
         case baseline
         case center
@@ -122,7 +122,7 @@ open class Label: Node {
     }
 
     /// Positioned glyph quad in the label's coordinate space.
-    struct PlacedGlyph: Equatable {
+    nonisolated struct PlacedGlyph: Equatable {
         var region: Rect
         var rect: Rect
         /// The index of the run the glyph belongs to.
@@ -182,13 +182,13 @@ open class Label: Node {
     }
 
     /// A character and the index of its run.
-    struct Styled: Equatable {
+    nonisolated struct Styled: Equatable {
         var character: Character
         var run: Int
     }
 
     /// A line's characters, and the run that ends it (its newline's, or its last character's).
-    struct Line {
+    nonisolated struct Line {
         var characters: [Styled]
         var end: Int
     }
@@ -198,7 +198,7 @@ open class Label: Node {
 
     /// The lines' text, for tests.
     var lineTexts: [String] {
-        lines(runs).map { String($0.characters.map(\.character)) }
+        lines(runs).map { String($0.characters.map { $0.character }) }
     }
 
     /// Splits text into lines, honoring explicit newlines, word wrap and the line limit.
@@ -281,7 +281,7 @@ open class Label: Node {
     }
 
     /// A line's glyphs with its baseline at zero and its pen starting at zero, and its metrics.
-    private struct PlacedLine {
+    nonisolated private struct PlacedLine {
         var glyphs: [PlacedGlyph] = []
         var width: Float = 0
         var ascent: Float = 0
@@ -294,7 +294,7 @@ open class Label: Node {
     private func place(_ line: Line, runs: [TextRun]) -> PlacedLine {
         var placed = PlacedLine()
         // Line metrics come from every run in the line, and the run that ends it.
-        for index in Set(line.characters.map(\.run) + [line.end]) {
+        for index in Set(line.characters.map { $0.run } + [line.end]) {
             let run = runs[index]
             guard let font = run.font, font.size > 0 else { continue }
             let scale = run.fontSize / font.size
@@ -412,7 +412,7 @@ open class Label: Node {
             (line.characters.first.map { runs[$0.run].lineSpacing } ?? runs[line.end].lineSpacing) + lineSpacing
         }
         let alignments = sourceLines.map { line in runs[line.characters.first?.run ?? line.end].alignment }
-        let contentWidth = lines.map(\.width).max() ?? 0
+        let contentWidth = lines.map { $0.width }.max() ?? 0
         let width = contentWidth.rounded(.up) + 2
         let height = steps.reduce(0, +) + spacing.dropLast().reduce(0, +) + 2
         let left: Float = switch horizontalAlignmentMode {

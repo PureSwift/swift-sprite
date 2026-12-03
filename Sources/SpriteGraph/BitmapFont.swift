@@ -9,9 +9,9 @@ import SpriteCore
 ///
 /// Fonts may be plain bitmaps or signed distance fields (SDF), which stay sharp
 /// at any scale on backends that support ``SpriteShader/distanceField(smoothing:)``.
-public struct BitmapFont: Sendable {
+nonisolated public struct BitmapFont: Sendable {
 
-    public struct Glyph: Hashable, Sendable {
+    nonisolated public struct Glyph: Hashable, Sendable {
 
         /// Region of the font texture in pixels, origin at the top-left.
         public var region: Rect
@@ -29,7 +29,7 @@ public struct BitmapFont: Sendable {
         }
     }
 
-    public struct KerningPair: Hashable, Sendable {
+    nonisolated public struct KerningPair: Hashable, Sendable {
         public var first: Character
         public var second: Character
 
@@ -126,14 +126,14 @@ public struct BitmapFont: Sendable {
 }
 
 /// Turns a line of text into placed glyphs, as SpriteText's fonts do with HarfBuzz.
-public protocol TextShaper: Sendable {
+nonisolated public protocol TextShaper: Sendable {
 
     /// The glyphs of a line in visual order, left to right, in font pixels.
     func shape(_ line: String) -> [PositionedGlyph]
 }
 
 /// A glyph placed by a ``TextShaper``.
-public struct PositionedGlyph: Hashable, Sendable {
+nonisolated public struct PositionedGlyph: Hashable, Sendable {
 
     /// The glyph's atlas region and its offset from the pen at the top of the line; an empty
     /// region draws nothing.

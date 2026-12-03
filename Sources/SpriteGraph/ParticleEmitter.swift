@@ -3,14 +3,8 @@
 //  SpriteGraph
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
 import SpriteCore
+import SpriteMath
 import SpritePhysics
 
 /// Node that emits and renders textured particles (like `SKEmitterNode`).
@@ -157,9 +151,20 @@ open class ParticleEmitter: Node {
     /// Z offset of particles relative to the emitter.
     public var particleZPosition: Float = 0
 
+    #if $Embedded
+    /// Node whose coordinate space particles live in once emitted, so they trail
+    /// behind a moving emitter. `nil` keeps particles in the emitter's space.
+    public var targetNode: Node? {
+        get { _targetNode.node }
+        set { _targetNode = NodeLink(newValue) }
+    }
+
+    private var _targetNode = NodeLink<Node>()
+    #else
     /// Node whose coordinate space particles live in once emitted, so they trail
     /// behind a moving emitter. `nil` keeps particles in the emitter's space.
     public weak var targetNode: Node?
+    #endif
 
     // MARK: - State
 
@@ -254,7 +259,7 @@ open class ParticleEmitter: Node {
             )
             let angle = Self.spread(emissionAngle, emissionAngleRange)
             let speed = Self.spread(particleSpeed, particleSpeedRange)
-            let velocity = toTarget.transform(vector: Vector2(cosf(angle), sinf(angle)) * speed)
+            let velocity = toTarget.transform(vector: Vector2(Math.cos(angle), Math.sin(angle)) * speed)
             // Stagger births across the frame so bursts do not clump.
             let age = dt * Float(k) / Float(births)
             particles.append(

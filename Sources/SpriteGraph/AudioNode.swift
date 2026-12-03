@@ -12,7 +12,7 @@ import SpriteCore
 /// SpriteAudio's `SceneAudioPlayer` plays them through SDL_mixer.
 open class AudioNode: Node {
 
-    public enum State: Hashable, Sendable {
+    nonisolated public enum State: Hashable, Sendable {
         case stopped
         case playing
         case paused
@@ -81,7 +81,7 @@ open class AudioNode: Node {
 }
 
 /// How an audio node should sound this frame.
-public struct AudioVoice: Hashable, Sendable {
+nonisolated public struct AudioVoice: Hashable, Sendable {
     /// Identifies the node across frames.
     public var id: ObjectIdentifier
     public var fileName: String
@@ -110,7 +110,7 @@ public struct AudioVoice: Hashable, Sendable {
 
 /// Plays a scene's audio nodes. The scene calls it at the end of each frame with every audio
 /// node in its tree; a node missing from the list has left the scene and should stop.
-@MainActor public protocol SceneAudioOutput: AnyObject {
+public protocol SceneAudioOutput: AnyObject {
 
     func update(_ voices: [AudioVoice])
 

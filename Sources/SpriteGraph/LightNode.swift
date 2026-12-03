@@ -46,7 +46,7 @@ open class LightNode: Node {
 }
 
 /// A light as the scene found it this frame, in render target pixels.
-struct SceneLight {
+nonisolated struct SceneLight {
     var categoryBitMask: UInt32
     var light: Lighting.Light
     var ambient: Color
