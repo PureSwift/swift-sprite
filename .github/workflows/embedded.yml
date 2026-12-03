@@ -1,0 +1,19 @@
+name: Embedded Swift
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  embedded:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: swift:6.4.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for x86_64 Linux, armv7 and x86_64 bare metal
+        run: Scripts/build-embedded.sh
