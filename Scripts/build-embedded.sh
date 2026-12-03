@@ -2,7 +2,8 @@
 # Builds the modules that support Embedded Swift, each against the ones before it, and lists the
 # outside symbols each target needs. The targets: Linux on this machine's architecture (the
 # toolchain has Embedded's hosted standard library only for its own), armv7 and x86_64 bare
-# metal, and wasm32, which AppRuntime's guests are built for.
+# metal, and wasm32, which AppRuntime's guests are built for. With SpriteGraph, it also builds
+# Scripts/EmbeddedClient, a module subclassing every node class, as an app would.
 #
 #   Scripts/build-embedded.sh [module ...]
 #
@@ -28,7 +29,7 @@ for target in "${targets[@]}"; do
         sources=()
         while IFS= read -r -d '' file; do sources+=("$file"); done \
             < <(find "$root/Sources/$module" -name '*.swift' -print0 | sort -z)
-        if ! swiftc -enable-experimental-feature Embedded -wmo -parse-as-library -Osize \
+        if ! swiftc -enable-experimental-feature Embedded -wmo -parse-as-library -Osize -swift-version 6 \
             -target "$target" -I "$out" \
             -module-name "$module" -package-name SwiftSprite \
             -emit-module -emit-module-path "$out/$module.swiftmodule" \
@@ -38,6 +39,13 @@ for target in "${targets[@]}"; do
             continue 2
         fi
     done
+    if [[ " ${modules[*]} " == *" SpriteGraph "* ]] && ! swiftc -enable-experimental-feature Embedded -wmo \
+        -parse-as-library -Osize -swift-version 6 -target "$target" -I "$out" -module-name EmbeddedClient \
+        -c -o "$out/EmbeddedClient.o" "$root/Scripts/EmbeddedClient/Client.swift"; then
+        echo "error: a module subclassing SpriteGraph's nodes doesn't build as Embedded Swift for $target" >&2
+        status=1
+        continue
+    fi
     echo "$target: ${modules[*]}"
     if command -v llvm-nm > /dev/null; then
         for module in "${modules[@]}"; do
