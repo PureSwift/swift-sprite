@@ -4,7 +4,6 @@
 //
 
 /// An action instance attached to a node.
-@MainActor
 struct RunningAction {
 
     let action: Action
@@ -22,7 +21,7 @@ public extension Node {
     /// Runs an action. Any running action with the same key is removed first.
     ///
     /// - Parameter completion: Called when the action completes (not when it is removed).
-    func run(_ action: Action, withKey key: String? = nil, completion: (@MainActor () -> Void)? = nil) {
+    func run(_ action: Action, withKey key: String? = nil, completion: Action.Completion? = nil) {
         ActionTrace.started(action, on: self, key: key)
         if let key {
             removeAction(forKey: key)
@@ -35,6 +34,8 @@ public extension Node {
         ))
     }
 
+    #if !$Embedded
+    // Embedded Swift has no main actor to suspend on; use `run(_:withKey:completion:)`.
     /// Runs an action and suspends until it completes or is removed.
     func runAndWait(_ action: Action, withKey key: String? = nil) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -50,6 +51,7 @@ public extension Node {
             ))
         }
     }
+    #endif
 
     var hasActions: Bool {
         !actions.isEmpty
