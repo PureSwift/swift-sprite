@@ -20,6 +20,7 @@ open class CropNode: Node {
         super.init()
     }
 
+    @export(interface)
     override func render(into context: inout RenderContext, parentTransform: Matrix3x3, parentAlpha: Float, parentZ: Float) {
         guard !isHidden else { return }
         let world = parentTransform * localMatrix
