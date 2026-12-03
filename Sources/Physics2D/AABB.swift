@@ -51,15 +51,14 @@ func b2EnlargeAABB(_ a: inout b2AABB, _ b: b2AABB) -> Bool {
     return changed
 }
 
-/// Translate a relative AABB into world space. In single precision the rounding is a plain
-/// addition.
+/// Translate a relative AABB into world space, adding in double and rounding once, as Box2D does.
 @inline(__always)
 func b2OffsetAABB(_ box: b2AABB, _ origin: b2Pos) -> b2AABB {
     var result = b2AABB()
-    result.lowerBound.x = b2RoundDownFloat(origin.x + box.lowerBound.x)
-    result.lowerBound.y = b2RoundDownFloat(origin.y + box.lowerBound.y)
-    result.upperBound.x = b2RoundUpFloat(origin.x + box.upperBound.x)
-    result.upperBound.y = b2RoundUpFloat(origin.y + box.upperBound.y)
+    result.lowerBound.x = b2RoundDownFloat(Double(origin.x) + Double(box.lowerBound.x))
+    result.lowerBound.y = b2RoundDownFloat(Double(origin.y) + Double(box.lowerBound.y))
+    result.upperBound.x = b2RoundUpFloat(Double(origin.x) + Double(box.upperBound.x))
+    result.upperBound.y = b2RoundUpFloat(Double(origin.y) + Double(box.upperBound.y))
     return result
 }
 
