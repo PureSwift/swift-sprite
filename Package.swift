@@ -19,6 +19,10 @@ let package = Package(
             targets: ["SpriteMath"]
         ),
         .library(
+            name: "Physics2D",
+            targets: ["Physics2D"]
+        ),
+        .library(
             name: "SpriteCore",
             targets: ["SpriteCore"]
         ),
@@ -66,6 +70,11 @@ let package = Package(
         // Pure Swift: sine, cosine, arctangents, power and remainder ported from musl, the same bits on every platform, without libm.
         .target(
             name: "SpriteMath",
+            swiftSettings: swiftSettings
+        ),
+        // Pure Swift: Box2D v3 ported to Swift, for 2D rigid-body physics without Box2D's C library.
+        .target(
+            name: "Physics2D",
             swiftSettings: swiftSettings
         ),
         // Pure Swift: 2D math, textures, atlases, quad batching and render backend protocol.
@@ -152,6 +161,12 @@ let package = Package(
         .testTarget(
             name: "SpriteMathTests",
             dependencies: ["SpriteMath"],
+            swiftSettings: swiftSettings
+        ),
+        // Physics2D checked against Box2D's C library.
+        .testTarget(
+            name: "Physics2DTests",
+            dependencies: ["Physics2D", "CBox2D"],
             swiftSettings: swiftSettings
         ),
         .testTarget(
