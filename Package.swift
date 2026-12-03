@@ -15,6 +15,10 @@ let package = Package(
     ],
     products: [
         .library(
+            name: "SpriteMath",
+            targets: ["SpriteMath"]
+        ),
+        .library(
             name: "SpriteCore",
             targets: ["SpriteCore"]
         ),
@@ -59,6 +63,11 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.0"),
     ],
     targets: [
+        // Pure Swift: sine, cosine, arctangents, power and remainder ported from musl, the same bits on every platform, without libm.
+        .target(
+            name: "SpriteMath",
+            swiftSettings: swiftSettings
+        ),
         // Pure Swift: 2D math, textures, atlases, quad batching and render backend protocol.
         .target(
             name: "SpriteCore",
@@ -137,6 +146,11 @@ let package = Package(
                 "SpriteAudio", "SpriteVideo", .product(name: "SDL3Swift", package: "SDL"),
                 .product(name: "ArgumentParser", package: "swift-argument-parser")],
             path: "Tools/sprite-viewer",
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "SpriteMathTests",
+            dependencies: ["SpriteMath"],
             swiftSettings: swiftSettings
         ),
         .testTarget(
