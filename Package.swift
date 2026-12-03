@@ -101,8 +101,8 @@ let package = Package(
         // Scene tree: Scene, Node, Sprite, Label, Camera, Action and ParticleEmitter.
         .target(
             name: "SpriteGraph",
-            dependencies: ["SpriteCore", "SpritePhysics"],
-            swiftSettings: swiftSettings
+            dependencies: ["SpriteMath", "SpriteCore", "SpritePhysics"],
+            swiftSettings: swiftSettings + [.defaultIsolation(MainActor.self)]
         ),
         // Asset codecs: PNG, texture atlases, sprite sheets, tile maps and scene archives with physics, actions, particle emitters, and embedded or named tile maps.
         .target(
