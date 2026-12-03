@@ -1,4 +1,7 @@
+sprite_add_library(SpriteMath)
+
 sprite_add_library(SpriteCore)
+target_link_libraries(SpriteCore PUBLIC SpriteMath)
 
 sprite_add_c_module(CBox2D box2d)
 sprite_add_library(SpritePhysics)
