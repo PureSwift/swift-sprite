@@ -41,6 +41,12 @@ final class NodeReference {
     }
 }
 
+#if $Embedded
+// Embedded builds have no main actor, so the reference isn't isolated to it, but a scene is
+// still used from one thread there.
+extension NodeReference: @unchecked Sendable { }
+#endif
+
 /// Where a reach action stretches to.
 nonisolated enum ReachTarget: Sendable {
 
