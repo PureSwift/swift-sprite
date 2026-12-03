@@ -6,7 +6,7 @@
 import SpriteCore
 
 /// Accumulated render state passed to ``Node/draw(in:)`` during scene traversal.
-public struct RenderContext {
+nonisolated public struct RenderContext {
 
     /// Quads collected for the current frame.
     public var batcher: SpriteBatcher
