@@ -4,7 +4,7 @@
 //
 
 import Testing
-import CBox2D
+import Physics2D
 import SpriteCore
 @testable import SpritePhysics
 
