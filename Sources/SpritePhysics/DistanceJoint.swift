@@ -3,7 +3,7 @@
 //  SpritePhysics
 //
 
-import CBox2D
+import Physics2D
 import SpriteCore
 
 /// Keeps the distance between two anchors within `minLength...maxLength` (Box2D distance joint).
@@ -63,7 +63,7 @@ public final class DistanceJoint: PhysicsJoint {
         definition.enableLimit = !isRigid
         definition.minLength = minLength
         definition.maxLength = maxLength
-        return b2CreateDistanceJoint(world, &definition)
+        return b2CreateDistanceJoint(world, definition)
     }
 
     private func updateLimits() {
