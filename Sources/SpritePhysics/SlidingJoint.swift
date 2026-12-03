@@ -3,15 +3,9 @@
 //  SpritePhysics
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
 import Physics2D
 import SpriteCore
+import SpriteMath
 
 /// Lets two bodies slide along an axis without turning against each other, like SpriteKit's
 /// `SKPhysicsJointSliding` (Box2D prismatic joint).
@@ -44,7 +38,7 @@ public final class SlidingJoint: PhysicsJoint {
     public init(bodyA: PhysicsBody, bodyB: PhysicsBody, anchor: Vector2, axis: Vector2, collideConnected: Bool = false) {
         localAnchorA = PhysicsJoint.localPoint(anchor, on: bodyA)
         localAnchorB = PhysicsJoint.localPoint(anchor, on: bodyB)
-        let angle = atan2f(axis.y, axis.x)
+        let angle = Math.atan2(axis.y, axis.x)
         axisAngleA = angle - bodyA.rotation
         axisAngleB = angle - bodyB.rotation
         super.init(bodyA: bodyA, bodyB: bodyB, collideConnected: collideConnected)
