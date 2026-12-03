@@ -214,7 +214,11 @@ extension Action {
         case .wait:
             return IntervalState(seconds: seconds) { _ in { _, _ in } }
         case let .run(block):
+            #if $Embedded
+            return instant(block.function)
+            #else
             return instant(block)
+            #endif
         case let .runOn(action, path, every, key):
             return instant { node in
                 if every {
@@ -226,7 +230,11 @@ extension Action {
         case let .custom(block):
             let seconds = seconds
             return IntervalState(seconds: seconds) { _ in
+                #if $Embedded
+                { node, t in block.function(node, .seconds(seconds * t)) }
+                #else
                 { node, t in block(node, .seconds(seconds * t)) }
+                #endif
             }
         case .removeFromParent:
             return instant { $0.removeFromParent() }
