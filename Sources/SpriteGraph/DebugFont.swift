@@ -5,7 +5,7 @@
 
 import SpriteCore
 
-public extension BitmapFont {
+nonisolated public extension BitmapFont {
 
     /// Uploads the built-in 3×5 pixel font (uppercase ASCII, digits and common punctuation).
     ///
@@ -17,7 +17,7 @@ public extension BitmapFont {
     }
 }
 
-enum DebugFont {
+nonisolated enum DebugFont {
 
     static let glyphWidth = 3
     static let glyphHeight = 5
