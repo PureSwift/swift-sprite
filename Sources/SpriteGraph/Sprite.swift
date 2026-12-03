@@ -102,6 +102,7 @@ open class Sprite: Node, Warpable {
         texture == nil ? color : Color.white.mix(with: color, fraction: colorBlendFactor)
     }
 
+    @export(interface)
     open override func draw(in context: inout RenderContext) {
         let custom = shader.map { SpriteShader.custom($0.shading(attributeValues: attributeValues, time: context.time)) }
         if let warpGeometry {
