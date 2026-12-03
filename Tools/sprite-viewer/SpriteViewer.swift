@@ -788,6 +788,9 @@ func runViewer(arguments: [String]) async throws {
     var lastTicks = SDL.ticks
     var renderedFrames = 0
 
+    // The window shows the scene from here until the loop ends, as an SKView would.
+    scene.moveToView(ofSize: backend.drawableSize)
+    defer { scene.moveFromView() }
     while running {
         for event in window.pollEvents() {
             if case .quit = event { running = false }
