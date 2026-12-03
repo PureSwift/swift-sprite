@@ -213,6 +213,7 @@ open class ParticleEmitter: Node {
 
     // MARK: - Simulation
 
+    @export(interface)
     override func simulate(seconds: Double) {
         let dt = Float(seconds)
         guard dt > 0 else { return }
@@ -307,6 +308,7 @@ open class ParticleEmitter: Node {
 
     // MARK: - Rendering
 
+    @export(interface)
     open override func draw(in context: inout RenderContext) {
         guard particles.count > 0 else { return }
         let size = particleSize ?? particleTexture?.size ?? Vector2(8, 8)
