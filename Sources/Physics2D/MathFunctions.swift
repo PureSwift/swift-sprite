@@ -598,16 +598,18 @@ public func b2ToVec2(_ p: b2Pos) -> b2Vec2 {
 }
 
 /// Narrow a world coordinate to float, rounding toward negative infinity. With large world mode
-/// off this is a plain conversion.
+/// off this is a plain conversion, but callers still build their coordinates in double, as Box2D's
+/// do, and round once here.
 @inline(__always)
-public func b2RoundDownFloat(_ x: Float) -> Float {
-    x
+public func b2RoundDownFloat(_ x: Double) -> Float {
+    Float(x)
 }
 
-/// Narrow a world coordinate to float, rounding toward positive infinity.
+/// Narrow a world coordinate to float, rounding toward positive infinity. A plain conversion with
+/// large world mode off.
 @inline(__always)
-public func b2RoundUpFloat(_ x: Float) -> Float {
-    x
+public func b2RoundUpFloat(_ x: Double) -> Float {
+    Float(x)
 }
 
 /// a - b, demoted to float. The primary precision boundary operation.
