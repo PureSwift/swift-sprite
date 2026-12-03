@@ -6,7 +6,7 @@ target_link_libraries(SpriteCore PUBLIC SpriteMath)
 sprite_add_library(Physics2D)
 
 sprite_add_library(SpritePhysics)
-target_link_libraries(SpritePhysics PUBLIC SpriteCore Physics2D)
+target_link_libraries(SpritePhysics PUBLIC SpriteMath SpriteCore Physics2D)
 
 sprite_add_library(SpriteGraph)
 target_link_libraries(SpriteGraph PUBLIC SpriteCore SpritePhysics)

@@ -3,14 +3,8 @@
 //  SpritePhysics
 //
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
 import SpriteCore
+import SpriteMath
 
 /// The area where a ``PhysicsField`` acts, in the field's own coordinates, like SpriteKit's
 /// `SKRegion`. A body is in the region when its center is.
@@ -187,7 +181,7 @@ extension PhysicsField {
         let local = inverse.transform(point: position)
         let localVelocity = inverse.transform(vector: velocity) / fieldPointsPerMeter
         let distance = max((local * local).sum().squareRoot(), minimumRadius) / fieldPointsPerMeter
-        let attenuation = falloff == 0 ? 1 : 1 / powf(distance, falloff)
+        let attenuation = falloff == 0 ? 1 : 1 / Math.pow(distance, falloff)
         let length = (local * local).sum().squareRoot()
         let outward = length > 0 ? local / length : .zero
         // A force in newtons, or an acceleration in meters per second squared, in the field's
@@ -241,7 +235,7 @@ extension PhysicsField {
 
     /// Value noise between -1 and 1, smoothly interpolated between lattice points.
     private static func valueNoise(_ x: Float, _ y: Float, _ z: Float, seed: UInt32) -> Float {
-        let (x0, y0, z0) = (floorf(x), floorf(y), floorf(z))
+        let (x0, y0, z0) = (x.rounded(.down), y.rounded(.down), z.rounded(.down))
         let (fx, fy, fz) = (x - x0, y - y0, z - z0)
         func fade(_ t: Float) -> Float { t * t * (3 - 2 * t) }
         func lattice(_ i: Float, _ j: Float, _ k: Float) -> Float {
