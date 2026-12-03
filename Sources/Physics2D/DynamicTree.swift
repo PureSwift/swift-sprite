@@ -161,14 +161,7 @@ public struct b2DynamicTree {
     init() {}
 }
 
-/// Indexing by C's `int`, so the port reads as the C does.
-extension UnsafeMutablePointer {
-    @inline(__always)
-    fileprivate subscript(i: Int32) -> Pointee {
-        unsafeAddress { UnsafePointer(self + Int(i)) }
-        nonmutating unsafeMutableAddress { self + Int(i) }
-    }
-}
+// Indexing by C's `int` (`p[i]`) is Container.swift's pointer subscript.
 
 @inline(__always)
 func b2IsLeaf(_ node: b2TreeNode) -> Bool {
