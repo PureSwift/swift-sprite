@@ -17,7 +17,7 @@
 /// }
 /// ```
 @resultBuilder
-public enum Node2DBuilder {
+nonisolated public enum Node2DBuilder {
 
     public static func buildExpression(_ node: Node) -> [Node] {
         [node]
