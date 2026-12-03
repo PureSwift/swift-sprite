@@ -7,7 +7,7 @@ import SpriteCore
 
 /// A value in a node's ``Node/userData``: the property list values, and colors, that the Scene
 /// Editor and `SKNode.userData` keep.
-public enum UserDataValue: Hashable, Sendable {
+nonisolated public enum UserDataValue: Hashable, Sendable {
     case bool(Bool)
     /// Integers and floating-point numbers alike, as `NSNumber` holds them.
     case number(Double)
@@ -68,7 +68,7 @@ public enum UserDataValue: Hashable, Sendable {
     }
 }
 
-extension UserDataValue: ExpressibleByBooleanLiteral, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral,
+nonisolated extension UserDataValue: ExpressibleByBooleanLiteral, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral,
     ExpressibleByStringLiteral, ExpressibleByArrayLiteral, ExpressibleByDictionaryLiteral {
 
     public init(booleanLiteral value: Bool) { self = .bool(value) }
