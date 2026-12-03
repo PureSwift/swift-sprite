@@ -6,10 +6,18 @@
 /// `[^a]` matches any one character but `a`, `a.b` also matches `axb`, and `\*` becomes `\.*`.
 /// A lone `*` matches every node, including unnamed ones; other patterns never match a node
 /// without a name or with an empty one. A pattern that isn't a valid expression matches nothing.
-public struct NodeNamePattern: @unchecked Sendable {
+///
+/// Embedded Swift has no `Regex`, so there the expression is a ``NamePatternExpression``, which
+/// takes the part of ICU's syntax names use; other patterns match nothing.
+nonisolated public struct NodeNamePattern: @unchecked Sendable {
+    #if $Embedded
+    /// The expression, or nil for a lone `*`.
+    private let regex: NamePatternExpression?
+    #else
     /// The compiled expression, or nil for a lone `*`. A `Regex` is an immutable value that
     /// isn't marked `Sendable`; the pattern never changes it.
     private let regex: Regex<AnyRegexOutput>?
+    #endif
 
     public init?(_ pattern: String) {
         if pattern == "*" {
@@ -24,21 +32,31 @@ public struct NodeNamePattern: @unchecked Sendable {
             default: expanded.unicodeScalars.append(scalar)
             }
         }
+        #if $Embedded
+        guard let expression = NamePatternExpression(expanded) else { return nil }
+        regex = expression
+        #else
         guard let expression = Self.swiftExpression(forICU: expanded),
               let regex = try? Regex(expression) else { return nil }
         self.regex = regex.matchingSemantics(.unicodeScalar)
+        #endif
     }
 
     /// Matches the entire name.
     public func matches(_ name: String?) -> Bool {
         guard let regex else { return true }
         guard let name, !name.isEmpty else { return false }
+        #if $Embedded
+        return regex.matches(name)
+        #else
         return (try? regex.wholeMatch(in: name)) != nil
+        #endif
     }
 
     /// Rewrites the places where ICU's syntax differs from Swift's: a `]` first in a set is
     /// a member, an escaped character beyond ASCII is itself, and a `{` outside a set must
     /// start a `{n}`, `{n,}` or `{n,m}` repetition. Returns nil where ICU rejects the pattern.
+    #if !$Embedded
     private static func swiftExpression(forICU pattern: String) -> String? {
         let scalars = Array(pattern.unicodeScalars)
         var result = String.UnicodeScalarView()
@@ -95,4 +113,5 @@ public struct NodeNamePattern: @unchecked Sendable {
         }
         return String(result)
     }
+    #endif
 }
