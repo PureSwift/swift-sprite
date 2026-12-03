@@ -75,6 +75,7 @@ let package = Package(
         // Pure Swift: Box2D v3 ported to Swift, for 2D rigid-body physics without Box2D's C library.
         .target(
             name: "Physics2D",
+            exclude: ["PHASES.md"],
             swiftSettings: swiftSettings
         ),
         // Pure Swift: 2D math, textures, atlases, quad batching and render backend protocol.
