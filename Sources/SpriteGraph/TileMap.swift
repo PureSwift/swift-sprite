@@ -251,6 +251,7 @@ open class TileMap: Node {
     }
 
     // Node action evaluation supplies elapsed time after applying inherited speed/pause.
+    @export(interface)
     override func simulate(seconds: Double) {
         guard seconds > 0, seconds.isFinite else { return }
         for (id, animation) in tileSet.animations {
@@ -283,6 +284,7 @@ open class TileMap: Node {
         }
     }
 
+    @export(interface)
     open override func draw(in context: inout RenderContext) {
         let lineOrder = layout == .isometric ? Array(0 ..< columns) : Array((0 ..< rows).reversed())
         let origin = Matrix3x3.translation(-anchorPoint * size), cell = cellSize
