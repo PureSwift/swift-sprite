@@ -3,9 +3,10 @@ sprite_add_library(SpriteMath)
 sprite_add_library(SpriteCore)
 target_link_libraries(SpriteCore PUBLIC SpriteMath)
 
-sprite_add_c_module(CBox2D box2d)
+sprite_add_library(Physics2D)
+
 sprite_add_library(SpritePhysics)
-target_link_libraries(SpritePhysics PUBLIC SpriteCore CBox2D)
+target_link_libraries(SpritePhysics PUBLIC SpriteCore Physics2D)
 
 sprite_add_library(SpriteGraph)
 target_link_libraries(SpriteGraph PUBLIC SpriteCore SpritePhysics)
