@@ -10,7 +10,7 @@ import Glibc
 #elseif canImport(Musl)
 import Musl
 #endif
-import CBox2D
+import Physics2D
 import Foundation
 import SpriteCore
 
