@@ -5,8 +5,8 @@
 # SwiftPM (Package.swift) stays the way to develop and test SwiftSprite.
 # swift-png, swift-freetype, swift-harfbuzz, SDL3Swift (with CSDL3Mixer) and
 # swift-argument-parser are the installed ones, found where the compiler finds
-# its own modules, or in search paths given in CMAKE_Swift_FLAGS; Box2D and
-# FFmpeg by pkg-config.
+# its own modules, or in search paths given in CMAKE_Swift_FLAGS; FFmpeg by
+# pkg-config.
 
 cmake_minimum_required(VERSION 3.22...4.2)
 
