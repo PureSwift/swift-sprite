@@ -23,4 +23,21 @@ public protocol SpriteRenderBackend: AnyObject {
 
     /// Clears the render target, draws the frame and presents it.
     func render(_ frame: SpriteFrame, clearColor: Color) throws
+
+    /// Draws a frame, with vertices in pixels of `size`, into a new texture of that size over
+    /// `clearColor`, as SpriteKit's `SKView.texture(from:)` draws a node.
+    func makeTexture(rendering frame: SpriteFrame, size: Vector2, clearColor: Color) throws -> Texture
+}
+
+public extension SpriteRenderBackend {
+
+    /// Backends that can't draw into textures throw ``RenderToTextureUnsupported``.
+    func makeTexture(rendering frame: SpriteFrame, size: Vector2, clearColor: Color) throws -> Texture {
+        throw RenderToTextureUnsupported()
+    }
+}
+
+/// Thrown by a backend that can't draw frames into textures.
+public struct RenderToTextureUnsupported: Error, Sendable {
+    public init() { }
 }

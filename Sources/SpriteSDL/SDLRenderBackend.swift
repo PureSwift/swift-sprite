@@ -118,7 +118,22 @@ public final class SDLRenderBackend: SpriteRenderBackend {
             SDL_SetRenderTextureAddressMode(rawRenderer, SDL_TEXTURE_ADDRESS_CLAMP, SDL_TEXTURE_ADDRESS_CLAMP)
         }
         // Offscreen layers first, each into a transparent render target the size of the window.
-        let size = drawableSize
+        try drawLayers(of: frame, size: drawableSize)
+        if !frame.layers.isEmpty { try renderer.setTarget(nil) }
+        try renderer.setDrawColorFloat(red: clearColor.red, green: clearColor.green,
+            blue: clearColor.blue, alpha: clearColor.alpha)
+        try renderer.clear()
+        try draw(frame, intoLayer: false)
+        if capturesFrames {
+            capturedFrame = try Self.pixels(of: renderer.readPixels().converted(to: .rgba32))
+        }
+        renderer.present()
+    }
+
+    /// Draws each of a frame's offscreen layers into a transparent render target of `size`,
+    /// leaving the last one as the renderer's target.
+    private func drawLayers(of frame: SpriteFrame, size: Vector2) throws {
+        let renderer = window.renderer
         if layerTargetSize != size {
             layerTargets.removeAll()
             layerTargetPointers.removeAll()
@@ -141,15 +156,59 @@ public final class SDLRenderBackend: SpriteRenderBackend {
             try renderer.clear()
             try draw(layer.frame, intoLayer: true)
         }
-        if !frame.layers.isEmpty { try renderer.setTarget(nil) }
-        try renderer.setDrawColorFloat(red: clearColor.red, green: clearColor.green,
-            blue: clearColor.blue, alpha: clearColor.alpha)
-        try renderer.clear()
-        try draw(frame, intoLayer: false)
-        if capturesFrames {
-            capturedFrame = try Self.pixels(of: renderer.readPixels().converted(to: .rgba32))
+    }
+
+    /// Draws the frame as it draws a layer, in premultiplied color over `clearColor`, into a
+    /// render target of `size`, then reads it back into a new texture.
+    public func makeTexture(rendering frame: SpriteFrame, size: Vector2, clearColor: Color) throws -> Texture {
+        let width = Int(size.x.rounded(.up)), height = Int(size.y.rounded(.up))
+        guard width > 0, height > 0 else {
+            throw SDLError("makeTexture", message: "A rendered texture needs a size of at least one pixel")
         }
-        renderer.present()
+        let renderer = window.renderer
+        if let rawRenderer = window.rawRenderer {
+            SDL_SetRenderTextureAddressMode(rawRenderer, SDL_TEXTURE_ADDRESS_CLAMP, SDL_TEXTURE_ADDRESS_CLAMP)
+        }
+        let targetSize = Vector2(Float(width), Float(height))
+        try drawLayers(of: frame, size: targetSize)
+        guard let pointer = window.rawRenderer.flatMap({ SDL_CreateTexture($0, SDL_PIXELFORMAT_ABGR8888,
+                  SDL_TEXTUREACCESS_TARGET, Int32(width), Int32(height)) }) else {
+            throw SDLError("makeTexture", message: "Cannot create a render target")
+        }
+        let target = SDLTexture(unsafePointer: pointer)
+        // The target stays alive until the renderer no longer draws into it.
+        let premultiplied: PixelBuffer? = try withExtendedLifetime(target) {
+            defer { try? renderer.setTarget(nil) }
+            try renderer.setTarget(target)
+            let alpha = max(0, min(1, clearColor.alpha))
+            try renderer.setDrawColorFloat(red: clearColor.red * alpha, green: clearColor.green * alpha,
+                blue: clearColor.blue * alpha, alpha: alpha)
+            try renderer.clear()
+            try draw(frame, intoLayer: true)
+            return try Self.pixels(of: renderer.readPixels().converted(to: .rgba32), opaque: false)
+        }
+        guard let premultiplied else {
+            throw SDLError("makeTexture", message: "Cannot read the rendered pixels")
+        }
+        return try makeTexture(Self.unpremultiplied(premultiplied), filtering: .linear)
+    }
+
+    /// Straight color from premultiplied pixels.
+    static func unpremultiplied(_ pixels: PixelBuffer) -> PixelBuffer {
+        var bytes = pixels.pixels
+        for offset in stride(from: 0, to: bytes.count, by: 4) {
+            let alpha = Int(bytes[offset + 3])
+            guard alpha > 0, alpha < 255 else { continue }
+            for channel in 0 ..< 3 {
+                bytes[offset + channel] = UInt8(min(255, (Int(bytes[offset + channel]) * 255 + alpha / 2) / alpha))
+            }
+        }
+        return PixelBuffer(width: pixels.width, height: pixels.height, pixels: bytes)
+    }
+
+    /// The pixels a texture was made or last updated with, including rendered ones.
+    func pixels(of texture: Texture) -> PixelBuffer? {
+        texturePixels[texture.id]
     }
 
     /// Draws a frame's batches into the current render target. Layers hold premultiplied
@@ -406,7 +465,7 @@ public final class SDLRenderBackend: SpriteRenderBackend {
             sourceAlphaFactor: .one, destinationAlphaFactor: .one)
     }
 
-    private static func pixels(of surface: SDLSurface) throws -> PixelBuffer? {
+    private static func pixels(of surface: SDLSurface, opaque: Bool = true) throws -> PixelBuffer? {
         let width = surface.width, height = surface.height, pitch = surface.pitch
         return try surface.withUnsafeMutableBytes { base in
             var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -417,7 +476,9 @@ public final class SDLRenderBackend: SpriteRenderBackend {
                 }
             }
             // A window shows its pixels opaque, whatever alpha blending left in them.
-            for offset in stride(from: 3, to: pixels.count, by: 4) { pixels[offset] = 255 }
+            if opaque {
+                for offset in stride(from: 3, to: pixels.count, by: 4) { pixels[offset] = 255 }
+            }
             return PixelBuffer(width: width, height: height, pixels: pixels)
         }
     }

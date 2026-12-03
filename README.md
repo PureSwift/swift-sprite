@@ -643,6 +643,29 @@ SDL's software renderer, children with additive blending inside an effect node a
 without opacity, and a screen-blended effect node is approximated by addition. A fixture with
 each case matches SpriteKit to a mean channel difference of 0.02.
 
+### Textures from nodes
+
+A backend draws a node into a new texture, like `SKView.texture(from:)`:
+
+```swift
+let snapshot = try backend.texture(from: badge)  // nil for a node that draws nothing
+let corner = try backend.texture(from: badge, crop: Rect(x: 0, y: 0, width: 16, height: 16))
+```
+
+- The texture frames the node's accumulated frame, in its parent's coordinates. The node's
+  rotation, scale and alpha show, but its position doesn't. As in SpriteKit, a crop is in
+  the same coordinates.
+- A scene is drawn over its background color, framed by its own rectangle.
+- A hidden node gives a clear texture of its size.
+- The size is rounded up to whole points, with the content stretched over them, at one
+  pixel per point. SpriteKit multiplies the size by the view's backing scale.
+- The scene's lights still light the node. Shadows and the camera aren't drawn.
+
+`SDLRenderBackend` draws the frame offscreen and reads it back. Other backends throw
+`RenderToTextureUnsupported` unless they implement
+`makeTexture(rendering:size:clearColor:)`. Tests match SpriteKit's sizes, crops and pixels
+for nested, turned, faded, hidden and empty nodes and for scenes.
+
 ### Constraints
 
 Constraints limit a node's position and rotation each frame, after actions and physics, as
