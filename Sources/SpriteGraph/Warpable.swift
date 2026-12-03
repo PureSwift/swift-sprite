@@ -7,7 +7,7 @@ import SpriteCore
 
 /// A node whose image a ``WarpGeometryGrid`` can distort, like SpriteKit's `SKWarpable`:
 /// ``Sprite`` and ``EffectNode``.
-@MainActor public protocol Warpable: AnyObject {
+public protocol Warpable: AnyObject {
 
     /// The grid distorting the node's image, or `nil` to draw it as it is.
     var warpGeometry: WarpGeometryGrid? { get set }
