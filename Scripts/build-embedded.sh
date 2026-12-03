@@ -1,7 +1,8 @@
 #!/bin/bash
-# Builds the modules that support Embedded Swift for Linux on this machine's architecture (the
-# toolchain has Embedded's hosted standard library only for its own) and two bare-metal targets,
-# each module against the ones before it, and lists the outside symbols each target needs.
+# Builds the modules that support Embedded Swift, each against the ones before it, and lists the
+# outside symbols each target needs. The targets: Linux on this machine's architecture (the
+# toolchain has Embedded's hosted standard library only for its own), armv7 and x86_64 bare
+# metal, and wasm32, which AppRuntime's guests are built for.
 #
 #   Scripts/build-embedded.sh [module ...]
 #
@@ -16,7 +17,7 @@ modules=("$@")
 if [ ${#modules[@]} -eq 0 ]; then
     modules=(SpriteMath SpriteCore Physics2D SpritePhysics SpriteGraph)
 fi
-targets=(${EMBEDDED_TARGETS:-$(uname -m)-unknown-linux-gnu armv7-none-none-eabi x86_64-unknown-none-elf})
+targets=(${EMBEDDED_TARGETS:-$(uname -m)-unknown-linux-gnu armv7-none-none-eabi x86_64-unknown-none-elf wasm32-unknown-none-wasm})
 build="${EMBEDDED_BUILD_DIR:-$root/.build/embedded}"
 
 status=0
