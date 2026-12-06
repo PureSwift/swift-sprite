@@ -1,8 +1,8 @@
-// Lights a sprite for SDL's OpenGL renderer, as lit-sprite.frag does for its GPU renderer; the
-// two must compute the same. Written in SpriteKit's shader dialect, which
-// Sources/SpriteSDL/CustomShaderSource.swift turns into GLSL 1.20, so textures are
-// premultiplied, stored bottom row first, and the color written is premultiplied.
-// Scripts/compile-shaders.sh embeds it in Sources/SpriteSDL/LitSpriteShader+Code.swift.
+// Lights a sprite for OpenGL, as lit-sprite.frag does for SDL's GPU renderer; the two must
+// compute the same. Written in SpriteKit's shader dialect, which
+// Sources/SpriteGLSL/SpriteShaderSource.swift turns into GLSL 1.20 or GLSL ES 1.00, so textures
+// are premultiplied, stored bottom row first, and the color written is premultiplied.
+// Scripts/compile-shaders.sh embeds it in Sources/SpriteGLSL/LitSpriteShading+Source.swift.
 
 uniform sampler2D lit_normal;
 
