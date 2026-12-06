@@ -22,6 +22,10 @@ final class XScene: Scene {
         removeAllChildren()
     }
     override var localBounds: Rect? { nil }
+    override func didMove(toViewOfSize size: Vector2) {
+        let font = BitmapFont.monospaced(texture: .none, characters: "0123456789", cellSize: [8, 8])
+        addChild(Label(text: "Score: 0", font: font, fontSize: 16))
+    }
 }
 final class XNode: Node { override var localBounds: Rect? { nil } }
 final class XSprite: Sprite { override var localBounds: Rect? { nil } }
