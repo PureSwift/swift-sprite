@@ -1,7 +1,13 @@
-// Filters an effect node's image for SDL's OpenGL renderer, as filter.frag does for its GPU
-// renderer; the two must compute the same. Written in SpriteKit's shader dialect, which
-// Sources/SpriteSDL/CustomShaderSource.swift turns into GLSL 1.20; u_texture holds premultiplied
-// color, and so does the color written, multiplied by the premultiplied v_color_mix.
+// Filters an effect node's image for OpenGL, as filter.frag does for SDL's GPU renderer; the two
+// must compute the same. Written in SpriteKit's shader dialect, which
+// Sources/SpriteGLSL/SpriteShaderSource.swift turns into GLSL 1.20 or GLSL ES 1.00; u_texture
+// holds premultiplied color, and so does the color written, multiplied by the premultiplied
+// v_color_mix.
+
+// The farthest a blur reaches, in pixels each way; GLSL ES defines less.
+#ifndef SPRITE_BLUR_REACH
+#define SPRITE_BLUR_REACH 256
+#endif
 
 // x: 0 to transform colors, 1 to blur; y: the blur's standard deviation in pixels; zw: one
 // pixel along the blur's axis, in texture coordinates.
@@ -16,10 +22,10 @@ void main() {
     vec4 color;
     if (filter_parameters.x > 0.5) {
         float sigma = max(filter_parameters.y, 0.0001);
-        float reach = min(ceil(sigma * 3.0), 256.0);
+        float reach = min(ceil(sigma * 3.0), float(SPRITE_BLUR_REACH));
         color = vec4(0.0);
         float total = 0.0;
-        for (int index = -256; index <= 256; index++) {
+        for (int index = -SPRITE_BLUR_REACH; index <= SPRITE_BLUR_REACH; index++) {
             float offset = float(index);
             if (abs(offset) > reach) { continue; }
             float weight = exp(-offset * offset / (2.0 * sigma * sigma));
