@@ -2,7 +2,9 @@
 // a Gaussian blur along one axis, or a color transform. The texture holds premultiplied color,
 // as offscreen layers do, and so does the output, multiplied by the vertex color. The Metal
 // version, filter.metal, and the OpenGL one, filter.glsl, must compute the same.
-// Scripts/compile-shaders.sh compiles and embeds them in Sources/SpriteSDL/FilterShader+Code.swift.
+// Scripts/compile-shaders.sh embeds this and the Metal version in
+// Sources/SpriteSDL/FilterShader+Code.swift, and the OpenGL one in
+// Sources/SpriteGLSL/FilterShading+Source.swift.
 #version 450
 
 layout(location = 0) in vec4 v_color;
