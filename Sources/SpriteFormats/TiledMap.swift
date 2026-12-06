@@ -20,9 +20,12 @@ public struct TiledMap: Sendable {
         public let offset: Vector2
     }
 
-    private struct Sheet: Sendable {
-        let image: PixelBuffer
-        let regions: [UInt32: Rect]
+    /// A tileset's sheet: its image, and where each of its tiles is in it.
+    public struct Sheet: Sendable {
+        /// The sheet as decoded, straight-alpha RGBA.
+        public let image: PixelBuffer
+        /// Each tile's rectangle in ``image``, in pixels from the top left, by global tile ID.
+        public let regions: [UInt32: Rect]
     }
 
     public let columns: Int
@@ -30,7 +33,9 @@ public struct TiledMap: Sendable {
     public let tileSize: Vector2
     /// Layers in painter's order; tile arrays use Tiled's top-down row order.
     public let layers: [Layer]
-    private let sheets: [Sheet]
+    /// The tilesets' sheets, in the order the map lists them. ``makeNode(backend:)`` uploads
+    /// each once; a tool that bakes the map writes them out instead.
+    public let sheets: [Sheet]
 
     public static func decode(at url: URL) async throws -> TiledMap {
         try await Task.detached {
