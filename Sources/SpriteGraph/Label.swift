@@ -172,8 +172,10 @@ open class Label: Node {
         }
     }
 
+    // Final, so it isn't in the vtable an app emits when it makes a label: there, as a dead
+    // entry, it would be defined by the app and by this module alike.
     @inline(__always)
-    private func invalidateLayout() {
+    private final func invalidateLayout() {
         cachedLayout = nil
     }
 
