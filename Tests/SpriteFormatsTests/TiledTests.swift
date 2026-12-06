@@ -25,6 +25,21 @@ import SpriteGraph
         #expect(scene.makeFrame(viewportSize: [40, 40]).vertices.count == 16)
     }
 
+    @Test func exposesSheetsForBaking() async throws {
+        let map = try await TiledMap.decode(at: Fixtures.url("Tiled/sample.tmx"))
+        let sheet = try #require(map.sheets.first)
+        #expect(map.sheets.count == 1)
+        #expect(sheet.regions[2] == Rect(x: 20, y: 0, width: 20, height: 20))
+        // Every tile a layer uses has a region, and every region lies inside its sheet.
+        for tile in map.layers.flatMap(\.tiles).compactMap({ $0 }) {
+            #expect(sheet.regions[tile.id] != nil)
+        }
+        for region in sheet.regions.values {
+            #expect(region.origin.x + region.size.x <= Float(sheet.image.width))
+            #expect(region.origin.y + region.size.y <= Float(sheet.image.height))
+        }
+    }
+
     @Test(arguments: [
         ("orientation=\"orthogonal\"", "orientation=\"isometric\""),
         ("encoding=\"csv\"", "encoding=\"base64\""),
