@@ -43,6 +43,10 @@ let package = Package(
             targets: ["SpriteText"]
         ),
         .library(
+            name: "SpriteGLSL",
+            targets: ["SpriteGLSL"]
+        ),
+        .library(
             name: "SpriteSDL",
             targets: ["SpriteSDL"]
         ),
@@ -122,10 +126,17 @@ let package = Package(
                 .product(name: "HarfBuzzSwift", package: "swift-harfbuzz")],
             swiftSettings: swiftSettings
         ),
+        // Pure Swift: GLSL for OpenGL and OpenGL ES backends: the sprite vertex shader, SpriteKit-dialect
+        // fragment shaders, and the lit, shadow and filter shaders with their uniforms.
+        .target(
+            name: "SpriteGLSL",
+            dependencies: ["SpriteMath", "SpriteCore"],
+            swiftSettings: swiftSettings
+        ),
         // SDL3 windowing, input and batch renderer backend.
         .target(
             name: "SpriteSDL",
-            dependencies: ["SpriteCore", .product(name: "SDL3Swift", package: "SDL")],
+            dependencies: ["SpriteCore", "SpriteGLSL", .product(name: "SDL3Swift", package: "SDL")],
             swiftSettings: swiftSettings
         ),
         // Sound effect playback through SDL_mixer.
@@ -215,6 +226,11 @@ let package = Package(
             resources: [
                 .copy("Fixtures"),
             ],
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "SpriteGLSLTests",
+            dependencies: ["SpriteGLSL"],
             swiftSettings: swiftSettings
         ),
         .testTarget(
