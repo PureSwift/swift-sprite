@@ -1,5 +1,6 @@
 import CSDL3
 import SpriteCore
+import SpriteGLSL
 
 /// Draws custom-shaded and lit sprites with OpenGL, in the context of SDL's OpenGL renderer.
 ///
@@ -234,9 +235,9 @@ final class OpenGLShading {
         var transform: [Float] = intoTexture
             ? [2 / size.x, 2 / size.y, -1, -1]
             : [2 / size.x, -2 / size.y, -1, 1]
-        gl.uniform4fv(program.location(CustomShaderSource.transformUniform), 1, &transform)
+        gl.uniform4fv(program.location(SpriteShaderSource.transformUniform), 1, &transform)
         var row: [Float] = intoTexture ? [0, 1] : [size.y, -1]
-        gl.uniform2fv(program.location(CustomShaderSource.fragmentRowUniform), 1, &row)
+        gl.uniform2fv(program.location(SpriteShaderSource.fragmentRowUniform), 1, &row)
         for (unit, name) in names.enumerated() {
             gl.activeTexture(OpenGL.texture0 + UInt32(unit))
             gl.bindTexture(OpenGL.texture2D, name)
@@ -257,39 +258,20 @@ final class OpenGLShading {
             var pathLength = shading.pathLength
             gl.uniform1fv(program.location("u_path_length"), 1, &pathLength)
             var pathDistance = [shading.pathDistance.scale, shading.pathDistance.offset]
-            gl.uniform2fv(program.location(CustomShaderSource.pathDistanceUniform), 1, &pathDistance)
+            gl.uniform2fv(program.location(SpriteShaderSource.pathDistanceUniform), 1, &pathDistance)
             let attributes = zip(shading.program.attributes, shading.attributes)
             for (declaration, value) in zip(shading.program.uniforms, shading.uniforms).map({ $0 }) + attributes {
                 setUniform(program.location(declaration.name), value)
             }
         case let .lit(lighting):
-            let values = LitSpriteShader.uniforms(for: lighting)
-            values.withUnsafeBufferPointer { buffer in
-                guard let base = buffer.baseAddress else { return }
-                gl.uniform4fv(program.location("lit_ambient"), 1, base)
-                gl.uniform4fv(program.location("lit_lights"), 16, base + 4)
-                gl.uniform4fv(program.location("lit_normal_mapping"), 1, base + 68)
-                gl.uniform4fv(program.location("lit_parameters"), 1, base + 72)
-                gl.uniform4fv(program.location("lit_distance_scale"), 1, base + 76)
-            }
+            setUniforms(LitSpriteShading.uniforms(for: lighting), LitSpriteShading.slots, in: program)
         case let .shadow(shadow):
-            let values = ShadowShader.uniforms(for: shadow, size: size)
-            values.withUnsafeBufferPointer { buffer in
-                guard let base = buffer.baseAddress else { return }
-                gl.uniform4fv(program.location("shadow_light"), 1, base)
-                gl.uniform4fv(program.location("shadow_color"), 1, base + 4)
-                gl.uniform4fv(program.location("shadow_bounds"), 1, base + 8)
-            }
+            setUniforms(ShadowShading.uniforms(for: shadow, size: size), ShadowShading.slots, in: program)
         case let .filter(filter):
             // The image's copy, in which one pixel is one texture coordinate step.
-            let values = FilterShader.uniforms(for: filter, alongY: blursAlongY, textureSize: copySize(for: batch, of: frame, image: image))
-            values.withUnsafeBufferPointer { buffer in
-                guard let base = buffer.baseAddress else { return }
-                gl.uniform4fv(program.location("filter_parameters"), 1, base)
-                gl.uniform4fv(program.location("filter_rows"), 4, base + 4)
-                gl.uniform4fv(program.location("filter_bias"), 1, base + 20)
-                gl.uniform4fv(program.location("filter_power"), 1, base + 24)
-            }
+            let copy = copySize(for: batch, of: frame, image: image)
+            setUniforms(FilterShading.uniforms(for: filter, alongY: blursAlongY, textureSize: copy), FilterShading.slots,
+                        in: program)
         case .standard, .distanceField:
             break
         }
@@ -308,8 +290,8 @@ final class OpenGLShading {
         gl.bindBuffer(OpenGL.arrayBuffer, 0)
         gl.bindBuffer(OpenGL.elementArrayBuffer, 0)
         let stride = Int32(8 * MemoryLayout<Float>.size)
-        let locations = [CustomShaderSource.positionLocation, CustomShaderSource.colorLocation,
-                         CustomShaderSource.textureCoordinateLocation]
+        let locations = [SpriteShaderSource.positionLocation, SpriteShaderSource.colorLocation,
+                         SpriteShaderSource.textureCoordinateLocation]
         vertexData.withUnsafeBytes { vertices in
             let base = vertices.baseAddress
             gl.vertexAttribPointer(locations[0], 2, OpenGL.float, 0, stride, base)
@@ -373,12 +355,12 @@ final class OpenGLShading {
     private func program(for shader: ShaderProgram) -> Program? {
         if let program = programs[shader] { return program }
         guard !failedPrograms.contains(shader) else { return nil }
-        if CustomShaderSource.hasPrecisionStatement(shader.source) {
+        if SpriteShaderSource.hasPrecisionStatement(shader.source) {
             print("Shader failed to compile: SpriteKit shaders can't have precision statements.")
             failedPrograms.insert(shader)
             return nil
         }
-        guard let program = link(fragment: CustomShaderSource.fragment(for: shader)) else {
+        guard let program = link(fragment: SpriteShaderSource.fragment(for: shader, dialect: .desktop)) else {
             failedPrograms.insert(shader)
             return nil
         }
@@ -389,7 +371,7 @@ final class OpenGLShading {
     private func shadowCastingProgram() -> Program? {
         if !checkedShadowProgram {
             checkedShadowProgram = true
-            shadowProgram = link(fragment: CustomShaderSource.fragment(source: ShadowShader.openGL, declarations: []))
+            shadowProgram = link(fragment: SpriteShaderSource.fragment(source: ShadowShading.source, declarations: [], dialect: .desktop))
         }
         return shadowProgram
     }
@@ -397,9 +379,19 @@ final class OpenGLShading {
     private func filteringProgram() -> Program? {
         if !checkedFilterProgram {
             checkedFilterProgram = true
-            filterProgram = link(fragment: CustomShaderSource.fragment(source: FilterShader.openGL, declarations: []))
+            filterProgram = link(fragment: SpriteShaderSource.fragment(source: FilterShading.source, declarations: [], dialect: .desktop))
         }
         return filterProgram
+    }
+
+    /// Sets a built-in shading's `vec4` uniforms from its floats.
+    private func setUniforms(_ values: [Float], _ slots: [UniformSlot], in program: Program) {
+        values.withUnsafeBufferPointer { buffer in
+            guard let base = buffer.baseAddress else { return }
+            for slot in slots {
+                gl.uniform4fv(program.location(slot.name), OpenGL.Int(slot.count), base + slot.offset)
+            }
+        }
     }
 
     /// The size of the image copy a filter samples: the copy the texture name belongs to.
@@ -415,14 +407,14 @@ final class OpenGLShading {
     private func litShadingProgram() -> Program? {
         if !checkedLitProgram {
             checkedLitProgram = true
-            litProgram = link(fragment: CustomShaderSource.fragment(source: LitSpriteShader.openGL, declarations: []))
+            litProgram = link(fragment: SpriteShaderSource.fragment(source: LitSpriteShading.source, declarations: [], dialect: .desktop))
         }
         return litProgram
     }
 
     /// Compiles and links a program with the sprite vertex shader; failures are printed once.
     private func link(fragment: String) -> Program? {
-        guard let vertexShader = compile(CustomShaderSource.vertex, stage: OpenGL.vertexShader) else { return nil }
+        guard let vertexShader = compile(SpriteShaderSource.vertex(.desktop), stage: OpenGL.vertexShader) else { return nil }
         defer { gl.deleteShader(vertexShader) }
         guard let fragmentShader = compile(fragment, stage: OpenGL.fragmentShader) else { return nil }
         defer { gl.deleteShader(fragmentShader) }
@@ -430,9 +422,9 @@ final class OpenGLShading {
         guard id != 0 else { return nil }
         gl.attachShader(id, vertexShader)
         gl.attachShader(id, fragmentShader)
-        gl.bindAttribLocation(id, CustomShaderSource.positionLocation, "sprite_position")
-        gl.bindAttribLocation(id, CustomShaderSource.colorLocation, "sprite_color")
-        gl.bindAttribLocation(id, CustomShaderSource.textureCoordinateLocation, "sprite_texture_coordinate")
+        gl.bindAttribLocation(id, SpriteShaderSource.positionLocation, "sprite_position")
+        gl.bindAttribLocation(id, SpriteShaderSource.colorLocation, "sprite_color")
+        gl.bindAttribLocation(id, SpriteShaderSource.textureCoordinateLocation, "sprite_texture_coordinate")
         gl.linkProgram(id)
         var status: Int32 = 0
         gl.getProgramiv(id, OpenGL.linkStatus, &status)
@@ -479,7 +471,7 @@ final class OpenGLShading {
             let image = id.flatMap(pixels) ?? PixelBuffer(width: 1, height: 1, fill: .white)
             guard let texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC,
                                                   Int32(image.width), Int32(image.height)) else { return nil }
-            let copy = Self.shaderPixels(image)
+            let copy = SpriteShaderSource.shaderPixels(image)
             _ = copy.pixels.withUnsafeBytes { bytes in
                 SDL_UpdateTexture(texture, nil, bytes.baseAddress, Int32(copy.pitch))
             }
@@ -499,24 +491,5 @@ final class OpenGLShading {
               SDL_GetFloatProperty(properties, SDL_PROP_TEXTURE_OPENGL_TEX_H_FLOAT, 1) == 1 else { return nil }
         let name = SDL_GetNumberProperty(properties, SDL_PROP_TEXTURE_OPENGL_TEXTURE_NUMBER, 0)
         return name > 0 ? UInt32(name) : nil
-    }
-
-    /// Premultiplied pixels, bottom row first.
-    static func shaderPixels(_ image: PixelBuffer) -> PixelBuffer {
-        var result = image
-        let rowBytes = image.width * 4
-        for row in 0 ..< image.height {
-            let source = (image.height - 1 - row) * image.pitch
-            for column in 0 ..< image.width {
-                let from = source + column * 4
-                let to = row * rowBytes + column * 4
-                let alpha = UInt16(image.pixels[from + 3])
-                for channel in 0 ..< 3 {
-                    result.pixels[to + channel] = UInt8((UInt16(image.pixels[from + channel]) * alpha + 127) / 255)
-                }
-                result.pixels[to + 3] = image.pixels[from + 3]
-            }
-        }
-        return result
     }
 }
