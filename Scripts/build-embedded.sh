@@ -46,6 +46,21 @@ for target in "${targets[@]}"; do
         status=1
         continue
     fi
+    # An app links the modules with its own code: a function both emit, such as a private one
+    # an inlined setter calls, is defined twice.
+    if [[ " ${modules[*]} " == *" SpriteGraph "* ]]; then
+        linker=ld.lld
+        [[ "$target" == wasm32-* ]] && linker=wasm-ld
+        if command -v "$linker" > /dev/null; then
+            objects=("$out/EmbeddedClient.o")
+            for module in "${modules[@]}"; do objects+=("$out/$module.o"); done
+            if ! "$linker" -r -o "$out/linked.o" "${objects[@]}"; then
+                echo "error: an app's code doesn't link with the modules for $target" >&2
+                status=1
+                continue
+            fi
+        fi
+    fi
     echo "$target: ${modules[*]}"
     if command -v llvm-nm > /dev/null; then
         for module in "${modules[@]}"; do
