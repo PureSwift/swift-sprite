@@ -2,8 +2,9 @@
 // an opaque pixel of a caster lies between it and the light, and it takes the shadow color by
 // its alpha. The texture is a layer the size of the render target, holding the light's
 // casters. The Metal version, shadow.metal, and the OpenGL one, shadow.glsl, must compute the
-// same. Scripts/compile-shaders.sh compiles and embeds them in
-// Sources/SpriteSDL/ShadowShader+Code.swift.
+// same. Scripts/compile-shaders.sh embeds this and the Metal version in
+// Sources/SpriteSDL/ShadowShader+Code.swift, and the OpenGL one in
+// Sources/SpriteGLSL/ShadowShading+Source.swift.
 #version 450
 
 layout(location = 0) in vec4 v_color;

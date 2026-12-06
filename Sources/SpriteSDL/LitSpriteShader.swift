@@ -1,5 +1,6 @@
 import CSDL3
 import SpriteCore
+import SpriteGLSL
 
 /// Draws lit sprites through SDL's GPU renderer with the fragment shader in `Shaders/`, which
 /// SDL 3.4 runs for draws made while a custom render state is set.
@@ -93,7 +94,7 @@ final class LitSpriteShader {
     func begin(_ lighting: Lighting, normalMapPixels: (TextureID) -> PixelBuffer?) -> Bool {
         let normalID = lighting.normalTexture?.id
         guard let state = state(for: normalID, pixels: normalMapPixels) else { return false }
-        var uniforms = Self.uniforms(for: lighting)
+        var uniforms = LitSpriteShading.uniforms(for: lighting)
         let size = UInt32(uniforms.count * MemoryLayout<Float>.size)
         guard SDL_SetGPURenderStateFragmentUniforms(state, 0, &uniforms, size) else { return false }
         return SDL_SetGPURenderState(renderer, state)
@@ -107,30 +108,6 @@ final class LitSpriteShader {
     func forget(_ id: TextureID) {
         if let state = states.removeValue(forKey: id) { SDL_DestroyGPURenderState(state) }
         if let texture = normalMaps.removeValue(forKey: id) { SDL_DestroyTexture(texture) }
-    }
-
-    /// The uniform block of `Shaders/lit-sprite.frag`, as floats.
-    static func uniforms(for lighting: Lighting) -> [Float] {
-        var values = [lighting.ambient.red, lighting.ambient.green, lighting.ambient.blue, lighting.height]
-        for index in 0 ..< Lighting.maximumLights {
-            if index < lighting.lights.count {
-                let light = lighting.lights[index]
-                values += [light.position.x, light.position.y, light.falloffRadius ?? 0, 0,
-                           light.color.red, light.color.green, light.color.blue, 0]
-            } else {
-                values += Array(repeating: 0, count: 8)
-            }
-        }
-        // The whole normal map covers the sprite's texture region.
-        let sprite = lighting.textureRect
-        let normal = lighting.normalTexture?.uvRect ?? .unit
-        let scale = Vector2(sprite.width > 0 ? normal.width / sprite.width : 1,
-                            sprite.height > 0 ? normal.height / sprite.height : 1)
-        values += [scale.x, scale.y, normal.minX - sprite.minX * scale.x, normal.minY - sprite.minY * scale.y]
-        values += [SDL_cosf(lighting.rotation), SDL_sinf(lighting.rotation), Float(lighting.lights.count),
-                   lighting.normalTexture == nil ? 0 : 1]
-        values += [lighting.distanceScale.x, lighting.distanceScale.y, 0, 0]
-        return values
     }
 
     private func state(for normalID: TextureID?, pixels: (TextureID) -> PixelBuffer?) -> OpaquePointer? {

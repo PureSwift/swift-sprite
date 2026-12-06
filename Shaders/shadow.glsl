@@ -1,7 +1,12 @@
-// Draws a light's shadows for SDL's OpenGL renderer, as shadow.frag does for its GPU renderer;
-// the two must compute the same. Written in SpriteKit's shader dialect, which
-// Sources/SpriteSDL/CustomShaderSource.swift turns into GLSL 1.20; u_texture is the layer of
-// casters itself, stored top row first, and the color written is premultiplied.
+// Draws a light's shadows for OpenGL, as shadow.frag does for SDL's GPU renderer; the two must
+// compute the same. Written in SpriteKit's shader dialect, which
+// Sources/SpriteGLSL/SpriteShaderSource.swift turns into GLSL 1.20 or GLSL ES 1.00; u_texture is
+// the layer of casters itself, stored top row first, and the color written is premultiplied.
+
+// The most steps a ray takes toward the light; GLSL ES defines fewer, stretching each step.
+#ifndef SPRITE_SHADOW_STEPS
+#define SPRITE_SHADOW_STEPS 4096
+#endif
 
 // xy: the light, in render target pixels (y down); zw: the render target's size.
 uniform vec4 shadow_light;
@@ -33,8 +38,8 @@ bool shadowed(vec2 pixel) {
     float distance = length(toLight);
     near = max(near, 1.0 / max(distance, 1.0));
     if (near > far) { return false; }
-    int steps = int(min(ceil((far - near) * distance) + 1.0, 4096.0));
-    for (int index = 0; index < 4096; index++) {
+    int steps = int(min(ceil((far - near) * distance) + 1.0, float(SPRITE_SHADOW_STEPS)));
+    for (int index = 0; index < SPRITE_SHADOW_STEPS; index++) {
         if (index >= steps) { break; }
         float along = near + (far - near) * (float(index) + 0.5) / float(steps);
         vec2 point = pixel + toLight * along;
