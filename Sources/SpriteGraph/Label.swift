@@ -138,6 +138,12 @@ open class Label: Node {
         super.init()
     }
 
+    // An Embedded app that makes or subclasses labels copies what it reaches into itself, the
+    // class's overridable members included, and the copies can't call this module's private
+    // layout code. So the bounds stay here, as `draw` does; the layout's internal members are
+    // final, out of the class's table; and invalidating the layout is inlined, not emitted in
+    // both the app and this module.
+    @export(interface)
     open override var localBounds: Rect? {
         let glyphs = layout
         guard var bounds = glyphs.first?.rect else { return nil }
@@ -166,11 +172,12 @@ open class Label: Node {
         }
     }
 
+    @inline(__always)
     private func invalidateLayout() {
         cachedLayout = nil
     }
 
-    var layout: [PlacedGlyph] {
+    final var layout: [PlacedGlyph] {
         if let cachedLayout { return cachedLayout }
         let result = makeLayout()
         cachedLayout = result
@@ -178,7 +185,7 @@ open class Label: Node {
     }
 
     /// The text as runs: ``attributedText``, or ``text`` in the label's font.
-    var runs: [TextRun] {
+    final var runs: [TextRun] {
         attributedText ?? [TextRun(text, font: font, fontSize: fontSize)]
     }
 
@@ -203,7 +210,7 @@ open class Label: Node {
     }
 
     /// Splits text into lines, honoring explicit newlines, word wrap and the line limit.
-    func lines(_ runs: [TextRun]) -> [Line] {
+    final func lines(_ runs: [TextRun]) -> [Line] {
         let styled = runs.enumerated().flatMap { index, run in run.text.map { Styled(character: $0, run: index) } }
         guard let last = styled.last else { return [] }
         if isSingleSpriteKitLine {
@@ -255,7 +262,7 @@ open class Label: Node {
     }
 
     /// Width of a line in node units.
-    func width(of line: [Styled], runs: [TextRun]) -> Float {
+    final func width(of line: [Styled], runs: [TextRun]) -> Float {
         segments(line).reduce(0) { total, segment in
             let run = runs[segment.run]
             guard let font = run.font, font.size > 0 else { return total }
@@ -265,7 +272,7 @@ open class Label: Node {
     }
 
     /// Width of characters in font pixels.
-    func width(of line: [Character], font: BitmapFont) -> Float {
+    final func width(of line: [Character], font: BitmapFont) -> Float {
         if let shaper = font.shaper {
             return shaper.shape(String(line)).reduce(0) { $0 + $1.advance }
         }
