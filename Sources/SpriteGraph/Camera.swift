@@ -9,6 +9,7 @@ import SpriteCore
 ///
 /// When set as ``Scene/camera`` the camera's position is placed at the center of the
 /// view. Scaling the camera up zooms out. Children of the camera act as a HUD.
+@export(interface)
 open class Camera: Node {
 
     /// Scene-space region visible through the camera for the scene's current size.

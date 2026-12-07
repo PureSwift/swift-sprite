@@ -3,7 +3,10 @@
 # outside symbols each target needs. The targets: Linux on this machine's architecture (the
 # toolchain has Embedded's hosted standard library only for its own), armv7 and x86_64 bare
 # metal, and wasm32, which AppRuntime's guests are built for. With SpriteGraph, it also builds
-# Scripts/EmbeddedClient, a module subclassing every node class, as an app would.
+# each file in Scripts/EmbeddedClient as a module of its own, as an app would be, and links it
+# with the modules: Client.swift subclasses every node class, and the others use nodes as
+# they're given. On Linux on this machine's architecture it also builds Scripts/EmbeddedApp as
+# an executable and runs it.
 #
 #   Scripts/build-embedded.sh [module ...]
 #
@@ -39,23 +42,41 @@ for target in "${targets[@]}"; do
             continue 2
         fi
     done
-    if [[ " ${modules[*]} " == *" SpriteGraph "* ]] && ! swiftc -enable-experimental-feature Embedded -wmo \
-        -parse-as-library -Osize -swift-version 6 -target "$target" -I "$out" -module-name EmbeddedClient \
-        -c -o "$out/EmbeddedClient.o" "$root/Scripts/EmbeddedClient/Client.swift"; then
-        echo "error: a module subclassing SpriteGraph's nodes doesn't build as Embedded Swift for $target" >&2
-        status=1
-        continue
-    fi
-    # An app links the modules with its own code: a function both emit, such as a private one
-    # an inlined setter calls, is defined twice.
+    # Each client is a module of its own, as each app is: what one emits can hide what another
+    # would. An app links the modules with its own code, so a function both emit, such as a
+    # private one an inlined setter calls, or a dead vtable entry of a class the app makes, is
+    # defined twice.
     if [[ " ${modules[*]} " == *" SpriteGraph "* ]]; then
         linker=ld.lld
         [[ "$target" == wasm32-* ]] && linker=wasm-ld
-        if command -v "$linker" > /dev/null; then
-            objects=("$out/EmbeddedClient.o")
+        for client in "$root"/Scripts/EmbeddedClient/*.swift; do
+            name="Embedded$(basename "$client" .swift)"
+            if ! swiftc -enable-experimental-feature Embedded -wmo -parse-as-library -Osize -swift-version 6 \
+                -target "$target" -I "$out" -module-name "$name" -c -o "$out/$name.o" "$client"; then
+                echo "error: $name, an app's code using SpriteGraph, doesn't build as Embedded Swift for $target" >&2
+                status=1
+                continue 2
+            fi
+            if command -v "$linker" > /dev/null; then
+                objects=("$out/$name.o")
+                for module in "${modules[@]}"; do objects+=("$out/$module.o"); done
+                if ! "$linker" -r -o "$out/$name-linked.o" "${objects[@]}"; then
+                    echo "error: $name, an app's code, doesn't link with the modules for $target" >&2
+                    status=1
+                    continue 2
+                fi
+            fi
+        done
+        # On this machine's Linux, an app that runs: Scripts/EmbeddedApp, linked with the modules.
+        if [[ "$target" == "$(uname -m)-unknown-linux-gnu" ]]; then
+            objects=()
             for module in "${modules[@]}"; do objects+=("$out/$module.o"); done
-            if ! "$linker" -r -o "$out/linked.o" "${objects[@]}"; then
-                echo "error: an app's code doesn't link with the modules for $target" >&2
+            if ! swiftc -enable-experimental-feature Embedded -wmo -parse-as-library -Osize -swift-version 6 \
+                -target "$target" -I "$out" -module-name EmbeddedApp -o "$out/EmbeddedApp" \
+                "$root/Scripts/EmbeddedApp/App.swift" "${objects[@]}" \
+                "$(dirname "$(command -v swiftc)")/../lib/swift/embedded/$target/libswiftUnicodeDataTables.a" -lm \
+                || ! "$out/EmbeddedApp"; then
+                echo "error: an app using SpriteGraph doesn't run as Embedded Swift on $target" >&2
                 status=1
                 continue
             fi

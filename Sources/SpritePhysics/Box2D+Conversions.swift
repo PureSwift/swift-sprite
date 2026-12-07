@@ -74,6 +74,7 @@ let box2DWorldLock = WorldTableLock()
 /// A spin lock over an atomic flag, which Embedded Swift has where it has no `NSLock` or
 /// `Mutex`. Worlds are made and destroyed rarely and the table update is short, so spinning
 /// costs nothing in practice.
+@export(interface)
 final class WorldTableLock: Sendable {
 
     private let locked = Atomic<Bool>(false)

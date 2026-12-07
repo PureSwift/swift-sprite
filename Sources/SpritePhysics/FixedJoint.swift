@@ -7,6 +7,7 @@ import Physics2D
 import SpriteCore
 
 /// Welds two bodies together, preventing relative translation and rotation (Box2D weld joint).
+@export(interface)
 public final class FixedJoint: PhysicsJoint {
 
     private let localAnchorA: Vector2

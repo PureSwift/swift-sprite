@@ -13,6 +13,7 @@ import SpriteCore
 /// first frame once it is in a scene, takes the video's size unless it was given one, and
 /// keeps the last frame once the video ends. Playback time advances with the scene's updates,
 /// following the node's inherited pause and speed.
+@export(interface)
 open class VideoNode: Sprite {
 
     /// The video file, resolved by the video output.

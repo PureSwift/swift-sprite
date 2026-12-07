@@ -7,6 +7,7 @@ import SpriteCore
 
 /// Node that draws text by batching glyph quads from a ``BitmapFont``, or runs of text in
 /// several fonts, sizes and colors with ``attributedText``.
+@export(interface)
 open class Label: Node {
 
     /// A span of text drawn in its own font, size and color, like a run of an attributed string.
@@ -172,8 +173,10 @@ open class Label: Node {
         }
     }
 
+    // Final, so it isn't in the vtable an app emits when it makes a label: there, as a dead
+    // entry, it would be defined by the app and by this module alike.
     @inline(__always)
-    private func invalidateLayout() {
+    private final func invalidateLayout() {
         cachedLayout = nil
     }
 

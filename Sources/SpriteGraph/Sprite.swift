@@ -7,7 +7,8 @@ import SpriteCore
 import SpriteMath
 
 /// Node that draws a textured or solid-color rectangle.
-open class Sprite: Node, Warpable {
+@export(interface)
+open class Sprite: Node {
 
     public var texture: Texture?
 
@@ -203,3 +204,7 @@ open class Sprite: Node, Warpable {
         return quads
     }
 }
+
+// In its own extension, so its witness table isn't `@export(interface)` as the class is: an
+// Embedded app that makes a warpable emits a copy of it, which SpriteGraph's would clash with.
+extension Sprite: Warpable { }

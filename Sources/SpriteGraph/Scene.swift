@@ -7,6 +7,7 @@ import SpriteCore
 import SpritePhysics
 
 /// Root node of a scene tree that advances actions and produces frames for a viewport.
+@export(interface)
 open class Scene: Node {
 
     /// How the scene's ``size`` is mapped onto the viewport.

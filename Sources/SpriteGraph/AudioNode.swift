@@ -10,6 +10,7 @@ import SpriteCore
 ///
 /// The scene describes its audio nodes to its ``Scene/audioOutput`` at the end of each frame;
 /// SpriteAudio's `SceneAudioPlayer` plays them through SDL_mixer.
+@export(interface)
 open class AudioNode: Node {
 
     nonisolated public enum State: Hashable, Sendable {

@@ -7,6 +7,7 @@ import Physics2D
 import SpriteCore
 
 /// Damped spring between two anchors (Box2D distance joint with a spring).
+@export(interface)
 public final class SpringJoint: PhysicsJoint {
 
     /// Oscillation frequency in hertz.

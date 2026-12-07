@@ -7,6 +7,7 @@ import Physics2D
 import SpriteCore
 
 /// Pins two bodies together at an anchor point, allowing free rotation about it (Box2D revolute joint).
+@export(interface)
 public final class PinJoint: PhysicsJoint {
 
     private let localAnchorA: Vector2

@@ -10,6 +10,7 @@ import SpritePhysics
 ///
 /// Coordinates are Y-up. A node's transform is applied as translate → rotate → scale,
 /// and `zPosition`, `alpha`, `speed` and `isPaused` accumulate down the hierarchy.
+@export(interface)
 open class Node {
 
     // MARK: - Properties
@@ -445,7 +446,9 @@ open class Node {
     @export(interface)
     open func draw(in context: inout RenderContext) { }
 
-    @export(interface)
+    // Not @export(interface): an app's copy of it calls `draw(in:)`, which keeps that entry in
+    // the vtables of the app's node subclasses. With the body here alone, the app sees nothing
+    // call it and leaves the entry out, and drawing one of its nodes stops the app.
     func render(into context: inout RenderContext, parentTransform: Matrix3x3, parentAlpha: Float, parentZ: Float) {
         guard !isHidden else { return }
         let world = parentTransform * localMatrix

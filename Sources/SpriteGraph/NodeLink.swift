@@ -6,6 +6,7 @@
 #if $Embedded
 /// Whether a node is still alive. Embedded Swift has no weak references, so each node keeps one
 /// of these and marks it when it's freed; a ``NodeLink`` checks it before handing the node back.
+@export(interface)
 final class NodeLifetime {
 
     var isAlive = true

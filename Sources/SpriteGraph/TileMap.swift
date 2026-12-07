@@ -90,6 +90,7 @@ nonisolated public struct Tile: Equatable, Sendable {
 /// As measured from SpriteKit, an animation shows its first frame for one update and moves to
 /// the next on the following one; after that each frame lasts until a whole `timePerFrame`
 /// has passed since the last change, so frames last a whole number of updates.
+@export(interface)
 open class TileMap: Node {
 
     /// How cells are arranged, as `SKTileSetType` arranges them.
