@@ -1,13 +1,11 @@
 import SpriteCore
 import SpritePhysics
+import SpriteScene
 
 /// Native SpriteKit archives use 150 points per meter (including density's area units).
 private let archivePointsPerMeter: Float = 150
 
-struct ArchivePhysicsWorld: Sendable {
-    let gravity: Vector2
-    let speed: Float
-    let joints: [ArchiveJoint]
+extension ArchivePhysicsWorld {
 
     init(_ value: PropertyValue, graph: KeyedArchive) throws {
         let fields = try graph.dictionary(value)
@@ -16,44 +14,28 @@ struct ArchivePhysicsWorld: Sendable {
         }
         let values = try graph.isNull(fields["_joints"]) ? [] : try graph.array(fields["_joints"])
         guard values.count <= 10_000 else { throw SceneArchiveError.invalid("Too many physics joints") }
-        joints = try values.compactMap { try ArchiveJoint($0, graph: graph) }
-        gravity = try graph.vector(fields["gravity"], default: [0, -9.8]) * archivePointsPerMeter
-        speed = try graph.number(fields["speedMultiplier"], default: 1)
+        let joints = try values.compactMap { try ArchiveJoint($0, graph: graph) }
+        let gravity = try graph.vector(fields["gravity"], default: [0, -9.8]) * archivePointsPerMeter
+        let speed = try graph.number(fields["speedMultiplier"], default: 1)
         guard gravity.x.isFinite, gravity.y.isFinite, speed >= 0 else {
             throw SceneArchiveError.invalid("Invalid physics world settings")
         }
+        self.init(gravity: gravity, speed: speed, joints: joints)
     }
 }
 
-struct ArchivePhysicsBody: Sendable {
-    let shape: PhysicsShape
-    let density: Float
-    let friction: Float
-    let restitution: Float
-    let linearDamping: Float
-    let angularDamping: Float
-    let velocity: Vector2
-    let angularVelocity: Float
-    let dynamic: Bool
-    let pinned: Bool
-    let affectedByGravity: Bool
-    let allowsRotation: Bool
-    let usesContinuousCollisionDetection: Bool
-    let category: UInt32
-    let collision: UInt32
-    let contact: UInt32
-    let charge: Float
-    let fieldBitMask: UInt32
+extension ArchivePhysicsBody {
 
     init(_ value: PropertyValue, graph: KeyedArchive) throws {
         let fields = try graph.dictionary(value)
         guard try graph.className(fields) == "PKPhysicsBody" else {
             throw SceneArchiveError.unsupported("Physics body class")
         }
-        pinned = try graph.boolean(fields["pinned"], default: false)
-        charge = try graph.number(fields["charge"], default: 0)
+        let pinned = try graph.boolean(fields["pinned"], default: false)
+        let charge = try graph.number(fields["charge"], default: 0)
         guard charge.isFinite else { throw SceneArchiveError.invalid("Invalid physics charge") }
-        fieldBitMask = try graph.bitMask(fields["fieldBitMask"], default: .max)
+        let fieldBitMask = try graph.bitMask(fields["fieldBitMask"], default: .max)
+        let shape: PhysicsShape
         switch try graph.number(fields["_shapeType"], default: -1) {
         case 1:
             let radius = try graph.number(fields["_radius"], default: 0)
@@ -91,49 +73,30 @@ struct ArchivePhysicsBody: Sendable {
         guard abs(center.x) <= 1_000_000, abs(center.y) <= 1_000_000 else {
             throw SceneArchiveError.invalid("Invalid physics center")
         }
-        density = try graph.number(fields["density"], default: 1) / (archivePointsPerMeter * archivePointsPerMeter)
-        friction = try graph.number(fields["friction"], default: 0.2)
-        restitution = try graph.number(fields["restitution"], default: 0.2)
-        linearDamping = try graph.number(fields["linearDamping"], default: 0.1)
-        angularDamping = try graph.number(fields["angularDamping"], default: 0.1)
+        let density = try graph.number(fields["density"], default: 1) / (archivePointsPerMeter * archivePointsPerMeter)
+        let friction = try graph.number(fields["friction"], default: 0.2)
+        let restitution = try graph.number(fields["restitution"], default: 0.2)
+        let linearDamping = try graph.number(fields["linearDamping"], default: 0.1)
+        let angularDamping = try graph.number(fields["angularDamping"], default: 0.1)
         guard density > 0, density <= 1e12, friction >= 0, friction <= 1, restitution >= 0, restitution <= 1,
               linearDamping >= 0, angularDamping >= 0 else {
             throw SceneArchiveError.invalid("Invalid physics material or density")
         }
-        velocity = try graph.vector(fields["linearVelocity"], default: .zero)
-        angularVelocity = try graph.number(fields["angularVelocity"], default: 0)
-        dynamic = try graph.boolean(fields["dynamic"], default: true)
-        affectedByGravity = try graph.boolean(fields["affectedByGravity"], default: true)
-        allowsRotation = try graph.boolean(fields["allowRotation"], default: true)
+        let velocity = try graph.vector(fields["linearVelocity"], default: .zero)
+        let angularVelocity = try graph.number(fields["angularVelocity"], default: 0)
+        let dynamic = try graph.boolean(fields["dynamic"], default: true)
+        let affectedByGravity = try graph.boolean(fields["affectedByGravity"], default: true)
+        let allowsRotation = try graph.boolean(fields["allowRotation"], default: true)
         // The misspelling is part of SpriteKit's native archive key.
-        usesContinuousCollisionDetection = try graph.boolean(fields["needsContinuousCollsionDetection"], default: false)
-        category = try Self.mask(fields["categoryBitMask"], default: .max, graph: graph)
-        collision = try Self.mask(fields["collisionBitMask"], default: .max, graph: graph)
-        contact = try Self.mask(fields["intersectionTestBitMask"], default: 0, graph: graph)
-    }
-
-    /// The body, its shape scaled as SpriteKit scales it by the node's ancestors.
-    func makeBody(scale: Vector2 = .one) -> PhysicsBody {
-        let body = PhysicsBody(shape: scale == .one ? shape : shape.scaled(by: scale))
-        body.density = density
-        body.friction = friction
-        body.restitution = restitution
-        body.linearDamping = linearDamping
-        body.angularDamping = angularDamping
-        body.velocity = velocity
-        body.angularVelocity = angularVelocity
-        // SpriteKit ignores the archived dynamic flag for bodies without volume.
-        body.isDynamic = dynamic && body.area > 0
-        body.isPinned = pinned
-        body.affectedByGravity = affectedByGravity
-        body.allowsRotation = allowsRotation
-        body.usesContinuousCollisionDetection = usesContinuousCollisionDetection
-        body.categoryBitMask = PhysicsCategory(rawValue: category)
-        body.collisionBitMask = PhysicsCategory(rawValue: collision)
-        body.contactTestBitMask = PhysicsCategory(rawValue: contact)
-        body.charge = charge
-        body.fieldBitMask = PhysicsCategory(rawValue: fieldBitMask)
-        return body
+        let usesContinuousCollisionDetection = try graph.boolean(fields["needsContinuousCollsionDetection"], default: false)
+        let category = try Self.mask(fields["categoryBitMask"], default: .max, graph: graph)
+        let collision = try Self.mask(fields["collisionBitMask"], default: .max, graph: graph)
+        let contact = try Self.mask(fields["intersectionTestBitMask"], default: 0, graph: graph)
+        self.init(shape: shape, density: density, friction: friction, restitution: restitution,
+            linearDamping: linearDamping, angularDamping: angularDamping, velocity: velocity,
+            angularVelocity: angularVelocity, dynamic: dynamic, pinned: pinned, affectedByGravity: affectedByGravity,
+            allowsRotation: allowsRotation, usesContinuousCollisionDetection: usesContinuousCollisionDetection,
+            category: category, collision: collision, contact: contact, charge: charge, fieldBitMask: fieldBitMask)
     }
 
     private static func mask(_ value: PropertyValue?, default fallback: UInt32, graph: KeyedArchive) throws -> UInt32 {
@@ -262,28 +225,14 @@ struct ArchivePhysicsBody: Sendable {
     }
 }
 
-/// An archived joint between two bodies, which it names by their archive references. Anchors
-/// are in scene coordinates.
-struct ArchiveJoint: Sendable {
-
-    enum Kind: Sendable {
-        case pin(anchor: Vector2, limits: ClosedRange<Float>?, frictionTorque: Float)
-        case fixed(anchor: Vector2)
-        case spring(anchorA: Vector2, anchorB: Vector2, frequency: Float, damping: Float)
-        case sliding(anchor: Vector2, axis: Vector2, limits: ClosedRange<Float>?)
-        case limit(anchorA: Vector2, anchorB: Vector2, maxLength: Float)
-    }
-
-    let bodyA: Int
-    let bodyB: Int
-    let kind: Kind
+extension ArchiveJoint {
 
     /// `nil` for a joint SpriteKit made itself, such as a pinned body's, which the body restores.
     init?(_ value: PropertyValue, graph: KeyedArchive) throws {
         let fields = try graph.dictionary(value)
         if try graph.boolean(fields["_implicit"], default: false) { return nil }
-        bodyA = try graph.reference(fields["_bodyA"], field: "_bodyA")
-        bodyB = try graph.reference(fields["_bodyB"], field: "_bodyB")
+        let bodyA = try graph.reference(fields["_bodyA"], field: "_bodyA")
+        let bodyB = try graph.reference(fields["_bodyB"], field: "_bodyB")
         guard bodyA != bodyB else { throw SceneArchiveError.invalid("Joint connects a body to itself") }
         func point(_ key: String) throws -> Vector2 {
             guard let value = fields[key], try !graph.isNull(value) else { throw SceneArchiveError.invalid("Missing joint \(key)") }
@@ -303,6 +252,7 @@ struct ArchiveJoint: Sendable {
             let low = try number(lower, 0), high = try number(upper, 0)
             return min(low, high) ... max(low, high)
         }
+        let kind: Kind
         switch try graph.className(fields) {
         case "PKPhysicsJointRevolute":
             let friction = try number("frictionTorque", 0)
@@ -326,37 +276,6 @@ struct ArchiveJoint: Sendable {
         case let name:
             throw SceneArchiveError.unsupported("Physics joint class \(name)")
         }
-    }
-
-    /// The joint between the bodies, which must already be where the archive placed them.
-    func makeJoint(bodyA a: PhysicsBody, bodyB b: PhysicsBody) -> PhysicsJoint {
-        switch kind {
-        case let .pin(anchor, limits, frictionTorque):
-            let joint = PinJoint(bodyA: a, bodyB: b, anchor: anchor)
-            joint.frictionTorque = frictionTorque
-            if let limits {
-                joint.shouldEnableLimits = true
-                joint.lowerAngleLimit = limits.lowerBound
-                joint.upperAngleLimit = limits.upperBound
-            }
-            return joint
-        case let .fixed(anchor):
-            return FixedJoint(bodyA: a, bodyB: b, anchor: anchor)
-        case let .spring(anchorA, anchorB, frequency, damping):
-            let joint = SpringJoint(bodyA: a, bodyB: b, anchorA: anchorA, anchorB: anchorB)
-            joint.frequency = frequency
-            joint.damping = damping
-            return joint
-        case let .sliding(anchor, axis, limits):
-            let joint = SlidingJoint(bodyA: a, bodyB: b, anchor: anchor, axis: axis)
-            if let limits {
-                joint.shouldEnableLimits = true
-                joint.lowerDistanceLimit = limits.lowerBound
-                joint.upperDistanceLimit = limits.upperBound
-            }
-            return joint
-        case let .limit(anchorA, anchorB, maxLength):
-            return DistanceJoint.rope(bodyA: a, bodyB: b, anchorA: anchorA, anchorB: anchorB, maxLength: maxLength)
-        }
+        self.init(bodyA: bodyA, bodyB: bodyB, kind: kind)
     }
 }
