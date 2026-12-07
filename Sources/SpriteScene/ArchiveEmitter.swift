@@ -8,7 +8,7 @@ import SpriteGraph
 import SpritePhysics
 
 /// An archived `SKEmitterNode`'s settings, its numbers by their archive keys.
-nonisolated package struct ArchiveEmitter: Sendable {
+nonisolated package struct ArchiveEmitter: Equatable, Sendable {
     package var values: [String: Float]
     package var count: Int
     package var fieldBitMask: UInt32
