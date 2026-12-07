@@ -12,6 +12,7 @@ import SpriteCore
 /// shines from a quarter of the target's shorter side above the sprites, and ``falloff`` fades
 /// it past a distance proportional to that side, whatever the scene's scale. Backends without
 /// programmable shading draw lit sprites unlit.
+@export(interface)
 open class LightNode: Node {
 
     /// Turns the light off without removing it.
