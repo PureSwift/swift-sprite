@@ -12,6 +12,7 @@ import SpriteCore
 /// of the visible region, and texture alpha is ignored. Mask geometry should not
 /// overlap, or content under the overlap is drawn twice. Without a mask, children
 /// draw unclipped.
+@export(interface)
 open class CropNode: Node {
 
     public var maskNode: Node?
