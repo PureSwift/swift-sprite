@@ -110,6 +110,7 @@ public enum ShaderValue: Hashable, Sendable {
 /// attribute is a value of the same name, which the source uses without declaring.
 ///
 /// Programs compare by identity, so a backend can compile each one once.
+@export(interface)
 public final class ShaderProgram: Hashable, Sendable {
 
     public struct Declaration: Hashable, Sendable {
