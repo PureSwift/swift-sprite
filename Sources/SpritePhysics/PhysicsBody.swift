@@ -11,6 +11,7 @@ import SpriteCore
 /// Properties can be configured before the body is added to a world; they are
 /// applied to the Box2D body when it is created and forwarded afterwards.
 /// ``position`` and ``rotation`` describe the body's origin (the origin of its ``shape``).
+@export(interface)
 public final class PhysicsBody {
 
     // MARK: - Shape & mass
