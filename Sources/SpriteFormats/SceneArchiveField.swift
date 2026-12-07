@@ -11,33 +11,10 @@ import SpritePhysics
 /// SpriteKit archives regions in meters, at 150 points per meter.
 private let regionPointsPerMeter: Float = 150
 
-/// An archived `SKFieldNode`'s settings.
-struct ArchiveField: Sendable {
-
-    /// The archived classes of field nodes, one for each kind.
-    static let classNames: Set<String> = [
-        "SKLinearGravityFieldNode", "SKRadialGravityFieldNode", "SKVelocityFieldNode", "SKDragFieldNode",
-        "SKVortexFieldNode", "SKNoiseFieldNode", "SKTurbulenceFieldNode", "SKSpringFieldNode",
-        "SKElectricFieldNode", "SKMagneticFieldNode",
-    ]
-
-    enum Kind: Sendable {
-        case linearGravity, radialGravity, velocity, drag, vortex, noise, turbulence, spring, electric, magnetic
-    }
-
-    var kind: Kind
-    var isEnabled: Bool
-    var strength: Float
-    var falloff: Float
-    var minimumRadius: Float
-    var isExclusive: Bool
-    var categoryBitMask: UInt32
-    var direction: Vector2
-    var smoothness: Float
-    var animationSpeed: Float
-    var region: PhysicsFieldRegion
+extension ArchiveField {
 
     init(className: String, fields: [String: PropertyValue], graph: KeyedArchive) throws {
+        let kind: Kind
         switch className {
         case "SKLinearGravityFieldNode": kind = .linearGravity
         case "SKRadialGravityFieldNode": kind = .radialGravity
@@ -51,44 +28,23 @@ struct ArchiveField: Sendable {
         case "SKMagneticFieldNode": kind = .magnetic
         default: throw SceneArchiveError.unsupported("Field class \(className)")
         }
-        isEnabled = try graph.boolean(fields["_active"], default: true)
-        strength = try graph.number(fields["_strength"], default: 1)
-        falloff = try graph.number(fields["_falloff"], default: 0)
-        minimumRadius = try graph.number(fields["_minimumRadius"], default: 0.004577637)
-        isExclusive = try graph.boolean(fields["_exclusive"], default: false)
-        categoryBitMask = try graph.bitMask(fields["_categoryBitMask"], default: .max)
-        smoothness = try graph.number(fields["_smoothness"], default: 0)
-        animationSpeed = try graph.number(fields["_animationSpeed"], default: 0)
-        direction = try Self.direction(fields["_direction"], graph: graph)
+        let isEnabled = try graph.boolean(fields["_active"], default: true)
+        let strength = try graph.number(fields["_strength"], default: 1)
+        let falloff = try graph.number(fields["_falloff"], default: 0)
+        let minimumRadius = try graph.number(fields["_minimumRadius"], default: 0.004577637)
+        let isExclusive = try graph.boolean(fields["_exclusive"], default: false)
+        let categoryBitMask = try graph.bitMask(fields["_categoryBitMask"], default: .max)
+        let smoothness = try graph.number(fields["_smoothness"], default: 0)
+        let animationSpeed = try graph.number(fields["_animationSpeed"], default: 0)
+        let direction = try Self.direction(fields["_direction"], graph: graph)
         guard [strength, falloff, minimumRadius, smoothness, animationSpeed, direction.x, direction.y].allSatisfy(\.isFinite),
               minimumRadius >= 0 else {
             throw SceneArchiveError.invalid("Invalid field settings")
         }
-        region = try graph.isNull(fields["_region"]) ? .infinite : try Self.region(fields["_region"], graph: graph)
-    }
-
-    @MainActor func makeNode() -> FieldNode {
-        let node: FieldNode
-        switch kind {
-        case .linearGravity: node = .linearGravity(vector: direction)
-        case .radialGravity: node = .radialGravity()
-        case .velocity: node = .velocity(vector: direction)
-        case .drag: node = .drag()
-        case .vortex: node = .vortex()
-        case .noise: node = .noise(smoothness: smoothness, animationSpeed: animationSpeed)
-        case .turbulence: node = .turbulence(smoothness: smoothness, animationSpeed: animationSpeed)
-        case .spring: node = .spring()
-        case .electric: node = .electric()
-        case .magnetic: node = .magnetic()
-        }
-        node.isEnabled = isEnabled
-        node.strength = strength
-        node.falloff = falloff
-        node.minimumRadius = minimumRadius
-        node.isExclusive = isExclusive
-        node.categoryBitMask = PhysicsCategory(rawValue: categoryBitMask)
-        node.region = region
-        return node
+        let region = try graph.isNull(fields["_region"]) ? .infinite : try Self.region(fields["_region"], graph: graph)
+        self.init(kind: kind, isEnabled: isEnabled, strength: strength, falloff: falloff, minimumRadius: minimumRadius,
+                  isExclusive: isExclusive, categoryBitMask: categoryBitMask, direction: direction,
+                  smoothness: smoothness, animationSpeed: animationSpeed, region: region)
     }
 
     /// The x and y of an archived three-component float vector, stored big-endian.
