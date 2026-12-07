@@ -9,7 +9,8 @@ import SpriteCore
 /// blend mode, like SpriteKit's `SKEffectNode` without a filter. Overlapping children fade as
 /// one picture instead of each showing through the others, and a blend mode applies to the
 /// group as a whole.
-open class EffectNode: Node, Warpable {
+@export(interface)
+open class EffectNode: Node {
 
     /// Whether the children are flattened; otherwise the node draws like a plain node.
     public var shouldEnableEffects = true
@@ -164,3 +165,7 @@ open class EffectNode: Node, Warpable {
         }
     }
 }
+
+// In its own extension, so its witness table isn't `@export(interface)` as the class is: an
+// Embedded app that makes a warpable emits a copy of it, which SpriteGraph's would clash with.
+extension EffectNode: Warpable { }
