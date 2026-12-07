@@ -96,6 +96,25 @@ let package = Package(
                 .brew(["box2d"]),
             ]
         ),
+        // Box2D's benchmark scenes, ported to Physics2D.
+        .target(
+            name: "Physics2DBenchmarks",
+            dependencies: ["Physics2D"],
+            swiftSettings: swiftSettings
+        ),
+        // Box2D's benchmark scenes in C, for Box2D's C library, at their release sizes.
+        .target(
+            name: "CBox2DBenchmarks",
+            dependencies: ["CBox2D"],
+            exclude: ["upstream"],
+            cSettings: [.define("NDEBUG")]
+        ),
+        // Times Box2D's benchmark scenes in Box2D's C library and in Physics2D.
+        .executableTarget(
+            name: "physics2d-benchmark",
+            dependencies: ["Physics2DBenchmarks", "CBox2DBenchmarks", "Physics2D"],
+            swiftSettings: swiftSettings
+        ),
         // 2D rigid-body physics backed by Box2D: bodies, shapes, joints, contacts and ray casts.
         .target(
             name: "SpritePhysics",
