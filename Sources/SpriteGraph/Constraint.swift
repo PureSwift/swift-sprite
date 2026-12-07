@@ -39,6 +39,7 @@ nonisolated public struct ConstraintRange: Hashable, Sendable {
 /// Limits a node's position or rotation each frame after actions and physics, like
 /// SpriteKit's `SKConstraint`. Constraints work in the node's parent's coordinates, or for
 /// position and rotation limits in ``referenceNode``'s, and apply in the order a node lists them.
+@export(interface)
 public final class Constraint {
 
     /// What a distance or orientation constraint measures from.
