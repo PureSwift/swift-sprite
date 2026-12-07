@@ -10,6 +10,7 @@ import SpriteCore
 ///
 /// Anchors are given in world coordinates at creation and stored relative to each
 /// body. The Box2D joint is created once both bodies are in the same world.
+@export(interface)
 public class PhysicsJoint {
 
     public let bodyA: PhysicsBody
