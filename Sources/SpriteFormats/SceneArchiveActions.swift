@@ -2,11 +2,8 @@ import Foundation
 import SpriteCore
 import SpriteGraph
 
-/// Named action descriptions from SpriteKit editor `Actions.sks` libraries.
-public struct SpriteKitActionArchive: Sendable {
-    private let actions: [String: ArchiveAction]
-
-    public var actionNames: [String] { actions.keys.sorted() }
+/// Reads `Actions.sks` libraries through Foundation.
+extension SpriteKitActionArchive {
 
     public static func decode(_ data: Data) throws -> SpriteKitActionArchive {
         let graph = try KeyedArchive(ArchivePropertyList.decode(data))
@@ -41,88 +38,6 @@ public struct SpriteKitActionArchive: Sendable {
 
     public static func decode(at url: URL) async throws -> SpriteKitActionArchive {
         try await Task.detached { try decode(Data(contentsOf: url)) }.value
-    }
-
-    /// Materializes an action with backend-owned textures and host sound callbacks.
-    /// Returns nil for an unknown name. Sound callbacks run at playback time, not resolution.
-    /// Resolution is cached within this call. Playback state is created when a node runs it.
-    @MainActor public func makeAction(named name: String,
-        textureResolver: (SpriteKitSceneArchive.TextureReference) throws -> Texture? = { _ in nil },
-        soundResolver: (String) throws -> Action.Block? = { _ in nil }
-    ) throws -> Action? {
-        guard let action = actions[name] else { return nil }
-        var textures: [SpriteKitSceneArchive.TextureReference: Texture] = [:]
-        var sounds: [String: Action.Block] = [:]
-        return try action.makeAction(texture: { frame in
-            if textures[frame.reference] == nil {
-                guard let texture = try textureResolver(frame.reference) else {
-                    throw SceneArchiveError.missingTexture(frame.reference.imageName)
-                }
-                textures[frame.reference] = texture
-            }
-            guard let texture = textures[frame.reference] else {
-                throw SceneArchiveError.missingTexture(frame.reference.imageName)
-            }
-            return texture.subtexture(inUnitRect: frame.rect)
-        }, sound: { name in
-            if let playback = sounds[name] { return playback }
-            guard let playback = try soundResolver(name) else { throw SceneArchiveError.missingSound(name) }
-            sounds[name] = playback
-            return playback
-        })
-    }
-}
-
-struct ArchiveNodeAction: Sendable {
-    let action: ArchiveAction
-    let key: String?
-}
-
-/// Keeps texture references unresolved until a scene's backend resources are available.
-indirect enum ArchiveAction: Sendable {
-    case ready(Action)
-    case animation([ArchiveTexture], Duration, resize: Bool, restore: Bool)
-    case setTexture(ArchiveTexture, resize: Bool)
-    case sound(String, Duration)
-    case runOnChild(ArchiveAction, String)
-    case sequence([ArchiveAction])
-    case group([ArchiveAction])
-    case repeated(ArchiveAction, count: Int?)
-    case timed(ArchiveAction, Action.TimingMode)
-
-    @MainActor func makeAction(texture: (ArchiveTexture) throws -> Texture,
-        sound: (String) throws -> Action.Block) throws -> Action {
-        switch self {
-        case let .ready(action): return action
-        case let .runOnChild(child, name):
-            return .run(try child.makeAction(texture: texture, sound: sound), onChildWithName: name)
-        case let .sound(name, duration):
-            return .sequence([.run(try sound(name)), .wait(for: duration)])
-        case let .setTexture(frame, resize): return .setTexture(try texture(frame), resize: resize)
-        case let .animation(frames, time, resize, restore):
-            return .animate(with: try frames.map(texture), timePerFrame: time, resize: resize, restore: restore)
-        case let .sequence(children): return .sequence(try children.map { try $0.makeAction(texture: texture, sound: sound) })
-        case let .group(children): return .group(try children.map { try $0.makeAction(texture: texture, sound: sound) })
-        case let .repeated(child, count):
-            let action = try child.makeAction(texture: texture, sound: sound)
-            return count.map { .repeat(action, count: $0) } ?? .repeatForever(action)
-        case let .timed(child, mode): return try child.makeAction(texture: texture, sound: sound).timingMode(mode)
-        }
-    }
-
-    /// Texture-free actions used only to validate composite durations during decoding.
-    var timingAction: Action {
-        switch self {
-        case let .ready(action): return action
-        case let .sound(_, duration): return .wait(for: duration)
-        case .setTexture, .runOnChild: return .wait(for: .zero)
-        case let .animation(frames, time, _, _): return .wait(for: time * frames.count)
-        case let .sequence(children): return .sequence(children.map(\.timingAction))
-        case let .group(children): return .group(children.map(\.timingAction))
-        case let .repeated(child, count):
-            return count.map { .repeat(child.timingAction, count: $0) } ?? .repeatForever(child.timingAction)
-        case let .timed(child, mode): return child.timingAction.timingMode(mode)
-        }
     }
 }
 
@@ -204,28 +119,29 @@ struct ArchiveActionDecoder {
         case 3: mode = .easeInEaseOut
         default: throw SceneArchiveError.unsupported("Action timing mode")
         }
-        let action: Action
+        // What needs no texture or sound is described as it is, and what does is deferred.
+        var basic: BasicAction?
         var deferred: ArchiveAction?
         switch name {
         case "SKMove":
             let x = try number("_posTarget.x"), y = try number("_posTarget.y")
             let useX = try flag("_useX"), useY = try flag("_useY")
             if try flag("_isRelative") {
-                action = .move(by: [useX ? x : 0, useY ? y : 0], duration: duration)
+                basic = .moveBy([useX ? x : 0, useY ? y : 0], duration)
             } else if useX && useY {
-                action = .move(to: [x, y], duration: duration)
+                basic = .moveTo([x, y], duration)
             } else if useX {
-                action = .moveTo(x: x, duration: duration)
+                basic = .moveToX(x, duration)
             } else if useY {
-                action = .moveTo(y: y, duration: duration)
+                basic = .moveToY(y, duration)
             } else { throw SceneArchiveError.invalid("Move action without axes") }
         case "SKRotate":
             guard try !flag("_useX"), try !flag("_useY"), try flag("_useZ") else {
                 throw SceneArchiveError.unsupported("Non-planar rotation action")
             }
             let angle = try number("_rotZ")
-            action = try flag("_isRelative") ? .rotate(by: angle, duration: duration)
-                : .rotate(to: angle, duration: duration, shortestUnitArc: flag("_isUnitArc"))
+            basic = try flag("_isRelative") ? .rotateBy(angle, duration)
+                : .rotateTo(angle, duration, shortestUnitArc: flag("_isUnitArc"))
         case "SKScale":
             guard try number("_deltaScaleX") == 0, try number("_deltaScaleY") == 0 else {
                 throw SceneArchiveError.unsupported("Partially executed scale action")
@@ -244,20 +160,20 @@ struct ArchiveActionDecoder {
                 guard size.x.isFinite && size.y.isFinite else {
                     throw SceneArchiveError.invalid("Invalid scale target size")
                 }
-                action = .scale(toSize: size, duration: duration)
+                basic = .scaleToSize(size, duration)
             } else if try flag("_isRelative") {
                 guard useX && useY else {
                     throw SceneArchiveError.unsupported("Single-axis relative scale action")
                 }
-                action = .scale(by: target, duration: duration)
+                basic = .scaleBy(target, duration)
             } else if useX && useY {
-                action = .scale(to: target, duration: duration)
+                basic = .scaleTo(target, duration)
             } else {
-                action = useX ? .scaleTo(x: target.x, duration: duration) : .scaleTo(y: target.y, duration: duration)
+                basic = useX ? .scaleToX(target.x, duration) : .scaleToY(target.y, duration)
             }
         case "SKFade":
             let alpha = try number("_alphaTarget")
-            action = try flag("_isRelative") ? .fadeAlpha(by: alpha, duration: duration) : .fadeAlpha(to: alpha, duration: duration)
+            basic = try flag("_isRelative") ? .fadeAlphaBy(alpha, duration) : .fadeAlphaTo(alpha, duration)
         case "SKResize":
             let useWidth = try flag("_useW"), useHeight = try flag("_useH")
             guard useWidth || useHeight else {
@@ -273,12 +189,11 @@ struct ArchiveActionDecoder {
             }
             let width = try number("_sizeTarget.width"), height = try number("_sizeTarget.height")
             if try flag("_isRelative") {
-                action = .resize(by: [useWidth ? width : 0, useHeight ? height : 0], duration: duration)
+                basic = .resizeBy([useWidth ? width : 0, useHeight ? height : 0], duration)
             } else if useWidth && useHeight {
-                action = .resize(to: [width, height], duration: duration)
+                basic = .resizeTo([width, height], duration)
             } else {
-                action = useWidth ? .resizeTo(width: width, duration: duration)
-                    : .resizeTo(height: height, duration: duration)
+                basic = useWidth ? .resizeToWidth(width, duration) : .resizeToHeight(height, duration)
             }
         case "SKColorize":
             guard try !graph.isNull(fields["_colorMix"]), try !graph.isNull(fields["_isMixOnly"]) else {
@@ -287,15 +202,14 @@ struct ArchiveActionDecoder {
             let blend = try number("_colorMix")
             guard (0...1).contains(blend) else { throw SceneArchiveError.invalid("Invalid color blend factor") }
             if try flag("_isMixOnly") {
-                action = .colorize(withBlendFactor: blend, duration: duration)
+                basic = .colorizeBlendFactor(blend, duration)
             } else {
                 for key in ["_colorBlendR", "_colorBlendG", "_colorBlendB", "_colorBlendA"] {
                     guard try !graph.isNull(fields[key]), try (0...1).contains(number(key)) else {
                         throw SceneArchiveError.invalid("Invalid action color component")
                     }
                 }
-                action = .colorize(with: try graph.color(fields, prefix: "_colorBlend"),
-                    blendFactor: blend, duration: duration)
+                basic = .colorize(try graph.color(fields, prefix: "_colorBlend"), blendFactor: blend, duration)
             }
         case "SKSpeed":
             guard try !graph.isNull(fields["_speedTarget"]) else {
@@ -306,21 +220,19 @@ struct ArchiveActionDecoder {
             guard try number("_deltaSpeed") == 0 else {
                 throw SceneArchiveError.unsupported("Partially executed speed action")
             }
-            action = try flag("_isRelative") ? .changeSpeed(by: target, duration: duration)
-                : .changeSpeed(to: target, duration: duration)
+            basic = try flag("_isRelative") ? .changeSpeedBy(target, duration) : .changeSpeedTo(target, duration)
         case "SKStrength":
             guard try number("_deltastrength") == 0 else {
                 throw SceneArchiveError.unsupported("Partially executed strength action")
             }
             let target = try number("_strengthTarget")
-            action = try flag("_isRelative") ? .strength(by: target, duration: duration)
-                : .strength(to: target, duration: duration)
+            basic = try flag("_isRelative") ? .strengthBy(target, duration) : .strengthTo(target, duration)
         case "SKFalloff":
             guard try number("_deltafalloff") == 0 else {
                 throw SceneArchiveError.unsupported("Partially executed falloff action")
             }
             // SpriteKit's falloff actions leave the falloff as it is, so an archived one only takes time.
-            action = .wait(for: duration)
+            basic = .wait(duration)
         case "SKRunAction":
             guard seconds == 0, try flag("_runOnSubSprite"), try !flag("_waitForKeyedAction"),
                   try graph.isNull(fields["_actionKey"]) else {
@@ -342,20 +254,18 @@ struct ArchiveActionDecoder {
                 throw SceneArchiveError.invalid("Missing child action")
             }
             deferred = .runOnChild(try decode(child), childName)
-            action = .wait(for: .zero)
         case "SKReach":
             // SpriteKit archives neither the target nor the root, so an unarchived reach stretches
             // every ancestor toward the scene's origin.
-            action = .reach(to: .zero, rootNode: nil, duration: duration)
+            basic = .reach(duration)
         case "SKFollowPath":
             // A reversed follow is archived with its path forwards, and SpriteKit plays it forwards.
             let path = try graph.isNull(fields["_cgPath"]) ? Path() : try graph.archivedPath(fields["_cgPath"])
-            action = .follow(path, asOffset: try flag("_isOffset", true), orientToPath: try flag("_orient", true),
-                             duration: duration)
-        case "SKWait": action = .wait(for: duration)
+            basic = .follow(path, asOffset: try flag("_isOffset", true), orientToPath: try flag("_orient", true), duration)
+        case "SKWait": basic = .wait(duration)
         case "SKHide", "SKRemove":
             guard seconds == 0 else { throw SceneArchiveError.unsupported("Retimed instantaneous action") }
-            action = name == "SKRemove" ? .removeFromParent() : (try flag("_hiddenValue") ? .hide : .unhide)
+            basic = name == "SKRemove" ? .removeFromParent : (try flag("_hiddenValue") ? .hide : .unhide)
         case "SKPlaySound":
             guard let filename = try graph.string(fields["_fileName"]), !filename.isEmpty else {
                 throw SceneArchiveError.invalid("Missing sound filename")
@@ -366,7 +276,6 @@ struct ArchiveActionDecoder {
             let waits = try flag("_wait")
             guard waits || seconds == 0 else { throw SceneArchiveError.unsupported("Retimed nonwaiting sound action") }
             deferred = .sound(filename, waits ? duration : .zero)
-            action = .wait(for: waits ? duration : .zero)
         case "SKAnimate":
             let values = try graph.array(fields["_textures"])
             guard !values.isEmpty, values.count <= 4096, values.count <= budget else {
@@ -393,7 +302,6 @@ struct ArchiveActionDecoder {
                     resize: try flag("_resize"), restore: try flag("_restore"))
             }
             deferred = animation
-            action = animation.timingAction
         case "SKAnimateWarp":
             let values = try graph.array(fields["_grids"])
             guard !values.isEmpty, values.count <= 4096, values.count <= budget else {
@@ -405,40 +313,42 @@ struct ArchiveActionDecoder {
                 guard case let .number(time) = try graph.resolve(value) else { throw SceneArchiveError.invalid("Invalid warp time") }
                 return time
             }
-            guard let animation = Action.animate(withWarps: grids, times: times, restore: try flag("_restore")),
+            let restore = try flag("_restore")
+            guard Action.animate(withWarps: grids, times: times, restore: restore) != nil,
                   abs((times.last ?? 0) - Double(seconds)) < max(0.00001, Double(seconds) * 0.00001) else {
                 throw SceneArchiveError.invalid("Invalid warp animation times")
             }
-            action = animation
+            basic = .animateWarps(grids, times: times, restore: restore)
         case "SKSequence", "SKGroup":
             let values = try graph.array(fields["_actions"])
             var children: [ArchiveAction] = []
             for value in values { children.append(try decode(value)) }
             let composite: ArchiveAction = name == "SKSequence" ? .sequence(children) : .group(children)
             deferred = composite
-            action = composite.timingAction
         case "SKRepeat":
             guard let value = fields["_repeatedAction"] else { throw SceneArchiveError.invalid("Missing repeated action") }
             let child = try decode(value)
-            if try flag("_forever") { action = .repeatForever(child.timingAction); deferred = .repeated(child, count: nil) }
+            if try flag("_forever") { deferred = .repeated(child, count: nil) }
             else {
                 let count = try number("_timesToRepeat")
                 guard count >= 0, count <= 100_000, count.rounded() == count else {
                     throw SceneArchiveError.invalid("Invalid action repeat count")
                 }
-                action = .repeat(child.timingAction, count: Int(count))
                 deferred = .repeated(child, count: Int(count))
             }
         default: throw SceneArchiveError.unsupported("Action class \(name)")
         }
+        guard let archived = deferred ?? basic.map(ArchiveAction.basic) else {
+            throw SceneArchiveError.invalid("Action class \(name)")
+        }
         if ["SKSequence", "SKGroup", "SKRepeat"].contains(name),
-           let computed = action.duration {
+           let computed = archived.timingAction.duration {
             let parts = computed.components
             let total = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
             guard abs(total - Double(seconds)) < max(0.00001, Double(seconds) * 0.00001) else {
                 throw SceneArchiveError.unsupported("Retimed composite action")
             }
         }
-        return .timed(deferred ?? .ready(action), mode)
+        return .timed(archived, mode)
     }
 }
