@@ -10,6 +10,7 @@ import SpriteCore
 ///
 /// Sprites drawn with the same shader, uniform values and attribute values batch together.
 /// Backends that can't run custom shaders draw the sprites without them.
+@export(interface)
 public final class Shader {
 
     public var source: String {
@@ -59,6 +60,7 @@ public final class Shader {
 }
 
 /// A named value a ``Shader`` reads, like SpriteKit's `SKUniform`.
+@export(interface)
 public final class ShaderUniform {
 
     public let name: String
