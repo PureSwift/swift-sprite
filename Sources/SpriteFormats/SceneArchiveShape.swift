@@ -7,67 +7,41 @@ import Foundation
 import SpriteCore
 import SpriteGraph
 
-/// An archived `SKShapeNode`'s path and drawing. SpriteKit doesn't archive a shape node's blend
-/// mode or shaders.
-struct ArchiveShape: Sendable {
-    var path: Path
-    var fillColor: Color
-    var strokeColor: Color
-    var lineWidth: Float
-    var glowWidth: Float
-    var lineCap: ShapeNode.LineCap
-    var lineJoin: ShapeNode.LineJoin
-    var miterLimit: Float
-    var isAntialiased: Bool
-    var fillTexture: ArchiveTexture?
-    var strokeTexture: ArchiveTexture?
+extension ArchiveShape {
 
     init(_ fields: [String: PropertyValue], graph: KeyedArchive) throws {
-        path = try graph.isNull(fields["_cgPath"]) ? Path() : try graph.archivedPath(fields["_cgPath"])
+        let path = try graph.isNull(fields["_cgPath"]) ? Path() : try graph.archivedPath(fields["_cgPath"])
         func color(_ prefix: String, _ fallback: Color) throws -> Color {
             try Color(red: graph.number(fields[prefix + "R"], default: fallback.red),
                       green: graph.number(fields[prefix + "G"], default: fallback.green),
                       blue: graph.number(fields[prefix + "B"], default: fallback.blue),
                       alpha: graph.number(fields[prefix + "A"], default: fallback.alpha))
         }
-        fillColor = try color("_fillColor", .clear)
-        strokeColor = try color("_strokeColor", .white)
-        lineWidth = try graph.number(fields["_lineWidth"], default: 1)
-        glowWidth = try graph.number(fields["_smoothWidth"], default: 0)
-        miterLimit = try graph.number(fields["_miterLimit"], default: 0.5)
+        let lineWidth = try graph.number(fields["_lineWidth"], default: 1)
+        let glowWidth = try graph.number(fields["_smoothWidth"], default: 0)
+        let miterLimit = try graph.number(fields["_miterLimit"], default: 0.5)
         guard lineWidth >= 0, glowWidth >= 0, miterLimit >= 0, lineWidth.isFinite, glowWidth.isFinite, miterLimit.isFinite else {
             throw SceneArchiveError.invalid("Invalid shape line settings")
         }
+        let lineCap: ShapeNode.LineCap
         switch try graph.number(fields["_lineCap"], default: 0) {
         case 0: lineCap = .butt
         case 1: lineCap = .round
         case 2: lineCap = .square
         default: throw SceneArchiveError.invalid("Invalid shape line cap")
         }
+        let lineJoin: ShapeNode.LineJoin
         switch try graph.number(fields["_lineJoin"], default: 2) {
         case 0: lineJoin = .miter
         case 1: lineJoin = .round
         case 2: lineJoin = .bevel
         default: throw SceneArchiveError.invalid("Invalid shape line join")
         }
-        isAntialiased = try graph.boolean(fields["_smoothStroke"], default: true)
-        fillTexture = try graph.isNull(fields["_fillTexture"]) ? nil : try ArchiveTexture(fields["_fillTexture"]!, graph: graph)
-        strokeTexture = try graph.isNull(fields["_strokeTexture"]) ? nil : try ArchiveTexture(fields["_strokeTexture"]!, graph: graph)
-    }
-
-    @MainActor func makeNode(fillTexture: Texture?, strokeTexture: Texture?) -> ShapeNode {
-        let shape = ShapeNode(path: path)
-        shape.fillColor = fillColor
-        shape.strokeColor = strokeColor
-        shape.lineWidth = lineWidth
-        shape.glowWidth = glowWidth
-        shape.lineCap = lineCap
-        shape.lineJoin = lineJoin
-        shape.miterLimit = miterLimit
-        shape.isAntialiased = isAntialiased
-        shape.fillTexture = fillTexture
-        shape.strokeTexture = strokeTexture
-        return shape
+        try self.init(path: path, fillColor: color("_fillColor", .clear), strokeColor: color("_strokeColor", .white),
+            lineWidth: lineWidth, glowWidth: glowWidth, lineCap: lineCap, lineJoin: lineJoin, miterLimit: miterLimit,
+            isAntialiased: graph.boolean(fields["_smoothStroke"], default: true),
+            fillTexture: graph.isNull(fields["_fillTexture"]) ? nil : ArchiveTexture(fields["_fillTexture"]!, graph: graph),
+            strokeTexture: graph.isNull(fields["_strokeTexture"]) ? nil : ArchiveTexture(fields["_strokeTexture"]!, graph: graph))
     }
 }
 

@@ -19,7 +19,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 modules=("$@")
 if [ ${#modules[@]} -eq 0 ]; then
-    modules=(SpriteMath SpriteCore SpriteGLSL Physics2D Physics2DBenchmarks SpritePhysics SpriteGraph)
+    modules=(SpriteMath SpriteCore SpriteGLSL Physics2D Physics2DBenchmarks SpritePhysics SpriteGraph SpriteScene)
 fi
 targets=(${EMBEDDED_TARGETS:-$(uname -m)-unknown-linux-gnu armv7-none-none-eabi x86_64-unknown-none-elf wasm32-unknown-none-wasm})
 build="${EMBEDDED_BUILD_DIR:-$root/.build/embedded}"

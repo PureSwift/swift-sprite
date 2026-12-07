@@ -3,20 +3,7 @@ import SpriteCore
 import SpriteGraph
 import SpritePhysics
 
-struct ArchiveEmitter: Sendable {
-    let values: [String: Float]
-    let count: Int
-    let fieldBitMask: UInt32
-    let position: Vector2
-    let range: Vector2
-    let size: Vector2
-    let acceleration: Vector2
-    let color: Color
-    let blend: BlendMode
-    let colorSequence: KeyframeSequence<Color>?
-    let alphaSequence: KeyframeSequence<Float>?
-    let scaleSequence: KeyframeSequence<Float>?
-    let blendSequence: KeyframeSequence<Float>?
+extension ArchiveEmitter {
 
     init(_ fields: [String: PropertyValue], graph: KeyedArchive) throws {
         // SpriteKit doesn't run particle actions (_particleAction), so they're left out and noted.
@@ -47,7 +34,7 @@ struct ArchiveEmitter: Sendable {
             }
             numbers[key] = value
         }
-        values = numbers
+        let count: Int
         let rawCount = try graph.resolve(fields["_numParticlesToEmit"])
         if case .null = rawCount { count = 0 }
         else {
@@ -57,60 +44,21 @@ struct ArchiveEmitter: Sendable {
             }
             count = Int(value)
         }
-        // SpriteKit's emitters feel no fields until given categories.
-        fieldBitMask = try graph.bitMask(fields["_fieldBitMask"], default: 0)
-        position = try graph.vector(fields["_startPosition"], default: .zero)
-        range = try graph.vector(fields["_startPositionVariance"], default: .zero)
-        size = try graph.vector(fields["_startSize"], default: .zero)
-        acceleration = try graph.vector(fields["_acceleration"], default: .zero)
+        let range = try graph.vector(fields["_startPositionVariance"], default: .zero)
+        let size = try graph.vector(fields["_startSize"], default: .zero)
         guard range.x >= 0, range.y >= 0, size.x >= 0, size.y >= 0 else {
             throw SceneArchiveError.invalid("Invalid emitter size or position range")
         }
-        color = try graph.color(fields, prefix: "_startColor")
-        blend = try graph.blend(fields["_particleBlendMode"])
-        colorSequence = try Self.sequence(fields["_particleColorSequence"], graph: graph) { try Self.archivedColor($0, graph: graph) }
-        alphaSequence = try Self.sequence(fields["_particleAlphaSequence"], graph: graph)
-        scaleSequence = try Self.sequence(fields["_particleScaleSequence"], graph: graph)
-        blendSequence = try Self.sequence(fields["_particleColorBlendFactorSequence"], graph: graph)
-    }
-
-    @MainActor func makeEmitter(texture: Texture?) -> ParticleEmitter {
-        let emitter = ParticleEmitter()
-        emitter.particleTexture = texture
-        // SpriteKit's zero-size sentinel follows the assigned texture's dimensions.
-        // Preserve zero without a texture, where no visible size has been specified.
-        emitter.particleSize = size == .zero && texture != nil ? nil : size
-        emitter.particlePosition = position
-        emitter.particlePositionRange = range
-        emitter.acceleration = acceleration
-        emitter.particleColor = color
-        emitter.particleBlendMode = blend
-        emitter.numParticlesToEmit = count
-        emitter.fieldBitMask = PhysicsCategory(rawValue: fieldBitMask)
-        emitter.particleColorSequence = colorSequence
-        emitter.particleAlphaSequence = alphaSequence
-        emitter.particleScaleSequence = scaleSequence
-        emitter.particleColorBlendFactorSequence = blendSequence
-        let properties: [(String, ReferenceWritableKeyPath<ParticleEmitter, Float>)] = [
-            ("_birthrate", \.particleBirthRate), ("_lifetime", \.particleLifetime),
-            ("_lifetimeVariance", \.particleLifetimeRange), ("_emissionAngle", \.emissionAngle),
-            ("_emissionAngleVariance", \.emissionAngleRange), ("_startSpeed", \.particleSpeed),
-            ("_startSpeedVariance", \.particleSpeedRange), ("_startRotation", \.particleRotation),
-            ("_startRotationVariance", \.particleRotationRange), ("_rotationSpeed", \.particleRotationSpeed),
-            ("_startOpacity", \.particleAlpha), ("_startOpacityVariance", \.particleAlphaRange),
-            ("_opacitySpeed", \.particleAlphaSpeed), ("_startScale", \.particleScale),
-            ("_startScaleVariance", \.particleScaleRange), ("_scaleSpeed", \.particleScaleSpeed),
-            ("_startColorBlendVariance", \.particleColorBlendFactorRange),
-            ("_startZPosition", \.particleZPosition), ("_startColorMix", \.particleColorBlendFactor),
-            ("_colorBlendSpeed", \.particleColorBlendFactorSpeed),
-            ("_startColorVarianceR", \.particleColorRedRange), ("_startColorVarianceG", \.particleColorGreenRange),
-            ("_startColorVarianceB", \.particleColorBlueRange), ("_startColorVarianceA", \.particleColorAlphaRange),
-            ("_colorSpeedR", \.particleColorRedSpeed), ("_colorSpeedG", \.particleColorGreenSpeed),
-            ("_colorSpeedB", \.particleColorBlueSpeed), ("_colorSpeedA", \.particleColorAlphaSpeed)]
-        for (key, path) in properties {
-            if let value = values[key] { emitter[keyPath: path] = value }
-        }
-        return emitter
+        // SpriteKit's emitters feel no fields until given categories.
+        try self.init(values: numbers, count: count,
+            fieldBitMask: graph.bitMask(fields["_fieldBitMask"], default: 0),
+            position: graph.vector(fields["_startPosition"], default: .zero), range: range, size: size,
+            acceleration: graph.vector(fields["_acceleration"], default: .zero),
+            color: graph.color(fields, prefix: "_startColor"), blend: graph.blend(fields["_particleBlendMode"]),
+            colorSequence: Self.sequence(fields["_particleColorSequence"], graph: graph) { try Self.archivedColor($0, graph: graph) },
+            alphaSequence: Self.sequence(fields["_particleAlphaSequence"], graph: graph),
+            scaleSequence: Self.sequence(fields["_particleScaleSequence"], graph: graph),
+            blendSequence: Self.sequence(fields["_particleColorBlendFactorSequence"], graph: graph))
     }
 
     private static func sequence(_ value: PropertyValue?, graph: KeyedArchive) throws -> KeyframeSequence<Float>? {

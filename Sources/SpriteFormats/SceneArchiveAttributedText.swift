@@ -2,32 +2,7 @@ import Foundation
 import SpriteCore
 import SpriteGraph
 
-/// A label's archived `NSAttributedString`: its text in runs of font, color, kerning and
-/// paragraph style.
-struct ArchiveAttributedText: Sendable {
-
-    struct Run: Sendable {
-        var text: String
-        /// The PostScript name of the run's font.
-        var fontName: String
-        var fontSize: Float
-        var color: Color
-        var kern: Float
-        var alignment: Label.HorizontalAlignment?
-        var lineSpacing: Float
-    }
-
-    var runs: [Run]
-
-    /// Attributes the label doesn't draw, by name.
-    var ignoredAttributes: [String]
-
-    /// Named system colors, drawn with the components the archive keeps for them: the system's
-    /// own vary with its appearance.
-    var systemColors: [String]
-
-    /// Text without a font draws in Helvetica at 12 points, and without a color in black.
-    static let defaultFont = (name: "Helvetica", size: Float(12))
+extension ArchiveAttributedText {
 
     init(_ value: PropertyValue, graph: KeyedArchive) throws {
         let fields = try graph.dictionary(value)
@@ -118,9 +93,7 @@ struct ArchiveAttributedText: Sendable {
             }
             if !run.text.isEmpty { runs.append(run) }
         }
-        self.runs = runs
-        ignoredAttributes = ignored.sorted()
-        self.systemColors = systemColors.sorted()
+        self.init(runs: runs, ignoredAttributes: ignored.sorted(), systemColors: systemColors.sorted())
     }
 
     private static func string(_ value: PropertyValue?, graph: KeyedArchive) throws -> String {

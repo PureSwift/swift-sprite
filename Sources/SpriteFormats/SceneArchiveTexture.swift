@@ -1,9 +1,7 @@
 import Foundation
 import SpriteCore
 
-struct ArchiveTexture: Sendable {
-    let reference: SpriteKitSceneArchive.TextureReference
-    let rect: Rect
+extension ArchiveTexture {
 
     init(_ value: PropertyValue, graph: KeyedArchive) throws {
         let texture = try graph.dictionary(value)
@@ -38,9 +36,9 @@ struct ArchiveTexture: Sendable {
         if let atlasName, let subtextureName {
             // SpriteKit records where the entry sits in its own atlas page, trimmed and rotated;
             // the atlas entry the resolver supplies is already whole and upright.
-            reference = SpriteKitSceneArchive.TextureReference(imageName: imageName ?? subtextureName,
-                atlasName: atlasName, subtextureName: subtextureName, filtering: filtering == 0 ? .nearest : .linear)
-            rect = .unit
+            self.init(reference: SpriteKitSceneArchive.TextureReference(imageName: imageName ?? subtextureName,
+                atlasName: atlasName, subtextureName: subtextureName, filtering: filtering == 0 ? .nearest : .linear),
+                rect: .unit)
             return
         }
         guard try !graph.boolean(texture["_isRotated"], default: false) else {
@@ -54,9 +52,9 @@ struct ArchiveTexture: Sendable {
             // SpriteKit keeps neither a name nor pixels for part of a texture made from an image.
             throw SceneArchiveError.unsupported("Texture without an image name or data")
         }
-        reference = SpriteKitSceneArchive.TextureReference(imageName: image == nil ? imageName ?? "" : "",
-            atlasName: atlasName, subtextureName: subtextureName, filtering: filtering == 0 ? .nearest : .linear, image: image)
-        rect = Rect(x: unitRect.minX, y: 1 - unitRect.maxY, width: unitRect.width, height: unitRect.height)
+        self.init(reference: SpriteKitSceneArchive.TextureReference(imageName: image == nil ? imageName ?? "" : "",
+            atlasName: atlasName, subtextureName: subtextureName, filtering: filtering == 0 ? .nearest : .linear, image: image),
+            rect: Rect(x: unitRect.minX, y: 1 - unitRect.maxY, width: unitRect.width, height: unitRect.height))
     }
 }
 
