@@ -13,6 +13,7 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | `Physics2D` | [Box2D](https://box2d.org) v3.2 ported to Swift: collision, the world, the solver and joints, giving the same results as the C library bit for bit. It builds for Embedded Swift. |
 | `SpritePhysics` | Swift API over `Physics2D`: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, pin (with angle limits) / fixed / distance / spring / sliding joints, and force fields. It builds for Embedded Swift. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
+| `SpriteScene` | A SpriteKit scene archive's nodes, actions, emitters, physics bodies and joints, constraints, shaders and tile sets held as data, which `makeNode` builds into `SpriteGraph` nodes through resolvers for textures, fonts, sounds and referenced scenes. `SpriteFormats` fills it from `.sks` files. It builds for Embedded Swift, so an app can build the nodes of an archive another machine read. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype) and shapes text with [swift-harfbuzz](https://github.com/PureSwift/swift-harfbuzz), and `FontCatalog` finds faces by PostScript or family name in font folders. |
 | `SpriteGLSL` | GLSL for OpenGL and OpenGL ES backends: the sprite vertex shader, SpriteKit-dialect custom shaders made into GLSL 1.20 or GLSL ES 1.00 fragment shaders, and the lit, shadow and filter shaders with their uniforms. `SpriteSDL` draws with it, and so can a GL ES 2.0 or WebGL backend. It builds for Embedded Swift. |
 | `SpriteSDL` | SDL3 window, input events, and batch rendering through [PureSwift/SDL](https://github.com/PureSwift/SDL)'s `SDL3Swift` product (3.3.0+), with lit sprites drawn by a fragment shader on SDL's GPU renderer, and custom shaders and lighting on its OpenGL renderer. |
@@ -841,6 +842,8 @@ let root = try archive.makeNode(
 ```
 
 Foundation's `PropertyListSerialization` reads binary and XML keyed archives.
+`SpriteFormats` reads them into `SpriteScene`'s types, and `SpriteScene` builds the nodes
+without Foundation, so the same `makeNode` runs in Embedded Swift.
 The loader maps `SKScene`, `SKNode`, `SKSpriteNode`, `SKCameraNode`, `SKLabelNode`, `SKEmitterNode`, and `SKTileMapNode`
 to engine nodes, preserving child order, transforms, opacity, visibility, scene settings,
 camera identity, sprite geometry/tint, and label layout. A root `Scene` can be presented
