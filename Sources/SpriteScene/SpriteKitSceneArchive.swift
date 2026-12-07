@@ -22,7 +22,7 @@ nonisolated public enum SceneArchiveError: Error, Equatable, Sendable {
 /// A SpriteKit scene archive's nodes, as SpriteFormats reads them from a keyed archive or a
 /// baker stores them, which ``makeNode(textureResolver:fontResolver:tileSetResolver:referenceResolver:soundResolver:shaderResolver:)``
 /// builds in SpriteGraph. Archived classes are never instantiated.
-nonisolated public struct SpriteKitSceneArchive: Sendable {
+nonisolated public struct SpriteKitSceneArchive: Equatable, Sendable {
     /// Supported archive node layouts for explicitly importing custom subclasses.
     /// Mapping restores standard fields only, never custom code or custom fields.
     nonisolated public enum NodeClass: String, Sendable, CaseIterable {
@@ -82,7 +82,7 @@ nonisolated public struct SpriteKitSceneArchive: Sendable {
         }
     }
 
-    package struct Record: Sendable {
+    package struct Record: Equatable, Sendable {
         package var id: Int
         package var className: String
         package var name: String?

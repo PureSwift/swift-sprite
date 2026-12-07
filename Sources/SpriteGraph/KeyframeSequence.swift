@@ -160,3 +160,7 @@ nonisolated public struct KeyframeSequence<Value: Interpolatable>: Sendable {
         return Value.combine(previous, keyframes[i].value, keyframes[i + 1].value, next, weights: weights)
     }
 }
+
+nonisolated extension KeyframeSequence.Keyframe: Equatable where Value: Equatable {}
+
+nonisolated extension KeyframeSequence: Equatable where Value: Equatable {}

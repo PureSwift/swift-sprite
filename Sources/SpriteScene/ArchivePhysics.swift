@@ -7,7 +7,7 @@ import SpriteCore
 import SpritePhysics
 
 /// An archived scene's physics world: gravity in points, and its joints.
-nonisolated package struct ArchivePhysicsWorld: Sendable {
+nonisolated package struct ArchivePhysicsWorld: Equatable, Sendable {
     package var gravity: Vector2
     package var speed: Float
     package var joints: [ArchiveJoint]
@@ -20,7 +20,7 @@ nonisolated package struct ArchivePhysicsWorld: Sendable {
 }
 
 /// An archived physics body, its density per square point.
-nonisolated package struct ArchivePhysicsBody: Sendable {
+nonisolated package struct ArchivePhysicsBody: Equatable, Sendable {
     package var shape: PhysicsShape
     package var density: Float
     package var friction: Float
@@ -91,9 +91,9 @@ nonisolated package struct ArchivePhysicsBody: Sendable {
 
 /// An archived joint between two bodies, which it names by their archive references. Anchors
 /// are in scene coordinates.
-nonisolated package struct ArchiveJoint: Sendable {
+nonisolated package struct ArchiveJoint: Equatable, Sendable {
 
-    nonisolated package enum Kind: Sendable {
+    nonisolated package enum Kind: Equatable, Sendable {
         case pin(anchor: Vector2, limits: ClosedRange<Float>?, frictionTorque: Float)
         case fixed(anchor: Vector2)
         case spring(anchorA: Vector2, anchorB: Vector2, frequency: Float, damping: Float)

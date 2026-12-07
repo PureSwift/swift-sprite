@@ -8,14 +8,14 @@ import SpriteGraph
 
 /// An archived `SKShader`: its source, or the name of the file holding it, and its uniforms
 /// and attributes.
-nonisolated package struct ArchiveShader: Sendable {
+nonisolated package struct ArchiveShader: Equatable, Sendable {
 
-    nonisolated package enum Uniform: Sendable {
+    nonisolated package enum Uniform: Equatable, Sendable {
         case value(ShaderValue)
         case texture(ArchiveTexture)
     }
 
-    nonisolated package struct NamedUniform: Sendable {
+    nonisolated package struct NamedUniform: Equatable, Sendable {
         package var name: String
         package var value: Uniform
 
