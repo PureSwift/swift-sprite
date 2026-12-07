@@ -307,3 +307,47 @@ Leave out:
 - everything in (b): `b2PrepareJoint`, `b2WarmStartJoint`, `b2SolveJoint`, the
   `*_Overflow` and `*Task` functions, `b2GetJointConstraintForce/Torque`,
   `b2Joint_GetConstraintForce/Torque` and `b2DrawJoint`
+
+## Benchmark
+
+Box2D's own benchmark scenes, the seven it publishes results for
+(`shared/benchmarks.c` in Box2D 3.2.0, at their release sizes), run in both
+engines: `Sources/CBox2DBenchmarks` is Box2D's C for them, built against the
+installed library, and `Sources/Physics2DBenchmarks` is the same code in
+Swift, call for call. `physics2d-benchmark` runs each as Box2D's benchmark app
+does with one worker (a world with the scene's capacity and continuous
+collision, one untimed step, then steps 1..<n of 1/60 s with 4 substeps, the
+minimum of 4 runs), and checks that both end in the same state: a hash of
+every body's position and rotation bits, in body order.
+
+    swift run -c release physics2d-benchmark [--scene name] [--repeats 4] [--engine swift|box2d] [--steps n]
+    swift build -c release --product physics2d-benchmark --scratch-path .build/osize -Xswiftc -Osize
+
+It needs Box2D 3.2, as `Physics2DTests` does. Box2D's build compiles its C
+with `-ffp-contract=off`, so `CBox2DBenchmarks` turns contraction off too
+(`#pragma clang fp contract(off)`): with clang's default, a scene's own
+`a * b + c` fuses, and smash, spinner and tumbler start from other positions.
+
+On an Apple M4 (macOS 27, Swift 6.4.2, Homebrew's Box2D 3.2.0), in ms; every
+scene ends in the same state in both engines:
+
+| Scene | Steps | Box2D | Physics2D `-O` | Ratio | Physics2D `-Osize` |
+|---|---:|---:|---:|---:|---:|
+| joint_grid | 500 | 1195 | 1251 | 1.05× | 1613 |
+| large_pyramid | 500 | 540 | 1138 | 2.11× | 1241 |
+| many_pyramids | 200 | 777 | 1686 | 2.17× | 1976 |
+| rain | 1000 | 3540 | 4669 | 1.32× | 5146 |
+| smash | 300 | 530 | 851 | 1.61× | 952 |
+| spinner | 500 | 1813 | 3614 | 1.99× | 4097 |
+| tumbler | 750 | 569 | 1004 | 1.76× | 1048 |
+
+Physics2D takes 1.05 to 2.2 times as long as Box2D: least in the joint grid,
+most in the scenes of many touching boxes (the pyramids, the spinner). Where
+the time goes isn't profiled yet.
+
+`Scripts/build-benchmark-wasm.sh` builds the Swift scenes as a WASI reactor
+module, as AppRuntime builds a guest (Embedded Swift, `-Osize`), with
+`bench_*` exports for a host to time them under a wasm engine:
+`.build/benchmark/Physics2DBenchmark.wasm`. AppRuntime runs it under WasmKit
+and wasm2c, and its numbers are in AppRuntime's `Implementation.md`; under
+both, every scene ends in the same state as natively.
