@@ -6,29 +6,16 @@
 import SpriteCore
 import SpriteGraph
 
-/// An archived `SKShader`: its source, or the name of the file holding it, and its uniforms
-/// and attributes.
-struct ArchiveShader: Sendable {
-
-    enum Uniform: Sendable {
-        case value(ShaderValue)
-        case texture(ArchiveTexture)
-    }
-
-    /// The archive object, so that nodes sharing a shader share one ``Shader``.
-    let id: Int
-    var source: String?
-    var fileName: String?
-    var uniforms: [(name: String, value: Uniform)] = []
-    var attributes: [ShaderProgram.Declaration] = []
-    /// `vec4` uniforms, whose values SpriteKit doesn't decode.
-    var zeroedUniforms: [String] = []
+extension ArchiveShader {
 
     init(_ value: PropertyValue, graph: KeyedArchive) throws {
-        id = try graph.reference(value, field: "_shader")
+        let id = try graph.reference(value, field: "_shader")
         let fields = try graph.dictionary(value)
-        source = try graph.string(fields["_source"]).flatMap { $0.isEmpty ? nil : $0 }
-        fileName = try graph.string(fields["_fileName"]).flatMap { $0.isEmpty ? nil : $0 }
+        let source = try graph.string(fields["_source"]).flatMap { $0.isEmpty ? nil : $0 }
+        let fileName = try graph.string(fields["_fileName"]).flatMap { $0.isEmpty ? nil : $0 }
+        var uniforms: [NamedUniform] = []
+        var attributes: [ShaderProgram.Declaration] = []
+        var zeroedUniforms: [String] = []
         guard source != nil || fileName != nil else { throw SceneArchiveError.invalid("Shader without source") }
         for entry in try graph.array(fields["_uniforms"]) {
             let uniform = try graph.dictionary(entry)
@@ -64,7 +51,7 @@ struct ArchiveShader: Sendable {
                 value = .texture(try ArchiveTexture(texture, graph: graph))
             default: throw SceneArchiveError.unsupported("Shader uniform type of \(name)")
             }
-            uniforms.append((name, value))
+            uniforms.append(NamedUniform(name: name, value: value))
         }
         for entry in try graph.array(fields["_attributes"]) {
             let attribute = try graph.dictionary(entry)
@@ -79,16 +66,8 @@ struct ArchiveShader: Sendable {
             }
             attributes.append(ShaderProgram.Declaration(name: name, type: type))
         }
-    }
-
-    @MainActor func makeShader(source: String, texture: (ArchiveTexture) throws -> Texture) throws -> Shader {
-        let values = try uniforms.map { uniform in
-            switch uniform.value {
-            case let .value(value): ShaderUniform(name: uniform.name, value: value)
-            case let .texture(archived): ShaderUniform(name: uniform.name, value: .texture(try texture(archived)))
-            }
-        }
-        return Shader(source: source, uniforms: values, attributes: attributes)
+        self.init(id: id, source: source, fileName: fileName, uniforms: uniforms, attributes: attributes,
+                  zeroedUniforms: zeroedUniforms)
     }
 
     /// A node's attribute values, which SpriteKit stores as four floats whatever their type.
@@ -103,22 +82,6 @@ struct ArchiveShader: Sendable {
             guard let name = try graph.string(key) else { throw SceneArchiveError.invalid("Attribute value without a name") }
             let attribute = try graph.dictionary(object)
             result[name] = try (0 ..< 4).map { try graph.number(attribute["_floatValues\($0)"], default: 0) }
-        }
-        return result
-    }
-
-    /// Typed values for the shader's attributes from those stored on a node.
-    func attributeValues(_ stored: [String: [Float]]) -> [String: ShaderValue] {
-        var result: [String: ShaderValue] = [:]
-        for attribute in attributes {
-            guard let values = stored[attribute.name] else { continue }
-            switch attribute.type {
-            case .float: result[attribute.name] = .float(values[0])
-            case .vector2: result[attribute.name] = .vector2(Vector2(values[0], values[1]))
-            case .vector3: result[attribute.name] = .vector3(SIMD3(values[0], values[1], values[2]))
-            case .vector4: result[attribute.name] = .vector4(SIMD4(values[0], values[1], values[2], values[3]))
-            default: break
-            }
         }
         return result
     }
