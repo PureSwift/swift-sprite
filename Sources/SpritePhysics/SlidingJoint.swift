@@ -9,6 +9,7 @@ import SpriteMath
 
 /// Lets two bodies slide along an axis without turning against each other, like SpriteKit's
 /// `SKPhysicsJointSliding` (Box2D prismatic joint).
+@export(interface)
 public final class SlidingJoint: PhysicsJoint {
 
     /// Whether the slide is kept between the limits.
