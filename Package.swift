@@ -35,6 +35,10 @@ let package = Package(
             targets: ["SpritePhysics"]
         ),
         .library(
+            name: "SpriteScene",
+            targets: ["SpriteScene"]
+        ),
+        .library(
             name: "SpriteFormats",
             targets: ["SpriteFormats"]
         ),
@@ -127,6 +131,13 @@ let package = Package(
             dependencies: ["SpriteMath", "SpriteCore", "SpritePhysics"],
             swiftSettings: swiftSettings + [.defaultIsolation(MainActor.self)]
         ),
+        // Pure Swift: SpriteKit scene archives' nodes, actions, emitters, physics and tile sets as
+        // data, built into SpriteGraph nodes; SpriteFormats reads them from archives.
+        .target(
+            name: "SpriteScene",
+            dependencies: ["SpriteMath", "SpriteCore", "SpriteGraph", "SpritePhysics"],
+            swiftSettings: swiftSettings + [.defaultIsolation(MainActor.self)]
+        ),
         // Asset codecs: PNG, texture atlases, sprite sheets, tile maps and scene archives with physics, actions, particle emitters, and embedded or named tile maps.
         .target(
             name: "SpriteFormats",
@@ -134,6 +145,7 @@ let package = Package(
                 "SpriteCore",
                 "SpriteGraph",
                 "SpritePhysics",
+                "SpriteScene",
                 .product(name: "PNG", package: "swift-png"),
             ],
             swiftSettings: swiftSettings
