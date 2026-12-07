@@ -23,6 +23,7 @@ nonisolated public struct ReachConstraints: Hashable, Sendable {
 }
 
 /// A node an action refers to without keeping it.
+@export(interface)
 final class NodeReference {
 
     #if $Embedded
