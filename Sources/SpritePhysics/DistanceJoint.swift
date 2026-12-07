@@ -9,6 +9,7 @@ import SpriteCore
 /// Keeps the distance between two anchors within `minLength...maxLength` (Box2D distance joint).
 ///
 /// Equal limits make a rigid rod; `minLength: 0` makes a rope (like `SKPhysicsJointLimit`).
+@export(interface)
 public final class DistanceJoint: PhysicsJoint {
 
     public var minLength: Float {
