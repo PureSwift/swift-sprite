@@ -11,6 +11,7 @@ import SpritePhysics
 ///
 /// Ranges are full widths centered on the base value: `particleSpeed: 100,
 /// particleSpeedRange: 20` yields speeds in `90...110`.
+@export(interface)
 open class ParticleEmitter: Node {
 
     // MARK: - Emission
