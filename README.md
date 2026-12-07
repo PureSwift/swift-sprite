@@ -143,6 +143,19 @@ A `BitmapFont` takes any `TextShaper`; fonts without one, such as BMFont atlases
 per character. `FontCatalog` looks up PostScript names first, then family names (preferring
 the regular face), ignoring case, spaces and hyphens.
 
+`SpriteFormats` reads [AngelCode BMFont](https://www.angelcode.com/products/bmfont/doc/file_format.html)
+files in any of their three formats (text, XML or binary) into a `BitmapFont`, with their pages
+beside them, kerning, and nearest filtering for fonts rendered without smoothing. A font of
+several pages is repacked into one texture. Fonts with glyphs packed in colour channels aren't
+read.
+
+```swift
+import SpriteFormats
+
+let font = try BMFont.decode(at: url).makeBitmapFont(backend: backend)
+scene.addChild(Label(text: "PAUSED", font: font, fontSize: font.size))
+```
+
 The tutorial scenes' fonts (Helvetica Neue, Chalkduster and Avenir Next) kern through their
 `kern` tables, so shaping draws them as before; fonts that kern only in `GPOS`, such as Inter,
 now kern.
