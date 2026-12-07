@@ -8,7 +8,7 @@ import SpriteGraph
 import SpritePhysics
 
 /// An archived `SKFieldNode`'s settings.
-nonisolated package struct ArchiveField: Sendable {
+nonisolated package struct ArchiveField: Equatable, Sendable {
 
     /// The archived classes of field nodes, one for each kind.
     package static let classNames: Set<String> = [
@@ -17,7 +17,7 @@ nonisolated package struct ArchiveField: Sendable {
         "SKElectricFieldNode", "SKMagneticFieldNode",
     ]
 
-    nonisolated package enum Kind: Sendable, CaseIterable {
+    nonisolated package enum Kind: Equatable, Sendable, CaseIterable {
         case linearGravity, radialGravity, velocity, drag, vortex, noise, turbulence, spring, electric, magnetic
     }
 
