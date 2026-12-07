@@ -10,6 +10,7 @@ import SpriteCore
 ///
 /// Units are scene units (points) and seconds, with ``pointsPerMeter`` points per
 /// meter. The default gravity of `(0, -980)` is 9.8 m/s².
+@export(interface)
 public final class PhysicsWorld {
 
     /// Length scale passed to Box2D (`b2SetLengthUnitsPerMeter`).
