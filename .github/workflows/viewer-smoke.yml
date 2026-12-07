@@ -25,5 +25,7 @@ jobs:
           SDL_VIDEODRIVER: dummy
           SDL_RENDER_DRIVER: software
         run: swift test
+      - name: Step Box2D's benchmark scenes in both engines, checking they end the same
+        run: swift run -c release physics2d-benchmark --steps 20 --repeats 1
       - name: Exercise archive loading and rendering headlessly
         run: python3 Scripts/smoke-viewer.py "$(swift build --show-bin-path)/sprite-viewer"
