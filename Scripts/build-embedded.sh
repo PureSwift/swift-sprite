@@ -5,7 +5,8 @@
 # metal, and wasm32, which AppRuntime's guests are built for. With SpriteGraph, it also builds
 # each file in Scripts/EmbeddedClient as a module of its own, as an app would be, and links it
 # with the modules: Client.swift subclasses every node class, and the others use nodes as
-# they're given.
+# they're given. On Linux on this machine's architecture it also builds Scripts/EmbeddedApp as
+# an executable and runs it.
 #
 #   Scripts/build-embedded.sh [module ...]
 #
@@ -66,6 +67,20 @@ for target in "${targets[@]}"; do
                 fi
             fi
         done
+        # On this machine's Linux, an app that runs: Scripts/EmbeddedApp, linked with the modules.
+        if [[ "$target" == "$(uname -m)-unknown-linux-gnu" ]]; then
+            objects=()
+            for module in "${modules[@]}"; do objects+=("$out/$module.o"); done
+            if ! swiftc -enable-experimental-feature Embedded -wmo -parse-as-library -Osize -swift-version 6 \
+                -target "$target" -I "$out" -module-name EmbeddedApp -o "$out/EmbeddedApp" \
+                "$root/Scripts/EmbeddedApp/App.swift" "${objects[@]}" \
+                "$(dirname "$(command -v swiftc)")/../lib/swift/embedded/$target/libswiftUnicodeDataTables.a" -lm \
+                || ! "$out/EmbeddedApp"; then
+                echo "error: an app using SpriteGraph doesn't run as Embedded Swift on $target" >&2
+                status=1
+                continue
+            fi
+        fi
     fi
     echo "$target: ${modules[*]}"
     if command -v llvm-nm > /dev/null; then
