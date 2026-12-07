@@ -7,12 +7,12 @@ import SpriteCore
 import SpriteGraph
 
 /// A SpriteKit tile set's baked definitions, usable with named tile-map references.
-nonisolated public struct SpriteKitTileSetArchive: Sendable {
+nonisolated public struct SpriteKitTileSetArchive: Equatable, Sendable {
     public let name: String?
     /// How maps using the set arrange their cells.
     public let layout: TileMap.Layout
 
-    nonisolated package struct Definition: Sendable {
+    nonisolated package struct Definition: Equatable, Sendable {
         package var textures: [ArchiveTexture]
         package var timePerFrame: Double
         package var size: Vector2
@@ -44,7 +44,7 @@ nonisolated public struct SpriteKitTileSetArchive: Sendable {
 }
 
 /// An archived `SKTileMapNode`: its cells, and its tile set or the name of one.
-nonisolated package struct ArchiveTileMap: Sendable {
+nonisolated package struct ArchiveTileMap: Equatable, Sendable {
     package var columns: Int
     package var rows: Int
     package var size: Vector2
@@ -70,11 +70,11 @@ nonisolated package struct ArchiveTileMap: Sendable {
         self.cells = cells
     }
 
-    package func validate(_ set: SpriteKitTileSetArchive) throws {
+    package func validate(_ set: SpriteKitTileSetArchive) throws(SceneArchiveError) {
         for cell in cells where cell != 0x7fffffff {
             let group = Int(cell >> 16), definition = Int(cell & 0xffff)
             guard set.groups.indices.contains(group), set.groups[group].contains(definition) else {
-                throw SceneArchiveError.invalid("Tile cell references an unknown group or definition")
+                throw .invalid("Tile cell references an unknown group or definition")
             }
         }
     }
