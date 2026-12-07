@@ -12,6 +12,7 @@ import SpritePhysics
 /// Each frame the scene gives its enabled field nodes to its physics world, placed, turned and
 /// scaled as the nodes are. Paused and hidden field nodes still act, as in SpriteKit.
 /// ``PhysicsField`` describes what each kind of field does.
+@export(interface)
 open class FieldNode: Node {
 
     public var kind: PhysicsField.Kind
