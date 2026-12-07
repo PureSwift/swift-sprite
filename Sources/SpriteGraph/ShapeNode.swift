@@ -12,6 +12,7 @@ import SpriteCore
 /// stroke as a glow. A fill texture stretches across the path's bounds, and a stroke texture
 /// repeats along the path. As in SpriteKit, an antialiased stroke's sides fade out, while fills are never
 /// antialiased.
+@export(interface)
 open class ShapeNode: Node {
 
     public var path: Path
