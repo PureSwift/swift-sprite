@@ -19,12 +19,14 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 | `SpriteAudio` | Sound playback through SDL_mixer: `AudioPlayer` decodes WAV, AIFF, MP3, Ogg Vorbis and FLAC files and mixes overlapping plays, and `SceneAudioPlayer` plays a scene's audio nodes. |
 | `SpriteVideo` | Video decoding with [FFmpeg](https://ffmpeg.org): `VideoDecoder` reads a video file's frames in RGBA, `VideoSoundDecoder` its sound, and `SceneVideoPlayer` shows a scene's video nodes in textures of a render backend and plays their sound through `SpriteAudio`. |
 | `sprite-viewer` | SDL3 demo and inspector for scenes and the batch renderer. |
+| `physics2d-benchmark` | Box2D's benchmark scenes, timed in Box2D's C library and in `Physics2D`, checking both end in the same state. [PHASES.md](Sources/Physics2D/PHASES.md#benchmark) has its numbers. |
 
 ## Requirements
 
 - Swift 6.4, macOS 15 / iOS 18 or Linux (the primary target)
 - zlib for PNG decoding (swift-png's default `SystemZlib` trait; `apt install zlib1g-dev` on Linux)
-- Box2D 3.2 only to run `Physics2DTests`, which check the Swift port against the C library
+- Box2D 3.2 only to run `Physics2DTests`, which check the Swift port against the C library, and
+  `physics2d-benchmark`
   - macOS: `brew install box2d`
   - Linux: build Box2D 3.2 from source (distribution packages are still 2.4)
 - FreeType for `SpriteText` and `sprite-viewer`
