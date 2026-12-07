@@ -7,7 +7,7 @@ import SpriteCore
 import SpriteGraph
 
 /// Named action descriptions from SpriteKit editor `Actions.sks` libraries.
-nonisolated public struct SpriteKitActionArchive: Sendable {
+nonisolated public struct SpriteKitActionArchive: Equatable, Sendable {
     package var actions: [String: ArchiveAction]
 
     public var actionNames: [String] { actions.keys.sorted() }
@@ -49,7 +49,7 @@ extension SpriteKitActionArchive {
     }
 }
 
-nonisolated package struct ArchiveNodeAction: Sendable {
+nonisolated package struct ArchiveNodeAction: Equatable, Sendable {
     package var action: ArchiveAction
     package var key: String?
 
@@ -60,7 +60,7 @@ nonisolated package struct ArchiveNodeAction: Sendable {
 }
 
 /// Keeps texture references unresolved until a scene's backend resources are available.
-nonisolated package indirect enum ArchiveAction: Sendable {
+nonisolated package indirect enum ArchiveAction: Equatable, Sendable {
     case basic(BasicAction)
     case animation([ArchiveTexture], Duration, resize: Bool, restore: Bool)
     case setTexture(ArchiveTexture, resize: Bool)
@@ -112,7 +112,7 @@ extension ArchiveAction {
 
 /// An archived action that needs no texture or sound, as the archive describes it, so it can be
 /// stored again and built where the scene runs.
-nonisolated package enum BasicAction: Sendable {
+nonisolated package enum BasicAction: Equatable, Sendable {
     case moveBy(Vector2, Duration)
     case moveTo(Vector2, Duration)
     case moveToX(Float, Duration)

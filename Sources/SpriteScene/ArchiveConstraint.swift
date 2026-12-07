@@ -7,9 +7,9 @@ import SpriteCore
 import SpriteGraph
 
 /// A node's archived `SKConstraint`, with the nodes it refers to as archive object IDs.
-nonisolated package struct ArchiveConstraint: Sendable {
+nonisolated package struct ArchiveConstraint: Equatable, Sendable {
 
-    nonisolated package enum Kind: Sendable {
+    nonisolated package enum Kind: Equatable, Sendable {
         case position(x: ConstraintRange, y: ConstraintRange)
         /// A distance or orientation target: a point in a node's coordinates, or with no node
         /// a point in the constrained node's parent's. A node target is its origin.

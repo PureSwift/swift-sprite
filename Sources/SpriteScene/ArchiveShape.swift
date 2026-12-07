@@ -8,7 +8,7 @@ import SpriteGraph
 
 /// An archived `SKShapeNode`'s path and drawing. SpriteKit doesn't archive a shape node's blend
 /// mode or shaders.
-nonisolated package struct ArchiveShape: Sendable {
+nonisolated package struct ArchiveShape: Equatable, Sendable {
     package var path: Path
     package var fillColor: Color
     package var strokeColor: Color

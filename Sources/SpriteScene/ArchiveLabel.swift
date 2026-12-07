@@ -8,9 +8,9 @@ import SpriteGraph
 
 /// A label's archived `NSAttributedString`: its text in runs of font, color, kerning and
 /// paragraph style.
-nonisolated package struct ArchiveAttributedText: Sendable {
+nonisolated package struct ArchiveAttributedText: Equatable, Sendable {
 
-    nonisolated package struct Run: Sendable {
+    nonisolated package struct Run: Equatable, Sendable {
         package var text: String
         /// The PostScript name of the run's font.
         package var fontName: String
@@ -52,7 +52,7 @@ nonisolated package struct ArchiveAttributedText: Sendable {
 }
 
 /// An archived `SKLightNode`'s settings.
-nonisolated package struct ArchiveLight: Sendable {
+nonisolated package struct ArchiveLight: Equatable, Sendable {
     package var isEnabled: Bool
     package var lightColor: Color
     package var ambientColor: Color
@@ -84,7 +84,7 @@ extension ArchiveLight {
 }
 
 /// An archived texture: what it names, and the part of it a node draws.
-nonisolated package struct ArchiveTexture: Sendable {
+nonisolated package struct ArchiveTexture: Equatable, Sendable {
     package var reference: SpriteKitSceneArchive.TextureReference
     package var rect: Rect
 
