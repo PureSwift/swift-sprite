@@ -3,7 +3,7 @@
 //  SpriteCore
 //
 
-import SpriteMath
+import SwiftMath
 
 /// A filter applied to an offscreen image as it is drawn, as ``SpriteShader/filter(_:)``
 /// draws it.
