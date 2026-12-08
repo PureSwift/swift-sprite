@@ -13,28 +13,41 @@
 # Needs a Swift toolchain with the Embedded standard library, such as the swift:6.4 image:
 #
 #   docker run --rm -v "$PWD:/src" -w /src swift:6.4.2 Scripts/build-embedded.sh
+#
+# SwiftMath, from swift-math, comes first: from the package's own checkout, resolved if need be,
+# or from SWIFT_MATH_DIR.
 
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 modules=("$@")
 if [ ${#modules[@]} -eq 0 ]; then
-    modules=(SpriteMath SpriteCore SpriteGLSL Physics2D Physics2DBenchmarks SpritePhysics SpriteGraph SpriteScene)
+    modules=(SwiftMath SpriteCore SpriteGLSL Physics2D Physics2DBenchmarks SpritePhysics SpriteGraph SpriteScene)
 fi
 targets=(${EMBEDDED_TARGETS:-$(uname -m)-unknown-linux-gnu armv7-none-none-eabi x86_64-unknown-none-elf wasm32-unknown-none-wasm})
 build="${EMBEDDED_BUILD_DIR:-$root/.build/embedded}"
+math="${SWIFT_MATH_DIR:-$root/.build/checkouts/swift-math}"
+if [[ " ${modules[*]} " == *" SwiftMath "* && ! -d "$math/Sources/SwiftMath" ]]; then
+    (cd "$root" && swift package resolve)
+fi
 
 status=0
 for target in "${targets[@]}"; do
     out="$build/$target"
     mkdir -p "$out"
     for module in "${modules[@]}"; do
+        directory="$root/Sources/$module"
+        package=(-package-name SwiftSprite)
+        if [ "$module" = SwiftMath ]; then
+            directory="$math/Sources/SwiftMath"
+            package=()
+        fi
         sources=()
         while IFS= read -r -d '' file; do sources+=("$file"); done \
-            < <(find "$root/Sources/$module" -name '*.swift' -print0 | sort -z)
+            < <(find "$directory" -name '*.swift' -print0 | sort -z)
         if ! swiftc -enable-experimental-feature Embedded -wmo -parse-as-library -Osize -swift-version 6 \
             -target "$target" -I "$out" \
-            -module-name "$module" -package-name SwiftSprite \
+            -module-name "$module" "${package[@]}" \
             -emit-module -emit-module-path "$out/$module.swiftmodule" \
             -c -o "$out/$module.o" "${sources[@]}"; then
             echo "error: $module doesn't build as Embedded Swift for $target" >&2
