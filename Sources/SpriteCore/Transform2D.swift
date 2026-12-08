@@ -3,7 +3,7 @@
 //  SpriteCore
 //
 
-import SpriteMath
+import SwiftMath
 
 /// Decomposed 2D transform (translation, rotation, scale) for node hierarchies.
 public struct Transform2D: Equatable, Hashable, Sendable {
