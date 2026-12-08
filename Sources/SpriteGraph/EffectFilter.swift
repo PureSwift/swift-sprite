@@ -4,7 +4,7 @@
 //
 
 import SpriteCore
-import SpriteMath
+import SwiftMath
 
 /// A filter an ``EffectNode`` draws its children's image through, standing in for the Core
 /// Image filter of the same name on an `SKEffectNode`.
