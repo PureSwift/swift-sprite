@@ -4,7 +4,7 @@
 //
 
 import SpriteCore
-import SpriteMath
+import SwiftMath
 import SpritePhysics
 
 public extension PhysicsBody {
