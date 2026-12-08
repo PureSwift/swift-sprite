@@ -4,7 +4,7 @@
 //
 
 import SpriteCore
-import SpriteMath
+import SwiftMath
 
 /// The rotations a node may take as a joint of a reach, like `SKReachConstraints`.
 nonisolated public struct ReachConstraints: Hashable, Sendable {
