@@ -1,17 +1,15 @@
-sprite_add_library(SpriteMath)
-
 sprite_add_library(SpriteCore)
-target_link_libraries(SpriteCore PUBLIC SpriteMath)
+target_link_libraries(SpriteCore PUBLIC SwiftMath)
 
 sprite_add_library(Physics2D)
 
 sprite_add_library(SpritePhysics)
-target_link_libraries(SpritePhysics PUBLIC SpriteMath SpriteCore Physics2D)
+target_link_libraries(SpritePhysics PUBLIC SwiftMath SpriteCore Physics2D)
 
 sprite_add_library(SpriteGraph)
 # Main-actor unless marked otherwise; an Embedded build, which has no main actor, leaves this out.
 target_compile_options(SpriteGraph PRIVATE "SHELL:-default-isolation MainActor")
-target_link_libraries(SpriteGraph PUBLIC SpriteMath SpriteCore SpritePhysics)
+target_link_libraries(SpriteGraph PUBLIC SwiftMath SpriteCore SpritePhysics)
 
 sprite_add_library(SpriteFormats)
 target_link_libraries(SpriteFormats PUBLIC SpriteCore SpriteGraph SpritePhysics PNG)
