@@ -3,7 +3,7 @@
 //  SpriteCore
 //
 
-import SpriteMath
+import SwiftMath
 
 /// 2D vector type used throughout the engine.
 public typealias Vector2 = SIMD2<Float>
