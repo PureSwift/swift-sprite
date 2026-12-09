@@ -3,7 +3,7 @@
 //  SpriteCore
 //
 
-import SpriteMath
+import SwiftMath
 
 /// Vector outline built from lines and Bézier curves, in a Y-up coordinate space.
 /// How a stroke ends an open subpath, like `CGLineCap`.

@@ -5,7 +5,7 @@
 
 import Physics2D
 import SpriteCore
-import SpriteMath
+import SwiftMath
 
 /// Lets two bodies slide along an axis without turning against each other, like SpriteKit's
 /// `SKPhysicsJointSliding` (Box2D prismatic joint).

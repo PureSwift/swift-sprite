@@ -4,7 +4,7 @@
 //
 
 import SpriteCore
-import SpriteMath
+import SwiftMath
 
 /// Node that draws a textured or solid-color rectangle.
 @export(interface)

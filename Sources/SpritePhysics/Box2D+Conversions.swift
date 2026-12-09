@@ -5,7 +5,7 @@
 
 import Physics2D
 import SpriteCore
-import SpriteMath
+import SwiftMath
 import Synchronization
 
 extension b2Vec2 {

@@ -4,7 +4,7 @@
 //
 
 import SpriteCore
-import SpriteMath
+import SwiftMath
 
 /// Lower and upper limits for a constraint, like SpriteKit's `SKRange`. Either side may be
 /// unlimited.

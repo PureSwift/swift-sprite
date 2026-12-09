@@ -3,7 +3,7 @@
 //  SpriteGLSL
 //
 
-import SpriteMath
+import SwiftMath
 import SpriteCore
 
 /// Lights a sprite with up to ``Lighting/maximumLights`` lights and an optional normal map, as

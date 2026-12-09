@@ -4,7 +4,7 @@
 //
 
 import SpriteCore
-import SpriteMath
+import SwiftMath
 import SpritePhysics
 
 /// Mutable running state of an ``Action`` on a specific node.

@@ -4,7 +4,7 @@
 //
 
 import SpriteCore
-import SpriteMath
+import SwiftMath
 import SpritePhysics
 
 /// Node that emits and renders textured particles (like `SKEmitterNode`).

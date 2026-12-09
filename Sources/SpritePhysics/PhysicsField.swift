@@ -4,7 +4,7 @@
 //
 
 import SpriteCore
-import SpriteMath
+import SwiftMath
 
 /// The area where a ``PhysicsField`` acts, in the field's own coordinates, like SpriteKit's
 /// `SKRegion`. A body is in the region when its center is.

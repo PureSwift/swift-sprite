@@ -7,6 +7,9 @@ let swiftSettings: [SwiftSetting] = [
     .enableUpcomingFeature("ApproachableConcurrency"),
 ]
 
+/// swift-math's elementary functions, which the pure Swift modules use in place of libm.
+let swiftMath: Target.Dependency = .product(name: "SwiftMath", package: "swift-math")
+
 let package = Package(
     name: "swift-sprite",
     platforms: [
@@ -14,10 +17,6 @@ let package = Package(
         .iOS(.v18),
     ],
     products: [
-        .library(
-            name: "SpriteMath",
-            targets: ["SpriteMath"]
-        ),
         .library(
             name: "Physics2D",
             targets: ["Physics2D"]
@@ -73,13 +72,10 @@ let package = Package(
         .package(url: "https://github.com/PureSwift/swift-freetype.git", from: "0.1.1"),
         .package(url: "https://github.com/PureSwift/swift-harfbuzz.git", from: "0.1.1"),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.0"),
+        // Elementary functions ported from musl, the same bits on every platform, without libm.
+        .package(url: "https://github.com/PureSwift/swift-math.git", branch: "master"),
     ],
     targets: [
-        // Pure Swift: sine, cosine, arctangents, power and remainder ported from musl, the same bits on every platform, without libm.
-        .target(
-            name: "SpriteMath",
-            swiftSettings: swiftSettings
-        ),
         // Pure Swift: Box2D v3 ported to Swift, for 2D rigid-body physics without Box2D's C library.
         .target(
             name: "Physics2D",
@@ -89,7 +85,7 @@ let package = Package(
         // Pure Swift: 2D math, textures, atlases, quad batching and render backend protocol.
         .target(
             name: "SpriteCore",
-            dependencies: ["SpriteMath"],
+            dependencies: [swiftMath],
             swiftSettings: swiftSettings
         ),
         // System module map for the Box2D v3 C library.
@@ -122,20 +118,20 @@ let package = Package(
         // 2D rigid-body physics backed by Box2D: bodies, shapes, joints, contacts and ray casts.
         .target(
             name: "SpritePhysics",
-            dependencies: ["SpriteMath", "SpriteCore", "Physics2D"],
+            dependencies: [swiftMath, "SpriteCore", "Physics2D"],
             swiftSettings: swiftSettings
         ),
         // Scene tree: Scene, Node, Sprite, Label, Camera, Action and ParticleEmitter.
         .target(
             name: "SpriteGraph",
-            dependencies: ["SpriteMath", "SpriteCore", "SpritePhysics"],
+            dependencies: [swiftMath, "SpriteCore", "SpritePhysics"],
             swiftSettings: swiftSettings + [.defaultIsolation(MainActor.self)]
         ),
         // Pure Swift: SpriteKit scene archives' nodes, actions, emitters, physics and tile sets as
         // data, built into SpriteGraph nodes; SpriteFormats reads them from archives.
         .target(
             name: "SpriteScene",
-            dependencies: ["SpriteMath", "SpriteCore", "SpriteGraph", "SpritePhysics"],
+            dependencies: [swiftMath, "SpriteCore", "SpriteGraph", "SpritePhysics"],
             swiftSettings: swiftSettings + [.defaultIsolation(MainActor.self)]
         ),
         // Asset codecs: PNG, texture atlases, sprite sheets, tile maps and scene archives with physics, actions, particle emitters, and embedded or named tile maps.
@@ -161,7 +157,7 @@ let package = Package(
         // fragment shaders, and the lit, shadow and filter shaders with their uniforms.
         .target(
             name: "SpriteGLSL",
-            dependencies: ["SpriteMath", "SpriteCore"],
+            dependencies: [swiftMath, "SpriteCore"],
             swiftSettings: swiftSettings
         ),
         // SDL3 windowing, input and batch renderer backend.
@@ -199,11 +195,6 @@ let package = Package(
                 "SpriteAudio", "SpriteVideo", .product(name: "SDL3Swift", package: "SDL"),
                 .product(name: "ArgumentParser", package: "swift-argument-parser")],
             path: "Tools/sprite-viewer",
-            swiftSettings: swiftSettings
-        ),
-        .testTarget(
-            name: "SpriteMathTests",
-            dependencies: ["SpriteMath"],
             swiftSettings: swiftSettings
         ),
         // Physics2D checked against Box2D's C library.
