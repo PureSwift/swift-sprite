@@ -33,6 +33,12 @@ Left out everywhere: recording, replay and snapshot (`world->recording`,
 and Tracy markers (profile fields stay zero), the task scheduler (tasks run
 inline), and `b2World_DumpMemoryStats` (it needs `fopen`).
 
+Added, not in Box2D: `b2World_SetContactResponseCallback`, whose callback says
+which bodies of a contact the contact moves, as SpriteKit's one-sided collision
+masks need. A body it leaves out is solved as if it had infinite mass, and a
+bullet doesn't stop at a shape that can't move it. Without a callback every
+step gives Box2D's results.
+
 ## (a) Phase 3: `solver.c`, `contact_solver.c`
 
 Phase 3 owns every function of `solver.c` and `contact_solver.c`, which
