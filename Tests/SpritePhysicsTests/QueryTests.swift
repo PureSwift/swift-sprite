@@ -81,4 +81,19 @@ import SpriteCore
         #expect(world.bodies(in: Rect(x: -20, y: -20, width: 200, height: 200)).count == 2)
         #expect(world.bodies(in: Rect(x: 90, y: 90, width: 5, height: 5)).first === b)
     }
+
+    /// What SpriteKit's `body(in:)` finds of the same bodies.
+    @Test func rectanglesFindTheShapesTheyTouch() {
+        let world = PhysicsWorld()
+        let loop = PhysicsBody(edgeLoopFrom: Rect(x: 0, y: 0, width: 400, height: 400))
+        let pair = PhysicsBody(shape: .compound([.circle(radius: 10, center: [-50, 0]), .circle(radius: 10, center: [50, 0])]))
+        pair.position = [200, 200]
+        world.add(loop)
+        world.add(pair)
+        #expect(world.bodies(in: Rect(x: 50, y: 50, width: 10, height: 10)).isEmpty)
+        #expect(world.bodies(in: Rect(x: -5, y: 50, width: 10, height: 10)).first === loop)
+        #expect(world.bodies(in: Rect(x: 195, y: 195, width: 10, height: 10)).isEmpty)
+        #expect(world.bodies(in: Rect(x: 145, y: 195, width: 10, height: 10)).first === pair)
+        #expect(pair.bounds == Rect(x: 140, y: 190, width: 120, height: 20))
+    }
 }
