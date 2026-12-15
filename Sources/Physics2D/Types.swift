@@ -1529,6 +1529,15 @@ public typealias b2CustomFilterCallbackFcn = @convention(thin) (
     _ shapeIdA: b2ShapeId, _ shapeIdB: b2ShapeId, _ context: UnsafeMutableRawPointer?
 ) -> Bool
 
+/// Prototype for a contact response callback, which Box2D's C library doesn't have. This is called
+/// each step for both shapes of a contact, in either order, and returns whether the contact moves the
+/// first shape's body. A body the contact doesn't move pushes the other as if it had infinite mass.
+/// The same notes as for `b2CustomFilterCallbackFcn` apply.
+/// @ingroup world
+public typealias b2ContactResponseCallbackFcn = @convention(thin) (
+    _ shapeId: b2ShapeId, _ otherShapeId: b2ShapeId, _ context: UnsafeMutableRawPointer?
+) -> Bool
+
 /// Prototype for a pre-solve callback. This is called after a contact manifold is updated. This
 /// allows you to inspect a manifold before it goes to the solver. If you are careful, you can
 /// modify the manifold (e.g. modify the normal). You can set the manifold point count to zero to
