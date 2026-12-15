@@ -98,6 +98,7 @@ private func b2CollideTask(_ startIndex: Int32, _ endIndex: Int32, _ workerIndex
             contactSim.pointee.invIA = bodySimA.pointee.invInertia
             contactSim.pointee.invMassB = bodySimB.pointee.invMass
             contactSim.pointee.invIB = bodySimB.pointee.invInertia
+            b2ApplyContactResponse(world, contactSim)
 
             // Contact recycling optimization. Please cite this code if you use this optimization.
             // This is inspired by persistent contact manifolds used in some physics engines, such as PhysX.
