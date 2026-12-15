@@ -16,11 +16,22 @@ public final class PhysicsBody {
 
     // MARK: - Shape & mass
 
-    public let shape: PhysicsShape
+    /// Setting the shape keeps the body's density, joints and the contacts that still touch. A body
+    /// left without area stops being dynamic.
+    public var shape: PhysicsShape {
+        didSet {
+            guard shape != oldValue else { return }
+            primitives = shape.primitives
+            area = primitives.reduce(0) { $0 + $1.area }
+            if area == 0 { isDynamic = false }
+            updateMassData()
+            rebuildShapes()
+        }
+    }
 
-    let primitives: [ShapePrimitive]
+    private(set) var primitives: [ShapePrimitive]
 
-    public let area: Float
+    public private(set) var area: Float
 
     /// Mass per unit area. Setting ``mass`` adjusts density.
     public var density: Float = 1 {
@@ -113,17 +124,22 @@ public final class PhysicsBody {
 
     /// Categories this body belongs to.
     public var categoryBitMask: PhysicsCategory = .all {
-        didSet { updateFilter() }
+        didSet {
+            guard categoryBitMask != oldValue else { return }
+            if isOneSided { rebuildShapes() } else { updateFilter() }
+        }
     }
 
     /// Categories this body collides with.
     ///
-    /// Box2D collisions are mutual: two bodies collide only if each one's mask contains the
+    /// By default collisions are mutual: two bodies collide only if each one's mask contains the
     /// other's category. A body with an empty mask becomes a sensor that passes through
-    /// everything but still reports contacts.
+    /// everything but still reports contacts. In a world whose ``PhysicsWorld/collisionRule`` is
+    /// ``PhysicsWorld/CollisionRule/oneSided``, the mask is what can push this body, as in SpriteKit.
     public var collisionBitMask: PhysicsCategory = .all {
         didSet {
-            if collisionBitMask.isEmpty != oldValue.isEmpty {
+            guard collisionBitMask != oldValue else { return }
+            if isOneSided || collisionBitMask.isEmpty != oldValue.isEmpty {
                 rebuildShapes()
             } else {
                 updateFilter()
@@ -132,7 +148,12 @@ public final class PhysicsBody {
     }
 
     /// Categories whose contacts with this body are reported.
-    public var contactTestBitMask: PhysicsCategory = .none
+    public var contactTestBitMask: PhysicsCategory = .none {
+        didSet {
+            // Only bodies that test for contacts have sensors.
+            if isOneSided, contactTestBitMask.isEmpty != oldValue.isEmpty { rebuildShapes() }
+        }
+    }
 
     // MARK: - Fields
 
@@ -144,7 +165,17 @@ public final class PhysicsBody {
 
     /// Whether the body's shapes are Box2D sensors (no collision response).
     var isSensor: Bool {
-        collisionBitMask.isEmpty
+        collisionBitMask.isEmpty && !isOneSided
+    }
+
+    /// Whether the body is in a world where each body's own mask says what pushes it.
+    private var isOneSided: Bool {
+        world?.collisionRule == .oneSided
+    }
+
+    /// Whether hitting `other` pushes this body in a one-sided world.
+    func isPushed(by other: PhysicsBody) -> Bool {
+        isDynamic && collisionBitMask.intersects(other.categoryBitMask)
     }
 
     // MARK: - Ownership
@@ -176,6 +207,9 @@ public final class PhysicsBody {
     private(set) var bodyID: b2BodyId?
 
     private(set) var shapeIDs: [b2ShapeId] = []
+
+    /// In a one-sided world, sensors over the body's shapes that find the bodies it passes through.
+    private var contactSensorIDs: [b2ShapeId] = []
 
     private var pinAnchorID: b2BodyId?
 
@@ -247,6 +281,19 @@ public final class PhysicsBody {
         }
     }
 
+    /// Whether the body has come to rest and sleeps until something disturbs it. Setting this to
+    /// `true` stops the body and puts it to sleep.
+    public var isResting: Bool {
+        get { bodyID.map { !b2Body_IsAwake($0) } ?? false }
+        set {
+            if newValue {
+                velocity = .zero
+                angularVelocity = 0
+            }
+            bodyID.map { b2Body_SetAwake($0, !newValue) }
+        }
+    }
+
     /// Center of mass in world coordinates.
     public var worldCenter: Vector2 {
         position + b2Rot(angle: rotation).apply(localCenter)
@@ -260,25 +307,34 @@ public final class PhysicsBody {
 
     /// Axis-aligned bounds of the body in world coordinates.
     public var bounds: Rect? {
-        let rotation = b2Rot(angle: self.rotation)
-        let position = self.position
         var lo = Vector2(repeating: .infinity)
         var hi = Vector2(repeating: -.infinity)
-        for primitive in primitives {
-            if case let .circle(circle) = primitive {
-                let center = position + rotation.apply(Vector2(circle.center))
-                lo = pointwiseMin(lo, center - circle.radius)
-                hi = pointwiseMax(hi, center + circle.radius)
-            } else {
-                for point in primitive.boundsPoints {
-                    let p = position + rotation.apply(point)
-                    lo = pointwiseMin(lo, p)
-                    hi = pointwiseMax(hi, p)
-                }
-            }
+        for bounds in primitiveBounds {
+            lo = pointwiseMin(lo, bounds.lo)
+            hi = pointwiseMax(hi, bounds.hi)
         }
         guard lo.x <= hi.x else { return nil }
         return Rect(origin: lo, size: hi - lo)
+    }
+
+    /// The bounds of each part of the body's shape in world coordinates.
+    var primitiveBounds: [(lo: Vector2, hi: Vector2)] {
+        let rotation = b2Rot(angle: self.rotation)
+        let position = self.position
+        return primitives.map { primitive in
+            if case let .circle(circle) = primitive {
+                let center = position + rotation.apply(Vector2(circle.center))
+                return (center - circle.radius, center + circle.radius)
+            }
+            var lo = Vector2(repeating: .infinity)
+            var hi = Vector2(repeating: -.infinity)
+            for point in primitive.boundsPoints {
+                let p = position + rotation.apply(point)
+                lo = pointwiseMin(lo, p)
+                hi = pointwiseMax(hi, p)
+            }
+            return (lo, hi)
+        }
     }
 
     /// Whether a world point lies inside the body's shape.
@@ -348,9 +404,11 @@ public final class PhysicsBody {
         }
     }
 
-    /// Bodies currently touching this body.
+    /// Bodies currently touching this body. In a one-sided world these include bodies it passes
+    /// through, when either tests for contact with the other, as in SpriteKit.
     public func allContactedBodies() -> [PhysicsBody] {
         guard let bodyID else { return [] }
+        if let world, isOneSided { return world.bodiesTouching(self) }
         let capacity = b2Body_GetContactCapacity(bodyID)
         guard capacity > 0 else { return [] }
         var contacts = [b2ContactData](repeating: b2ContactData(), count: Int(capacity))
@@ -410,6 +468,7 @@ public final class PhysicsBody {
         b2DestroyBody(bodyID)
         self.bodyID = nil
         shapeIDs = []
+        contactSensorIDs = []
     }
 
     private func destroyPin() {
@@ -449,14 +508,23 @@ public final class PhysicsBody {
         definition.isSensor = isSensor
         definition.enableSensorEvents = true
         definition.enableContactEvents = true
+        definition.enableCustomFiltering = isOneSided
         shapeIDs = primitives.map { $0.create(on: bodyID, definition: &definition) }
+        guard isOneSided, !contactTestBitMask.isEmpty else { return }
+        definition.isSensor = true
+        definition.density = 0
+        contactSensorIDs = primitives.map { $0.create(on: bodyID, definition: &definition) }
     }
 
-    private func rebuildShapes() {
-        for shapeID in shapeIDs {
+    /// Makes the body's shapes again, after a change Box2D can't make to them.
+    func rebuildShapes() {
+        guard bodyID != nil else { return }
+        for shapeID in shapeIDs + contactSensorIDs {
+            world?.willDestroy(shapeID, of: self)
             b2DestroyShape(shapeID, false)
         }
         shapeIDs = []
+        contactSensorIDs = []
         createShapes()
     }
 
@@ -484,10 +552,11 @@ public final class PhysicsBody {
     }
 
     private var filter: b2Filter {
-        // Sensors must accept every category to detect overlaps; contact tests filter reports.
+        // Sensors must accept every category to detect overlaps; contact tests filter reports. A
+        // one-sided world has its own filter.
         b2Filter(
-            categoryBits: categoryBitMask.box2DBits,
-            maskBits: isSensor ? UInt64.max : collisionBitMask.box2DBits,
+            categoryBits: isOneSided ? UInt64.max : categoryBitMask.box2DBits,
+            maskBits: isSensor || isOneSided ? UInt64.max : collisionBitMask.box2DBits,
             groupIndex: 0
         )
     }
