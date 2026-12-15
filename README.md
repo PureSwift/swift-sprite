@@ -8,10 +8,10 @@ Pure-Swift, prefix-free 2D rendering for Linux, macOS, and iOS. See [ARCHITECTUR
 
 | Module | Description |
 | --- | --- |
-| `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `WarpGeometryGrid`, `SpriteBatcher`, and the `SpriteRenderBackend` protocol. No platform dependencies. |
-| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter` (structure-of-arrays simulation, keyframe sequences), `TileMap` / `TileSet` (editable grids with cached quad chunks), `LightNode`s for lit sprites, composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, `VideoNode`s, `FieldNode`s, and `EffectNode`s that flatten their children. It builds for Embedded Swift, which has no main actor, `Regex` or `async`: there name patterns take the part of ICU's syntax names use, and `runAndWait` is left out. |
+| `SpriteCore` | 2D math (`Matrix3x3`, `Transform2D`, `Rect`, `Color`), `Texture`, `TextureAtlas`, `WarpGeometryGrid`, `SpriteBatcher`, `KeyframeSequence`, `ActionTimingMode`, `ParticleSystem` (an emitter's structure-of-arrays simulation, without a scene), and the `SpriteRenderBackend` protocol. No platform dependencies. |
+| `SpriteGraph` | Scene tree: `Scene` (scale modes, `Duration`-driven update loop, `physicsWorld`), `Node` (`@Node2DBuilder`, `physicsBody`), `Sprite` (9-patch `centerRect`), `Label` (bitmap / SDF `BitmapFont`), `Camera`, `CropNode` (geometric masking), `ShapeNode` (filled and stroked `Path`s), `ParticleEmitter`s, `TileMap` / `TileSet` (editable grids with cached quad chunks), `LightNode`s for lit sprites, composable value-type `Action`s, `Constraint`s on position, distance, orientation and rotation, `AudioNode`s, `VideoNode`s, `FieldNode`s, and `EffectNode`s that flatten their children. It builds for Embedded Swift, which has no main actor, `Regex` or `async`: there name patterns take the part of ICU's syntax names use, and `runAndWait` is left out. |
 | `Physics2D` | [Box2D](https://box2d.org) v3.2 ported to Swift: collision, the world, the solver and joints, giving the same results as the C library bit for bit. It builds for Embedded Swift. |
-| `SpritePhysics` | Swift API over `Physics2D`: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, pin (with angle limits) / fixed / distance / spring / sliding joints, and force fields. It builds for Embedded Swift. |
+| `SpritePhysics` | Swift API over `Physics2D`: `PhysicsWorld`, `PhysicsBody`, `PhysicsShape` (including bodies traced from an image's alpha), `PhysicsCategory` masks, contact/sensor notifications, ray casts, pin (with angle limits and a motor) / fixed / distance / spring / sliding joints, and force fields. It builds for Embedded Swift. |
 | `SpriteFormats` | PNG decoding via [swift-png](https://github.com/PureSwift/swift-png) with conversion of color-tagged images to sRGB, SpriteKit `.atlas` / `.atlasc`, libGDX / Spine `.atlas`, Aseprite JSON sprite sheets with tag animations and 9-patch slices, finite orthogonal Tiled `.tmx` / `.tsx` maps, and an initial SpriteKit `.sks` scene archive reader using Foundation. |
 | `SpriteScene` | A SpriteKit scene archive's nodes, actions, emitters, physics bodies and joints, constraints, shaders and tile sets held as data, which `makeNode` builds into `SpriteGraph` nodes through resolvers for textures, fonts, sounds and referenced scenes. `SpriteFormats` fills it from `.sks` files. It builds for Embedded Swift, so an app can build the nodes of an archive another machine read and baked into a binary form it decodes without Foundation. |
 | `SpriteText` | TrueType / OpenType label fonts: `RasterizedFont` draws a face's glyphs into a `BitmapFont` atlas with [swift-freetype](https://github.com/PureSwift/swift-freetype) and shapes text with [swift-harfbuzz](https://github.com/PureSwift/swift-harfbuzz), and `FontCatalog` finds faces by PostScript or family name in font folders. |
@@ -213,6 +213,14 @@ within 5%. The other two are a 57x10 sprite and an image whose SpriteKit pieces 
 up to more than the image's area. Tracing a 2048x1536 image takes under a second.
 
 ### Force fields
+
+In SpriteKit a body is pushed only by the categories in its own `collisionBitMask`: a ball whose
+mask leaves out a crate's category knocks the crate away without slowing down. Here two bodies
+collide only when each one's mask takes the other, unless the world follows SpriteKit's rule:
+
+```swift
+scene.physicsWorld.collisionRule = .oneSided
+```
 
 A `FieldNode` pushes physics bodies around it, like `SKFieldNode`:
 
