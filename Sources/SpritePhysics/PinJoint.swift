@@ -22,6 +22,12 @@ public final class PinJoint: PhysicsJoint {
         }
     }
 
+    /// Turns body B against body A at this speed in radians per second, with up to
+    /// ``frictionTorque``. As in SpriteKit, it does nothing without any.
+    public var rotationSpeed: Float = 0 {
+        didSet { jointID.map { b2RevoluteJoint_SetTargetMotorSpeed($0, rotationSpeed) } }
+    }
+
     /// Whether the bodies' turn against each other is kept between the limits.
     public var shouldEnableLimits = false {
         didSet { jointID.map { b2RevoluteJoint_EnableLimit($0, shouldEnableLimits) } }
@@ -48,10 +54,11 @@ public final class PinJoint: PhysicsJoint {
     override func makeJoint(in world: b2WorldId) -> b2JointId {
         var definition = b2DefaultRevoluteJointDef()
         configure(&definition.base, localAnchorA: localAnchorA, localAnchorB: localAnchorB, alignRotation: true)
-        // Friction is a motor driving relative rotation toward zero with limited torque.
+        // Friction is a motor holding relative rotation to a speed, zero by default, with limited
+        // torque.
         definition.enableMotor = frictionTorque > 0
         definition.maxMotorTorque = frictionTorque
-        definition.motorSpeed = 0
+        definition.motorSpeed = rotationSpeed
         definition.enableLimit = shouldEnableLimits
         definition.lowerAngle = min(lowerAngleLimit, upperAngleLimit)
         definition.upperAngle = max(lowerAngleLimit, upperAngleLimit)

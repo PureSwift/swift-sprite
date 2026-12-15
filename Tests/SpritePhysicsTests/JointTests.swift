@@ -42,6 +42,43 @@ import SpriteCore
         #expect(lowest < -95)
     }
 
+    /// As in SpriteKit, the motor is as strong as the joint's friction.
+    @Test func pinMotorsTurnWithFrictionTorque() {
+        func speed(friction: Float) -> Float {
+            let world = PhysicsWorld()
+            world.gravity = .zero
+            let anchor = makeAnchor(world)
+            let wheel = PhysicsBody(circleOfRadius: 5)
+            wheel.collisionBitMask = .none
+            wheel.angularDamping = 0
+            world.add(wheel)
+            let pin = PinJoint(bodyA: anchor, bodyB: wheel, anchor: .zero)
+            pin.frictionTorque = friction
+            world.add(pin)
+            pin.rotationSpeed = 2
+            for _ in 0 ..< 60 { world.step(1.0 / 60) }
+            return wheel.angularVelocity
+        }
+        #expect(speed(friction: 0) == 0)
+        #expect(abs(speed(friction: 1e6) - 2) < 0.01)
+    }
+
+    @Test func fixedJointsReportTheTorqueOfTheirLoad() {
+        let world = PhysicsWorld()
+        let anchor = makeAnchor(world)
+        let load = PhysicsBody(rectangleOf: [100, 100])
+        load.position = [20, 0]
+        load.collisionBitMask = .none
+        world.add(load)
+        let joint = FixedJoint(bodyA: anchor, bodyB: load, anchor: .zero)
+        #expect(joint.reactionTorque == 0)
+        world.add(joint)
+        for _ in 0 ..< 300 { world.step(1.0 / 60) }
+        // Its weight 20 points out.
+        let expected = load.mass * 980 * 20
+        #expect(abs(abs(joint.reactionTorque) - expected) < expected * 0.05)
+    }
+
     @Test func pinLimitsStopTheSwing() {
         let world = PhysicsWorld()
         let anchor = makeAnchor(world)

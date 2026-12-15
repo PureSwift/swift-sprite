@@ -179,6 +179,8 @@ func b2AddContactToGraph(_ world: UnsafeMutablePointer<b2World>, _ contactSim: U
         newContact.pointee.invMassB = bodySimB.pointee.invMass
         newContact.pointee.invIB = bodySimB.pointee.invInertia
     }
+
+    b2ApplyContactResponse(world, newContact)
 }
 
 func b2RemoveContactFromGraph(_ world: UnsafeMutablePointer<b2World>, _ bodyIdA: Int32, _ bodyIdB: Int32, _ colorIndex: Int32, _ localIndex: Int32) {

@@ -46,8 +46,13 @@ public final class DistanceJoint: PhysicsJoint {
     }
 
     /// Rope joint allowing any distance up to `maxLength`.
-    public static func rope(bodyA: PhysicsBody, bodyB: PhysicsBody, anchorA: Vector2, anchorB: Vector2, maxLength: Float? = nil) -> DistanceJoint {
-        DistanceJoint(bodyA: bodyA, bodyB: bodyB, anchorA: anchorA, anchorB: anchorB, minLength: 0, maxLength: maxLength)
+    public static func rope(
+        bodyA: PhysicsBody, bodyB: PhysicsBody, anchorA: Vector2, anchorB: Vector2, maxLength: Float? = nil, collideConnected: Bool = false
+    ) -> DistanceJoint {
+        DistanceJoint(
+            bodyA: bodyA, bodyB: bodyB, anchorA: anchorA, anchorB: anchorB, minLength: 0, maxLength: maxLength,
+            collideConnected: collideConnected
+        )
     }
 
     private var isRigid: Bool {

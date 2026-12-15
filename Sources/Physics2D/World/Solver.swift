@@ -202,6 +202,11 @@ private func b2ContinuousQueryCallback(_ proxyId: Int32, _ userData: UInt64, _ c
         }
     }
 
+    // Not in C: a body the contact wouldn't move isn't stopped by it.
+    if isSensor == false && b2ContactMovesBody(world, fastShape, shape) == false {
+        return true
+    }
+
     // Early out on fast parallel movement over a chain shape.
     if shape.pointee.type == b2_chainSegmentShape {
         let transform = b2ToRelativeTransform(bodySim.pointee.transform, continuousContext.pointee.base)

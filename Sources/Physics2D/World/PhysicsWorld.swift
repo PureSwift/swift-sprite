@@ -1601,6 +1601,39 @@ public func b2World_SetCustomFilterCallback(_ worldId: b2WorldId, _ fcn: b2Custo
     world.pointee.customFilterContext = context
 }
 
+/// Register the contact response callback, which Box2D's C library doesn't have. This is optional;
+/// without it contacts move both bodies, as in C.
+public func b2World_SetContactResponseCallback(
+    _ worldId: b2WorldId, _ fcn: b2ContactResponseCallbackFcn?, _ context: UnsafeMutableRawPointer?
+) {
+    let world = b2GetWorldFromId(worldId)
+    world.pointee.contactResponseFcn = fcn
+    world.pointee.contactResponseContext = context
+}
+
+/// Whether a contact moves the body of `shape`.
+func b2ContactMovesBody(_ world: UnsafeMutablePointer<b2World>, _ shape: UnsafeMutablePointer<b2Shape>, _ other: UnsafeMutablePointer<b2Shape>) -> Bool {
+    guard let contactResponseFcn = world.pointee.contactResponseFcn else { return true }
+    let id = b2ShapeId(index1: shape.pointee.id + 1, world0: world.pointee.worldId, generation: shape.pointee.generation)
+    let otherId = b2ShapeId(index1: other.pointee.id + 1, world0: world.pointee.worldId, generation: other.pointee.generation)
+    return contactResponseFcn(id, otherId, world.pointee.contactResponseContext)
+}
+
+/// Gives a body that a contact doesn't move infinite mass in it. Not in C.
+func b2ApplyContactResponse(_ world: UnsafeMutablePointer<b2World>, _ contactSim: UnsafeMutablePointer<b2ContactSim>) {
+    guard world.pointee.contactResponseFcn != nil else { return }
+    let shapeA = b2Array_Get(world.pointee.shapes, contactSim.pointee.shapeIdA)
+    let shapeB = b2Array_Get(world.pointee.shapes, contactSim.pointee.shapeIdB)
+    if b2ContactMovesBody(world, shapeA, shapeB) == false {
+        contactSim.pointee.invMassA = 0.0
+        contactSim.pointee.invIA = 0.0
+    }
+    if b2ContactMovesBody(world, shapeB, shapeA) == false {
+        contactSim.pointee.invMassB = 0.0
+        contactSim.pointee.invIB = 0.0
+    }
+}
+
 /// Register the pre-solve callback. This is optional.
 public func b2World_SetPreSolveCallback(
     _ worldId: b2WorldId, _ preSolveFcn: b2PreSolveCallbackFcn?, _ preContinuousFcn: b2PreContinuousCallbackFcn?,

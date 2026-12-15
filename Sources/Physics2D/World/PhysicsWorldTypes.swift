@@ -167,6 +167,10 @@ struct b2World {
     var customFilterFcn: b2CustomFilterCallbackFcn? = nil
     var customFilterContext: UnsafeMutableRawPointer? = nil
 
+    /// Not in C: which bodies a contact moves. Every dynamic body, as in C, when nil.
+    var contactResponseFcn: b2ContactResponseCallbackFcn? = nil
+    var contactResponseContext: UnsafeMutableRawPointer? = nil
+
     var workerCount: Int32 = 0
     var simdWidth: Int32 = 0
     var enqueueTaskFcn: b2EnqueueTaskCallbackFcn? = nil
