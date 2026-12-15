@@ -34,6 +34,11 @@ public class PhysicsJoint {
         jointID.map { Vector2(b2Joint_GetConstraintForce($0)) } ?? .zero
     }
 
+    /// Torque applied by the joint in the last step.
+    public var reactionTorque: Float {
+        jointID.map { b2Joint_GetConstraintTorque($0) } ?? 0
+    }
+
     /// Creates the Box2D joint; implemented by subclasses.
     func makeJoint(in world: b2WorldId) -> b2JointId {
         fatalError("Subclasses must implement makeJoint(in:)")
