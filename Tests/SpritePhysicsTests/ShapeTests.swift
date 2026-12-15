@@ -130,4 +130,27 @@ func approx(_ a: Vector2, _ b: Vector2, tolerance: Float = 1e-3) -> Bool {
         #expect(PhysicsShape.compound([.edge(from: [0, 0], to: [1, 1])]).scaled(by: [3, 2])
             == .compound([.edge(from: [0, 0], to: [3, 2])]))
     }
+
+    @Test func changingTheShapeKeepsContacts() {
+        let (world, ground) = makeWorld()
+        var begins = 0, ends = 0
+        world.onContactBegin = { _ in begins += 1 }
+        world.onContactEnd = { _ in ends += 1 }
+        let box = PhysicsBody(rectangleOf: [20, 20])
+        box.position = [0, 10]
+        box.contactTestBitMask = .all
+        box.restitution = 0
+        ground.restitution = 0
+        world.add(box)
+        run(world, seconds: 1)
+        #expect(begins == 1)
+        let mass = box.mass
+        box.shape = .rectangle(size: [40, 20])
+        #expect(abs(box.mass - mass * 2) < mass * 1e-4)
+        run(world, seconds: 1)
+        #expect(begins == 1 && ends == 0)
+        #expect(box.bounds.map { abs($0.size.x - 40) < 0.1 } == true)
+        box.shape = .edge(from: [-20, 0], to: [20, 0])
+        #expect(!box.isDynamic && box.mass == 0)
+    }
 }
