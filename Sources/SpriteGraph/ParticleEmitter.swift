@@ -4,7 +4,6 @@
 //
 
 import SpriteCore
-import SwiftMath
 import SpritePhysics
 
 /// Node that emits and renders textured particles (like `SKEmitterNode`).
@@ -169,14 +168,57 @@ open class ParticleEmitter: Node {
 
     // MARK: - State
 
-    var particles = ParticleBuffer()
+    /// The particles and their emission.
+    private var system = ParticleSystem()
+
+    var particles: ParticleBuffer {
+        get { system.particles }
+        set { system.particles = newValue }
+    }
 
     /// Seconds since emission started.
-    public private(set) var elapsedTime: Float = 0
+    public var elapsedTime: Float { system.elapsedTime }
 
-    public private(set) var emittedCount = 0
+    public var emittedCount: Int { system.emittedCount }
 
-    private var pendingBirths: Float = 0
+    /// The properties as the particle system takes them.
+    private var settings: ParticleSettings {
+        var settings = ParticleSettings()
+        settings.birthRate = particleBirthRate
+        settings.birthRateSequence = particleBirthRateSequence
+        settings.emissionLimit = numParticlesToEmit
+        settings.maximumCount = maxParticleCount
+        settings.lifetime = particleLifetime
+        settings.lifetimeRange = particleLifetimeRange
+        settings.position = particlePosition
+        settings.positionRange = particlePositionRange
+        settings.emissionAngle = emissionAngle
+        settings.emissionAngleRange = emissionAngleRange
+        settings.speed = particleSpeed
+        settings.speedRange = particleSpeedRange
+        settings.rotation = particleRotation
+        settings.rotationRange = particleRotationRange
+        settings.rotationSpeed = particleRotationSpeed
+        settings.scale = particleScale
+        settings.scaleRange = particleScaleRange
+        settings.scaleSpeed = particleScaleSpeed
+        settings.scaleSequence = particleScaleSequence
+        settings.alpha = particleAlpha
+        settings.alphaRange = particleAlphaRange
+        settings.alphaSpeed = particleAlphaSpeed
+        settings.alphaSequence = particleAlphaSequence
+        settings.color = particleColor
+        settings.colorRange = Color(red: particleColorRedRange, green: particleColorGreenRange,
+                                    blue: particleColorBlueRange, alpha: particleColorAlphaRange)
+        settings.colorSpeed = Color(red: particleColorRedSpeed, green: particleColorGreenSpeed,
+                                    blue: particleColorBlueSpeed, alpha: particleColorAlphaSpeed)
+        settings.colorSequence = particleColorSequence
+        settings.colorBlendFactor = particleColorBlendFactor
+        settings.colorBlendFactorRange = particleColorBlendFactorRange
+        settings.colorBlendFactorSpeed = particleColorBlendFactorSpeed
+        settings.colorBlendFactorSequence = particleColorBlendFactorSequence
+        return settings
+    }
 
     public override init() {
         super.init()
@@ -184,7 +226,7 @@ open class ParticleEmitter: Node {
 
     /// Number of live particles.
     public var particleCount: Int {
-        particles.count
+        system.count
     }
 
     /// Whether a finite emitter has emitted all of its particles.
@@ -194,10 +236,7 @@ open class ParticleEmitter: Node {
 
     /// Removes all particles and restarts emission.
     public func resetSimulation() {
-        particles.removeAll()
-        elapsedTime = 0
-        emittedCount = 0
-        pendingBirths = 0
+        system = ParticleSystem()
     }
 
     /// Advances the simulation, e.g. to pre-warm an emitter before it is shown.
@@ -217,101 +256,32 @@ open class ParticleEmitter: Node {
     @export(interface)
     override func simulate(seconds: Double) {
         let dt = Float(seconds)
-        guard dt > 0 else { return }
-        elapsedTime += dt
+        // Emitter-to-target transform for particles living in another node's space.
+        let space = { [self] in
+            targetNode.flatMap { target in target.worldMatrix.inverse.map { $0 * worldMatrix } } ?? Matrix3x3.identity
+        }
         if fieldBitMask == .none {
             let acceleration = acceleration
-            particles.update(dt: dt) { _, _ in acceleration }
+            system.advance(by: dt, settings: settings, space: space) { _, _ in acceleration }
         } else if let scene {
             let fields = scene.particleFields()
-            let space = (scene.worldMatrix.inverse ?? .identity) * (targetNode ?? self).worldMatrix
+            let toScene = (scene.worldMatrix.inverse ?? .identity) * (targetNode ?? self).worldMatrix
             let mask = fieldBitMask
-            particles.update(dt: dt) { position, velocity in
-                fields.isEmpty ? .zero : fields.acceleration(at: space.transform(point: position),
-                    velocity: space.transform(vector: velocity), fieldBitMask: mask, deltaTime: Double(dt))
+            system.advance(by: dt, settings: settings, space: space) { position, velocity in
+                fields.isEmpty ? .zero : fields.acceleration(at: toScene.transform(point: position),
+                    velocity: toScene.transform(vector: velocity), fieldBitMask: mask, deltaTime: Double(dt))
             }
         } else {
-            particles.update(dt: dt) { _, _ in .zero }
+            system.advance(by: dt, settings: settings, space: space) { _, _ in .zero }
         }
-        emit(dt)
-    }
-
-    private func emit(_ dt: Float) {
-        guard particleBirthRate > 0, !isEmissionFinished else { return }
-        let rate = particleBirthRate * (particleBirthRateSequence?.value(at: elapsedTime) ?? 1)
-        pendingBirths += max(rate, 0) * dt
-        var births = Int(pendingBirths)
-        pendingBirths -= Float(births)
-        if numParticlesToEmit > 0 {
-            births = min(births, numParticlesToEmit - emittedCount)
-        }
-        births = min(births, maxParticleCount - particles.count)
-        guard births > 0 else { return }
-
-        // Emitter-to-target transform for particles living in another node's space.
-        let toTarget: Matrix3x3 = targetNode.flatMap { target in
-            target.worldMatrix.inverse.map { $0 * worldMatrix }
-        } ?? .identity
-
-        particles.reserveCapacity(particles.count + births)
-        for k in 0 ..< births {
-            let local = Vector2(
-                Self.spread(particlePosition.x, particlePositionRange.x),
-                Self.spread(particlePosition.y, particlePositionRange.y)
-            )
-            let angle = Self.spread(emissionAngle, emissionAngleRange)
-            let speed = Self.spread(particleSpeed, particleSpeedRange)
-            let velocity = toTarget.transform(vector: Vector2(Math.cos(angle), Math.sin(angle)) * speed)
-            // Stagger births across the frame so bursts do not clump.
-            let age = dt * Float(k) / Float(births)
-            particles.append(
-                position: toTarget.transform(point: local) + velocity * age,
-                velocity: velocity,
-                age: age,
-                lifetime: max(Self.spread(particleLifetime, particleLifetimeRange), .ulpOfOne),
-                rotation: Self.spread(particleRotation, particleRotationRange),
-                rotationSpeed: particleRotationSpeed,
-                scale: Self.spread(particleScale, particleScaleRange),
-                scaleSpeed: particleScaleSpeed,
-                alpha: Self.spread(particleAlpha, particleAlphaRange),
-                alphaSpeed: particleAlphaSpeed,
-                colorBlendFactor: min(max(Self.spread(particleColorBlendFactor, particleColorBlendFactorRange), 0), 1),
-                colorBlendFactorSpeed: particleColorBlendFactorSpeed,
-                color: Color(
-                    red: min(max(Self.spread(particleColor.red, particleColorRedRange), 0), 1),
-                    green: min(max(Self.spread(particleColor.green, particleColorGreenRange), 0), 1),
-                    blue: min(max(Self.spread(particleColor.blue, particleColorBlueRange), 0), 1),
-                    alpha: min(max(Self.spread(particleColor.alpha, particleColorAlphaRange), 0), 1)),
-                colorSpeed: Color(red: particleColorRedSpeed, green: particleColorGreenSpeed,
-                                  blue: particleColorBlueSpeed, alpha: particleColorAlphaSpeed)
-            )
-            emittedCount += 1
-        }
-    }
-
-    /// A particle's color as SpriteKit's vertices hold it: alpha in `0...1`, and red, green and
-    /// blue multiplied by alpha as 8-bit levels, cut to a whole level and wrapping around.
-    static func vertexColor(_ color: Color) -> Color {
-        guard color.alpha > 0 else { return Color(red: 0, green: 0, blue: 0, alpha: 0) }
-        func level(_ value: Float) -> Float {
-            let scaled = (value * color.alpha * 255).rounded(.towardZero)
-            guard scaled.isFinite, abs(scaled) < 1e9 else { return 0 }
-            let wrapped = Int(scaled) % 256
-            return Float(wrapped < 0 ? wrapped + 256 : wrapped) / 255 / color.alpha
-        }
-        return Color(red: level(color.red), green: level(color.green), blue: level(color.blue), alpha: color.alpha)
-    }
-
-    /// `base` plus a uniform random offset within `±range / 2`.
-    static func spread(_ base: Float, _ range: Float) -> Float {
-        range > 0 ? base + Float.random(in: -range / 2 ... range / 2) : base
     }
 
     // MARK: - Rendering
 
     @export(interface)
     open override func draw(in context: inout RenderContext) {
-        guard particles.count > 0 else { return }
+        guard system.count > 0 else { return }
+        let settings = settings
         let size = particleSize ?? particleTexture?.size ?? Vector2(8, 8)
         let texture = particleTexture ?? .none
         // Particles in a target's space are drawn relative to that node.
@@ -324,20 +294,14 @@ open class ParticleEmitter: Node {
         context.zPosition = emitterZ + particleZPosition
         defer { context.zPosition = emitterZ }
 
-        for i in 0 ..< particles.count {
-            let t = particles.age[i] / particles.lifetime[i]
-            let blend = min(max(particleColorBlendFactorSequence?.value(at: t) ?? particles.colorBlendFactor[i], 0), 1)
-            var color = Color.white.mix(with: particleColorSequence?.value(at: t) ?? particles.color[i], fraction: blend)
-            color.alpha = min(max(color.alpha * (particleAlphaSequence?.value(at: t) ?? particles.alpha[i]), 0), 1)
-            color = Self.vertexColor(color)
-            let scale = particleScaleSequence?.value(at: t) ?? particles.scale[i]
-            guard color.alpha > 0, scale > 0 else { continue }
-            let transform = Transform2D(position: particles.position[i], rotation: particles.rotation[i], scale: Vector2(repeating: scale))
+        for i in 0 ..< system.count {
+            guard let look = system.appearance(at: i, settings: settings) else { continue }
+            let transform = Transform2D(position: look.position, rotation: look.rotation, scale: Vector2(repeating: look.scale))
             context.submit(
                 texture: texture,
                 size: size,
                 offset: base * transform.matrix,
-                color: color,
+                color: look.color,
                 blendMode: particleBlendMode,
                 shader: custom ?? .standard
             )
