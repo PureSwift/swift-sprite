@@ -1,32 +1,32 @@
 //
 //  ParticleBuffer.swift
-//  SpriteGraph
+//  SpriteCore
 //
-
-import SpriteCore
 
 /// Structure-of-arrays particle storage: each attribute is a contiguous array.
 ///
 /// Dead particles are swap-removed, so indices are not stable across updates.
-nonisolated struct ParticleBuffer {
+public struct ParticleBuffer: Sendable {
 
-    var position: [Vector2] = []
-    var velocity: [Vector2] = []
-    var age: [Float] = []
-    var lifetime: [Float] = []
-    var rotation: [Float] = []
-    var rotationSpeed: [Float] = []
-    var scale: [Float] = []
-    var scaleSpeed: [Float] = []
-    var alpha: [Float] = []
-    var alphaSpeed: [Float] = []
-    var colorBlendFactor: [Float] = []
-    var colorBlendFactorSpeed: [Float] = []
+    public var position: [Vector2] = []
+    public var velocity: [Vector2] = []
+    public var age: [Float] = []
+    public var lifetime: [Float] = []
+    public var rotation: [Float] = []
+    public var rotationSpeed: [Float] = []
+    public var scale: [Float] = []
+    public var scaleSpeed: [Float] = []
+    public var alpha: [Float] = []
+    public var alphaSpeed: [Float] = []
+    public var colorBlendFactor: [Float] = []
+    public var colorBlendFactorSpeed: [Float] = []
     /// Starting color and its change per second, channel by channel.
-    var color: [Color] = []
-    var colorSpeed: [Color] = []
+    public var color: [Color] = []
+    public var colorSpeed: [Color] = []
 
-    var count: Int {
+    public init() {}
+
+    public var count: Int {
         position.count
     }
 
@@ -101,7 +101,6 @@ nonisolated struct ParticleBuffer {
         self = ParticleBuffer()
     }
 
-    /// Ages and integrates all particles, removing those past their lifetime.
     /// Ages and moves the particles, removing expired ones; `acceleration` gives each particle's
     /// from its position and velocity.
     mutating func update(dt: Float, acceleration: (Vector2, Vector2) -> Vector2) {
