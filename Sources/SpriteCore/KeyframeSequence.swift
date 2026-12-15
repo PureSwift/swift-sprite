@@ -1,18 +1,16 @@
 //
 //  KeyframeSequence.swift
-//  SpriteGraph
+//  SpriteCore
 //
 
-import SpriteCore
-
 /// Value that keyframe sequences can interpolate.
-nonisolated public protocol Interpolatable: Sendable {
+public protocol Interpolatable: Sendable {
     static func interpolate(_ a: Self, _ b: Self, fraction: Float) -> Self
     /// The sum of four values, each scaled by its weight, for spline interpolation.
     static func combine(_ a: Self, _ b: Self, _ c: Self, _ d: Self, weights: SIMD4<Float>) -> Self
 }
 
-nonisolated extension Float: Interpolatable {
+extension Float: Interpolatable {
     public static func interpolate(_ a: Float, _ b: Float, fraction: Float) -> Float {
         a + (b - a) * fraction
     }
@@ -22,7 +20,7 @@ nonisolated extension Float: Interpolatable {
     }
 }
 
-nonisolated extension SIMD2: Interpolatable where Scalar == Float {
+extension SIMD2: Interpolatable where Scalar == Float {
     public static func interpolate(_ a: SIMD2<Float>, _ b: SIMD2<Float>, fraction: Float) -> SIMD2<Float> {
         a + (b - a) * fraction
     }
@@ -33,7 +31,7 @@ nonisolated extension SIMD2: Interpolatable where Scalar == Float {
     }
 }
 
-nonisolated extension Color: Interpolatable {
+extension Color: Interpolatable {
     public static func interpolate(_ a: Color, _ b: Color, fraction: Float) -> Color {
         a.mix(with: b, fraction: fraction)
     }
@@ -53,10 +51,10 @@ nonisolated extension Color: Interpolatable {
 ///     (0, .white), (0.5, .yellow), (1, Color(red: 1, green: 0, blue: 0, alpha: 0)),
 /// ])
 /// ```
-nonisolated public struct KeyframeSequence<Value: Interpolatable>: Sendable {
+public struct KeyframeSequence<Value: Interpolatable>: Sendable {
 
     /// How values between keyframes are found, as in `SKInterpolationMode`.
-    nonisolated public enum InterpolationMode: Sendable {
+    public enum InterpolationMode: Sendable {
         /// Straight lines between keyframes.
         case linear
         /// A cubic curve through the keyframes, flat at the first and last. At each other
@@ -68,14 +66,14 @@ nonisolated public struct KeyframeSequence<Value: Interpolatable>: Sendable {
     }
 
     /// What times past the last keyframe sample, as in `SKRepeatMode`.
-    nonisolated public enum RepeatMode: Sendable {
+    public enum RepeatMode: Sendable {
         /// The first keyframe's value before it and the last's after it.
         case clamp
         /// Time wraps to zero at the last keyframe's time, before and after.
         case loop
     }
 
-    nonisolated public struct Keyframe: Sendable {
+    public struct Keyframe: Sendable {
         public var time: Float
         public var value: Value
 
@@ -161,6 +159,6 @@ nonisolated public struct KeyframeSequence<Value: Interpolatable>: Sendable {
     }
 }
 
-nonisolated extension KeyframeSequence.Keyframe: Equatable where Value: Equatable {}
+extension KeyframeSequence.Keyframe: Equatable where Value: Equatable {}
 
-nonisolated extension KeyframeSequence: Equatable where Value: Equatable {}
+extension KeyframeSequence: Equatable where Value: Equatable {}
