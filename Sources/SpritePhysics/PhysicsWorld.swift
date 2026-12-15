@@ -44,6 +44,27 @@ public final class PhysicsWorld {
         didSet { b2World_SetRestitutionThreshold(worldID, restitutionThreshold) }
     }
 
+    /// How bodies' collision masks decide what collides.
+    public enum CollisionRule: Hashable, Sendable {
+        /// Two bodies collide when each one's mask contains the other's category, and both are
+        /// pushed. A body with an empty mask passes through everything but reports contacts; other
+        /// bodies that don't collide report none.
+        case mutual
+        /// SpriteKit's rule, as measured from it: a body is pushed by the bodies whose categories are
+        /// in its own mask. When only one body's mask contains the other's category, that body
+        /// bounces off the other as off a wall, and the other moves on as if nothing had hit it.
+        /// Contacts are reported by the contact test masks alone, whether or not the bodies collide.
+        case oneSided
+    }
+
+    public var collisionRule: CollisionRule = .mutual {
+        didSet {
+            guard collisionRule != oldValue else { return }
+            setCollisionCallbacks()
+            for body in bodies { body.rebuildShapes() }
+        }
+    }
+
     // MARK: - Contact handlers
 
     /// Called when two bodies start touching (subject to contact test masks).
@@ -72,6 +93,9 @@ public final class PhysicsWorld {
 
     /// Number of touching shape pairs per body pair, from contact and sensor events.
     private var touchCounts: [BodyPair: Int] = [:]
+
+    /// The bodies of shapes destroyed since the last step, whose contacts end in the next.
+    private var destroyedShapes: [(shape: b2ShapeId, body: PhysicsBody)] = []
 
     public init() {
         _ = configureBox2DUnits
@@ -145,6 +169,41 @@ public final class PhysicsWorld {
         for joint in joints where joint.bodyA.world === self && joint.bodyB.world === self {
             joint.create(in: worldID)
         }
+    }
+
+    // MARK: - Collision rule
+
+    private func setCollisionCallbacks() {
+        guard collisionRule == .oneSided else {
+            b2World_SetCustomFilterCallback(worldID, nil, nil)
+            b2World_SetContactResponseCallback(worldID, nil, nil)
+            return
+        }
+        b2World_SetCustomFilterCallback(worldID, { shapeA, shapeB, _ in
+            guard let a = PhysicsBody.from(shape: shapeA), let b = PhysicsBody.from(shape: shapeB) else { return true }
+            let collides = a.isPushed(by: b) || b.isPushed(by: a)
+            // Sensors are for the bodies that pass through each other; the rest have contacts.
+            return b2Shape_IsSensor(shapeA) || b2Shape_IsSensor(shapeB) ? !collides : collides
+        }, nil)
+        b2World_SetContactResponseCallback(worldID, { shape, other, _ in
+            guard let body = PhysicsBody.from(shape: shape), let other = PhysicsBody.from(shape: other) else { return true }
+            return body.isPushed(by: other)
+        }, nil)
+    }
+
+    /// Remembers whose a shape was, for the events that end its contacts.
+    func willDestroy(_ shape: b2ShapeId, of body: PhysicsBody) {
+        destroyedShapes.append((shape, body))
+    }
+
+    /// The body of a shape in an event, which may have been destroyed since it touched.
+    private func body(of shape: b2ShapeId) -> PhysicsBody? {
+        if let body = PhysicsBody.from(shape: shape) { return body }
+        return destroyedShapes.first { $0.shape.index1 == shape.index1 && $0.shape.generation == shape.generation }?.body
+    }
+
+    func bodiesTouching(_ body: PhysicsBody) -> [PhysicsBody] {
+        bodies.filter { $0 !== body && touchCounts[BodyPair(body, $0)] != nil }
     }
 
     // MARK: - Simulation
@@ -269,7 +328,7 @@ public final class PhysicsWorld {
         }
         for i in 0 ..< Int(contactEvents.endCount) {
             let event = contactEvents.endEvents![i]
-            guard let a = PhysicsBody.from(shape: event.shapeIdA), let b = PhysicsBody.from(shape: event.shapeIdB) else { continue }
+            guard let a = body(of: event.shapeIdA), let b = body(of: event.shapeIdB) else { continue }
             touch(a, b, began: false) { Self.makeContact(a, b) }
         }
 
@@ -281,9 +340,11 @@ public final class PhysicsWorld {
         }
         for i in 0 ..< Int(sensorEvents.endCount) {
             let event = sensorEvents.endEvents![i]
-            guard let a = PhysicsBody.from(shape: event.sensorShapeId), let b = PhysicsBody.from(shape: event.visitorShapeId) else { continue }
+            guard let a = body(of: event.sensorShapeId), let b = body(of: event.visitorShapeId) else { continue }
             touch(a, b, began: false) { Self.makeContact(a, b) }
         }
+
+        destroyedShapes.removeAll()
 
         // Handlers run after Box2D's event buffers are consumed, so they may modify the world.
         for event in events {
@@ -376,11 +437,13 @@ public final class PhysicsWorld {
         bodies.filter { $0.contains(point) }
     }
 
-    /// Bodies whose bounds intersect a world rectangle.
+    /// Bodies with a part whose bounds intersect a world rectangle. As in SpriteKit, a rectangle
+    /// inside an edge loop, or between a compound's shapes, doesn't find the body.
     public func bodies(in rect: Rect) -> [PhysicsBody] {
         bodies.filter { body in
-            guard let bounds = body.bounds else { return false }
-            return bounds.minX <= rect.maxX && rect.minX <= bounds.maxX && bounds.minY <= rect.maxY && rect.minY <= bounds.maxY
+            body.primitiveBounds.contains { lo, hi in
+                lo.x <= rect.maxX && rect.minX <= hi.x && lo.y <= rect.maxY && rect.minY <= hi.y
+            }
         }
     }
 }
