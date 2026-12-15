@@ -169,7 +169,7 @@ import SpriteCore
         #expect(emitter.particles.position[0] == [13, 24])
         let frame = scene.makeFrame(viewportSize: [100, 100])
         #expect(frame.vertices.count == 4)
-        #expect(frame.vertices.allSatisfy { $0.color == ParticleEmitter.vertexColor(Color(red: 1, green: 0.5, blue: 0.5)) })
+        #expect(frame.vertices.allSatisfy { $0.color == ParticleSystem.vertexColor(Color(red: 1, green: 0.5, blue: 0.5)) })
         emitter.particleColorBlendFactor = 0
         // Changing the emitter only affects newly born particles.
         #expect(scene.makeFrame(viewportSize: [100, 100]).vertices == frame.vertices)
@@ -202,7 +202,7 @@ import SpriteCore
         #expect(frame().vertices == first.vertices)
         for i in factors.indices {
             #expect(first.vertices[i * 4].color
-                == ParticleEmitter.vertexColor(Color(red: 1, green: 1 - factors[i], blue: 1 - factors[i])))
+                == ParticleSystem.vertexColor(Color(red: 1, green: 1 - factors[i], blue: 1 - factors[i])))
         }
         emitter.particles.lifetime[0] = 0.01
         emitter.evaluateActions(seconds: 0.02)
@@ -231,14 +231,14 @@ import SpriteCore
 
     @Test func vertexColorsTruncateAndWrapBytes() {
         // Premultiplied channels are truncated to a byte, so 0.3 draws as 76/255.
-        #expect(ParticleEmitter.vertexColor(Color(red: 0.3, green: 1, blue: 0)) == Color(red: 76 / 255, green: 1, blue: 0))
+        #expect(ParticleSystem.vertexColor(Color(red: 0.3, green: 1, blue: 0)) == Color(red: 76 / 255, green: 1, blue: 0))
         // Channels past 1 wrap around: 1.5 is 382 → 126.
-        let wrapped = ParticleEmitter.vertexColor(Color(red: 1.5, green: -0.5, blue: 0.5, alpha: 1))
+        let wrapped = ParticleSystem.vertexColor(Color(red: 1.5, green: -0.5, blue: 0.5, alpha: 1))
         #expect(wrapped.red == 126 / 255 && wrapped.green == 129 / 255 && wrapped.blue == 127 / 255)
         // Alpha scales the stored bytes, and the color comes back unpremultiplied.
-        let half = ParticleEmitter.vertexColor(Color(red: 1, green: 0.5, blue: 0, alpha: 0.5))
+        let half = ParticleSystem.vertexColor(Color(red: 1, green: 0.5, blue: 0, alpha: 0.5))
         #expect(half.alpha == 0.5 && half.red == 127 / 255 / 0.5 && half.green == 63 / 255 / 0.5)
-        #expect(ParticleEmitter.vertexColor(Color(red: 1, green: 1, blue: 1, alpha: 0)) == .clear)
+        #expect(ParticleSystem.vertexColor(Color(red: 1, green: 1, blue: 1, alpha: 0)) == .clear)
     }
 
     @Test func colorRangesStayWithinBoundsAndClamp() {
