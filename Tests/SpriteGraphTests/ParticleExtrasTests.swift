@@ -54,3 +54,13 @@ import SpriteCore
         #expect(emitter.particleActorPositions.isEmpty)
     }
 }
+
+extension ParticleExtrasTests {
+    @Test func fadeActionHidesParticles() {
+        let (scene, emitter) = makeScene { $0.particleAction = .fadeAlpha(to: 0, duration: .seconds(0.05)); $0.particleSize = [6, 6] }
+        scene.advance(by: .seconds(0.001))
+        emitter.advanceSimulationTime(.seconds(0.5))
+        #expect(emitter.particleActorPositions.count == emitter.particleCount)
+        #expect(emitter.actorAlphas.allSatisfy { $0 == 0 })
+    }
+}
