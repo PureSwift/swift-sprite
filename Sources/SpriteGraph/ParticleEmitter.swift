@@ -180,6 +180,7 @@ open class ParticleEmitter: Node {
 
     /// Where the nodes standing for particles are, for inspecting ``particleAction``.
     var particleActorPositions: [Vector2] { actors.values.map(\.position) }
+    var actorAlphas: [Float] { actors.values.map(\.alpha) }
 
     #if $Embedded
     /// Node whose coordinate space particles live in once emitted, so they trail
