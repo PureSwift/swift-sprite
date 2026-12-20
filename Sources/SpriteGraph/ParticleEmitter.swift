@@ -151,6 +151,36 @@ open class ParticleEmitter: Node {
     /// Z offset of particles relative to the emitter.
     public var particleZPosition: Float = 0
 
+    /// Full width of the random depth offset each particle starts with, centered on zero.
+    public var particleZPositionRange: Float = 0
+
+    /// Change in a particle's depth offset per second.
+    public var particleZPositionSpeed: Float = 0
+
+    /// Which particles are drawn on top of the others.
+    public enum RenderOrder: Int, Sendable {
+        /// The oldest particles are drawn last, so on top.
+        case oldestLast
+        /// The oldest particles are drawn first, so underneath.
+        case oldestFirst
+        /// No order is kept.
+        case dontCare
+    }
+
+    public var particleRenderOrder: RenderOrder = .oldestLast
+
+    /// An action every particle runs from its birth, as a node would. The motion, rotation, scale
+    /// and fade it makes are added to the particle's own: its position moves from where the
+    /// particle is, its rotation turns on top of the particle's, and its scale and alpha multiply
+    /// the particle's.
+    public var particleAction: Action?
+
+    /// The nodes standing for particles that run ``particleAction``, by birth order.
+    private var actors: [Int: Node] = [:]
+
+    /// Where the nodes standing for particles are, for inspecting ``particleAction``.
+    var particleActorPositions: [Vector2] { actors.values.map(\.position) }
+
     #if $Embedded
     /// Node whose coordinate space particles live in once emitted, so they trail
     /// behind a moving emitter. `nil` keeps particles in the emitter's space.
@@ -217,6 +247,8 @@ open class ParticleEmitter: Node {
         settings.colorBlendFactorRange = particleColorBlendFactorRange
         settings.colorBlendFactorSpeed = particleColorBlendFactorSpeed
         settings.colorBlendFactorSequence = particleColorBlendFactorSequence
+        settings.zPositionRange = particleZPositionRange
+        settings.zPositionSpeed = particleZPositionSpeed
         return settings
     }
 
@@ -237,6 +269,7 @@ open class ParticleEmitter: Node {
     /// Removes all particles and restarts emission.
     public func resetSimulation() {
         system = ParticleSystem()
+        actors = [:]
     }
 
     /// Advances the simulation, e.g. to pre-warm an emitter before it is shown.
@@ -255,6 +288,27 @@ open class ParticleEmitter: Node {
 
     @export(interface)
     override func simulate(seconds: Double) {
+        advanceParticles(seconds: seconds)
+        runParticleActions(seconds: seconds)
+    }
+
+    /// Gives each live particle its node and advances their actions, dropping those of particles that died.
+    private func runParticleActions(seconds: Double) {
+        guard let action = particleAction else {
+            actors.removeAll()
+            return
+        }
+        let live = Set(system.particles.serial)
+        for serial in actors.keys where !live.contains(serial) { actors[serial] = nil }
+        for serial in live where actors[serial] == nil {
+            let actor = Node()
+            actor.run(action)
+            actors[serial] = actor
+        }
+        for actor in actors.values { actor.evaluateActions(seconds: seconds) }
+    }
+
+    private func advanceParticles(seconds: Double) {
         let dt = Float(seconds)
         // Emitter-to-target transform for particles living in another node's space.
         let space = { [self] in
@@ -294,8 +348,24 @@ open class ParticleEmitter: Node {
         context.zPosition = emitterZ + particleZPosition
         defer { context.zPosition = emitterZ }
 
-        for i in 0 ..< system.count {
-            guard let look = system.appearance(at: i, settings: settings) else { continue }
+        var order = Array(0 ..< system.count)
+        switch particleRenderOrder {
+        case .oldestLast: order.sort { system.particles.age[$0] < system.particles.age[$1] }
+        case .oldestFirst: order.sort { system.particles.age[$0] > system.particles.age[$1] }
+        case .dontCare: break
+        }
+        for i in order {
+            guard var look = system.appearance(at: i, settings: settings) else { continue }
+            if let actor = actors[system.particles.serial[i]] {
+                look.position += actor.position
+                look.rotation += actor.zRotation
+                look.scale *= actor.scale.x
+                let fade = min(max(actor.alpha, 0), 1)
+                look.color = Color(red: look.color.red * fade, green: look.color.green * fade,
+                                   blue: look.color.blue * fade, alpha: look.color.alpha * fade)
+                if look.color.alpha <= 0 || look.scale <= 0 { continue }
+            }
+            context.zPosition = emitterZ + particleZPosition + look.z
             let transform = Transform2D(position: look.position, rotation: look.rotation, scale: Vector2(repeating: look.scale))
             context.submit(
                 texture: texture,
