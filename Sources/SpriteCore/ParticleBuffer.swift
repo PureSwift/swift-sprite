@@ -23,6 +23,11 @@ public struct ParticleBuffer: Sendable {
     /// Starting color and its change per second, channel by channel.
     public var color: [Color] = []
     public var colorSpeed: [Color] = []
+    /// Depth offset from the emitter and its change per second.
+    public var z: [Float] = []
+    public var zSpeed: [Float] = []
+    /// Birth order across the emitter's life, which stays with a particle as indices change.
+    public var serial: [Int] = []
 
     public init() {}
 
@@ -45,6 +50,9 @@ public struct ParticleBuffer: Sendable {
         colorBlendFactorSpeed.reserveCapacity(capacity)
         color.reserveCapacity(capacity)
         colorSpeed.reserveCapacity(capacity)
+        z.reserveCapacity(capacity)
+        zSpeed.reserveCapacity(capacity)
+        serial.reserveCapacity(capacity)
     }
 
     mutating func append(
@@ -61,7 +69,10 @@ public struct ParticleBuffer: Sendable {
         colorBlendFactor: Float,
         colorBlendFactorSpeed: Float = 0,
         color: Color = .white,
-        colorSpeed: Color = Color(red: 0, green: 0, blue: 0, alpha: 0)
+        colorSpeed: Color = Color(red: 0, green: 0, blue: 0, alpha: 0),
+        z: Float = 0,
+        zSpeed: Float = 0,
+        serial: Int = 0
     ) {
         self.position.append(position)
         self.velocity.append(velocity)
@@ -77,6 +88,9 @@ public struct ParticleBuffer: Sendable {
         self.colorBlendFactorSpeed.append(colorBlendFactorSpeed)
         self.color.append(color)
         self.colorSpeed.append(colorSpeed)
+        self.z.append(z)
+        self.zSpeed.append(zSpeed)
+        self.serial.append(serial)
     }
 
     /// Removes a particle by moving the last particle into its slot.
@@ -95,6 +109,9 @@ public struct ParticleBuffer: Sendable {
         colorBlendFactorSpeed.swapAt(index, colorBlendFactorSpeed.count - 1); colorBlendFactorSpeed.removeLast()
         color.swapAt(index, color.count - 1); color.removeLast()
         colorSpeed.swapAt(index, colorSpeed.count - 1); colorSpeed.removeLast()
+        z.swapAt(index, z.count - 1); z.removeLast()
+        zSpeed.swapAt(index, zSpeed.count - 1); zSpeed.removeLast()
+        serial.swapAt(index, serial.count - 1); serial.removeLast()
     }
 
     mutating func removeAll() {
@@ -117,6 +134,7 @@ public struct ParticleBuffer: Sendable {
             scale[i] += scaleSpeed[i] * dt
             alpha[i] += alphaSpeed[i] * dt
             colorBlendFactor[i] += colorBlendFactorSpeed[i] * dt
+            z[i] += zSpeed[i] * dt
             let change = colorSpeed[i]
             color[i] = Color(red: color[i].red + change.red * dt, green: color[i].green + change.green * dt,
                              blue: color[i].blue + change.blue * dt, alpha: color[i].alpha + change.alpha * dt)
