@@ -17,6 +17,24 @@ open class Node {
 
     public var name: String?
 
+    /// The object that wraps this node, such as an adapter's own node class. Set once by the
+    /// wrapper; it isn't retained, so the wrapper owns the node and not the other way around.
+    #if $Embedded
+    public unowned(unsafe) var owner: AnyObject?
+    #else
+    public weak var owner: AnyObject?
+    #endif
+
+    /// Whether the node accepts touch and mouse input, which ``Node/hitTest(_:)`` honors.
+    /// Nodes start without it, as SpriteKit's do.
+    public var isUserInteractionEnabled = false
+
+    /// Called after this node's ``children`` changed: a child was added, removed or put in a
+    /// new place in the order, by the app or by the engine itself (an action removing its
+    /// node, ``move(toParent:)``, a reference loading). Called once per change, on each node
+    /// whose children changed, so moving a node between parents calls both.
+    public var onChildrenChange: ((_ parent: Node) -> Void)?
+
     public var position: Vector2 = .zero
 
     /// Rotation in radians, counter-clockwise.
@@ -277,13 +295,19 @@ open class Node {
     public func insertChild(_ node: Node, at index: Int) {
         precondition(node !== self, "A node cannot be its own child")
         precondition(!isDescendant(of: node), "Adding an ancestor as a child would create a cycle")
-        node.removeFromParent()
+        // Lifted out quietly, so observers see one change for a move within this parent.
+        let formerParent = node.parent
+        node.detach()
         #if $Embedded
         node._parent = NodeLink(self)
         #else
         node.parent = self
         #endif
-        children.insert(node, at: index)
+        // `index` counts the children left once `node` is out of them, and is clamped, so a
+        // child can be re-added to its own parent.
+        children.insert(node, at: min(max(index, 0), children.count))
+        if let formerParent, formerParent !== self { formerParent.onChildrenChange?(formerParent) }
+        onChildrenChange?(self)
     }
 
     /// Adds children built with ``Node2DBuilder`` and returns `self` for chaining.
@@ -296,6 +320,13 @@ open class Node {
     }
 
     public func removeFromParent() {
+        guard let parent else { return }
+        detach()
+        parent.onChildrenChange?(parent)
+    }
+
+    /// Takes the node out of its parent's children without telling anyone.
+    private func detach() {
         guard let parent else { return }
         parent.children.removeAll { $0 === self }
         #if $Embedded
@@ -323,6 +354,8 @@ open class Node {
     }
 
     public func removeAllChildren() {
+        let hadChildren = !children.isEmpty
+        defer { if hadChildren { onChildrenChange?(self) } }
         for child in children {
             #if $Embedded
             child._parent = NodeLink()
