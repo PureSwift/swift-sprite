@@ -85,6 +85,8 @@ open class Scene: Node {
     public init(size: Vector2) {
         self.size = size
         super.init()
+        // A scene takes input that no node above it does, as SpriteKit's does.
+        isUserInteractionEnabled = true
     }
 
     // MARK: - Overridable hooks
