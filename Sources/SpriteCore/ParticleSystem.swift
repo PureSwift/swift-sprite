@@ -59,6 +59,11 @@ public struct ParticleSettings: Sendable {
     public var colorBlendFactorSpeed: Float = 0
     public var colorBlendFactorSequence: KeyframeSequence<Float>?
 
+    /// Full width of the random depth offset a particle starts with, centered on zero, and its
+    /// change per second.
+    public var zPositionRange: Float = 0
+    public var zPositionSpeed: Float = 0
+
     public init() {}
 }
 
@@ -137,7 +142,10 @@ public struct ParticleSystem: Sendable {
                     green: min(max(Self.spread(settings.color.green, settings.colorRange.green), 0), 1),
                     blue: min(max(Self.spread(settings.color.blue, settings.colorRange.blue), 0), 1),
                     alpha: min(max(Self.spread(settings.color.alpha, settings.colorRange.alpha), 0), 1)),
-                colorSpeed: settings.colorSpeed
+                colorSpeed: settings.colorSpeed,
+                z: Self.spread(0, settings.zPositionRange),
+                zSpeed: settings.zPositionSpeed,
+                serial: emittedCount
             )
             emittedCount += 1
         }
@@ -155,6 +163,8 @@ public struct ParticleSystem: Sendable {
         public var position: Vector2
         public var rotation: Float
         public var scale: Float
+        /// The depth offset from the emitter.
+        public var z: Float
         /// The color the particle's texture is multiplied by, from its color, blend factor and alpha
         /// as ``ParticleSystem/vertexColor(_:)`` makes it.
         public var color: Color
@@ -172,7 +182,7 @@ public struct ParticleSystem: Sendable {
         color = Self.vertexColor(color)
         let scale = settings.scaleSequence?.value(at: t) ?? particles.scale[index]
         guard color.alpha > 0, scale > 0 else { return nil }
-        return Appearance(position: particles.position[index], rotation: particles.rotation[index], scale: scale, color: color)
+        return Appearance(position: particles.position[index], rotation: particles.rotation[index], scale: scale, z: particles.z[index], color: color)
     }
 
     /// A particle's color as SpriteKit's vertices hold it: alpha in `0...1`, and red, green and
