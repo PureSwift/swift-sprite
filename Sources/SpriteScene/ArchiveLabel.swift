@@ -84,11 +84,13 @@ extension ArchiveLight {
 }
 
 /// An archived texture: what it names, and the part of it a node draws.
-nonisolated package struct ArchiveTexture: Equatable, Sendable {
-    package var reference: SpriteKitSceneArchive.TextureReference
-    package var rect: Rect
+nonisolated public struct ArchiveTexture: Equatable, Sendable {
+    /// What the texture names.
+    public var reference: SpriteKitSceneArchive.TextureReference
+    /// The part of it that is drawn, in unit coordinates.
+    public var rect: Rect
 
-    package init(reference: SpriteKitSceneArchive.TextureReference, rect: Rect) {
+    public init(reference: SpriteKitSceneArchive.TextureReference, rect: Rect) {
         self.reference = reference
         self.rect = rect
     }

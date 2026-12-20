@@ -12,16 +12,17 @@ nonisolated public struct SpriteKitTileSetArchive: Equatable, Sendable {
     /// How maps using the set arrange their cells.
     public let layout: TileMap.Layout
 
-    nonisolated package struct Definition: Equatable, Sendable {
-        package var textures: [ArchiveTexture]
-        package var timePerFrame: Double
-        package var size: Vector2
+    /// One tile: its animation frames, size and orientation.
+    nonisolated public struct Definition: Equatable, Sendable {
+        public var textures: [ArchiveTexture]
+        public var timePerFrame: Double
+        public var size: Vector2
         /// Counterclockwise quarter turns of the texture, then its mirroring.
-        package var quarterTurns: Int
-        package var flipHorizontally: Bool
-        package var flipVertically: Bool
+        public var quarterTurns: Int
+        public var flipHorizontally: Bool
+        public var flipVertically: Bool
 
-        package init(textures: [ArchiveTexture], timePerFrame: Double, size: Vector2, quarterTurns: Int,
+        public init(textures: [ArchiveTexture], timePerFrame: Double, size: Vector2, quarterTurns: Int,
                      flipHorizontally: Bool, flipVertically: Bool) {
             self.textures = textures
             self.timePerFrame = timePerFrame
@@ -32,10 +33,12 @@ nonisolated public struct SpriteKitTileSetArchive: Equatable, Sendable {
         }
     }
 
-    package var definitions: [Definition]
-    package var groups: [Set<Int>]
+    /// Every tile of the set.
+    public var definitions: [Definition]
+    /// The tile groups, each as indices into ``definitions``.
+    public var groups: [Set<Int>]
 
-    package init(name: String?, layout: TileMap.Layout, definitions: [Definition], groups: [Set<Int>]) {
+    public init(name: String?, layout: TileMap.Layout, definitions: [Definition], groups: [Set<Int>]) {
         self.name = name
         self.layout = layout
         self.definitions = definitions
