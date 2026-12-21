@@ -20,6 +20,13 @@ open class EffectNode: Node {
     /// ``shader`` too, the node draws with its shader.
     public var filter: EffectFilter?
 
+    /// SpriteKit's `shouldCenterFilter`: whether the filter is centered on the node's contents.
+    /// Observed from SpriteKit with Gaussian blur, bump, vortex, pinch and zoom distortion and
+    /// vignette filters, over contents on and off the node's origin and under a scaled and
+    /// rotated node, a node draws the same either way. Every filter here also works on each
+    /// pixel without regard to the image's position, so the value is only kept.
+    public var shouldCenterFilter = true
+
     /// The grid distorting the image of the children, across the pixels they cover.
     public var warpGeometry: WarpGeometryGrid?
 
