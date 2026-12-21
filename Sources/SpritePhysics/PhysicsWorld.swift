@@ -267,7 +267,7 @@ public final class PhysicsWorld {
     public func sampleFields(at point: Vector2) -> Vector2 {
         var reaching = [(PhysicsField, Matrix3x3)]()
         for field in fields {
-            if case .velocity = field.kind { continue }
+            if field.kind.setsVelocity { continue }
             guard field.categoryBitMask.intersects(.all), let inverse = field.transform.inverse,
                   field.region.contains(inverse.transform(point: point)) else { continue }
             reaching.append((field, inverse))
