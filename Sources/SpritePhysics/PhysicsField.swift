@@ -85,6 +85,15 @@ public struct PhysicsField: Sendable {
         /// Sets bodies' velocity to `vector` in meters per second. As in SpriteKit, strength
         /// and falloff have no effect.
         case velocity(Vector2)
+        /// Sets bodies' velocity from a texture's red and green channels, which give x and y.
+        ///
+        /// QUIRK: observed through SpriteKit's public API on macOS 27.0.1, with bodies of no
+        /// gravity or damping in a scene. A channel byte `c` gives `(c - 127) / 127` meters per
+        /// second. The texel read is the one at (`width / 2`, `height / 2`), counted from the
+        /// top left, whatever the body's position is, and the field's strength multiplies the
+        /// result twice, so a strength of 2 gives four times the velocity and a negative
+        /// strength gives what its absolute value does. Pinned by `velocityTextureFieldReadsTheCenterTexel`.
+        case velocityTexture(PixelBuffer)
         /// Slows bodies with a force of the strength times the square of their speed in meters
         /// per second.
         case drag
@@ -149,6 +158,16 @@ public struct PhysicsField: Sendable {
     }
 }
 
+extension PhysicsField.Kind {
+    /// Whether the field sets a body's velocity rather than pushing it.
+    var setsVelocity: Bool {
+        switch self {
+        case .velocity, .velocityTexture: true
+        default: false
+        }
+    }
+}
+
 // MARK: - Evaluation
 
 /// SpriteKit's fields measure in meters, at 150 points per meter.
@@ -194,6 +213,11 @@ extension PhysicsField {
             newtons = -outward * strength * attenuation * mass
         case let .velocity(vector):
             return .velocity(transform.transform(vector: vector) * fieldPointsPerMeter)
+        case let .velocityTexture(texture):
+            guard texture.width > 0, texture.height > 0 else { return .none }
+            let i = ((texture.height / 2) * texture.width + texture.width / 2) * 4
+            let sample = Vector2((Float(texture.pixels[i]) - 127) / 127, (Float(texture.pixels[i + 1]) - 127) / 127)
+            return .velocity(transform.transform(vector: sample * (strength * strength)) * fieldPointsPerMeter)
         case .drag:
             let speed = (localVelocity * localVelocity).sum().squareRoot()
             newtons = -localVelocity * speed * strength * attenuation
@@ -275,7 +299,7 @@ public struct ParticleFields: Sendable {
     public init(_ fields: [PhysicsField], time: Double) {
         self.fields = fields.compactMap { field in
             if field.isExclusive { return nil }
-            if case .velocity = field.kind { return nil }
+            if field.kind.setsVelocity { return nil }
             return field.transform.inverse.map { (field, $0) }
         }
         self.time = time
