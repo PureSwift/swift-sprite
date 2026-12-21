@@ -250,3 +250,36 @@ import SpriteCore
         }
     }
 }
+
+@MainActor @Suite struct TileMapReconfigureTests {
+    let texture = Texture(id: TextureID(rawValue: 1), textureSize: [20, 10])
+
+    @Test func keepsIdentityParentAndActions() {
+        let parent = Node()
+        let map = TileMap(tileSet: TileSet(textures: [1: texture]), columns: 1, rows: 1, tileSize: [20, 10])
+        parent.addChild(map)
+        let child = Node()
+        map.addChild(child)
+        map.run(.move(by: [10, 0], duration: .seconds(1)))
+        let bigger = TileSet(textures: [1: texture, 2: texture])
+        map.reconfigure(tileSet: bigger, columns: 2, rows: 2, tileSize: [30, 15], layout: .isometric,
+                        cells: [Tile(id: 2), nil, nil, Tile(id: 1)])
+        #expect(map.parent === parent && child.parent === map)
+        #expect(map.columns == 2 && map.rows == 2 && map.tileSize == [30, 15] && map.layout == .isometric)
+        #expect(map[0, 0]?.id == 2 && map[1, 1]?.id == 1 && map[1, 0] == nil)
+        map.evaluateActions(seconds: 0.5)
+        #expect(map.position.x == 5)
+    }
+
+    @Test func shortCellListLeavesRestEmptyAndRedraws() {
+        let map = TileMap(tileSet: TileSet(textures: [1: texture]), columns: 1, rows: 1, tileSize: [20, 10])
+        map[0, 0] = Tile(id: 1)
+        var first = RenderContext()
+        map.draw(in: &first)
+        map.reconfigure(tileSet: TileSet(textures: [1: texture]), columns: 2, rows: 1, tileSize: [20, 10], cells: [nil, Tile(id: 1)])
+        #expect(map[0, 0] == nil && map[1, 0]?.id == 1)
+        var second = RenderContext()
+        map.draw(in: &second)
+        #expect(second.batcher.makeFrame().vertices.count == 4)
+    }
+}
