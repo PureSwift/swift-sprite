@@ -105,11 +105,11 @@ open class TileMap: Node {
         case hexagonalPointy
     }
 
-    public let columns: Int
-    public let rows: Int
-    public let tileSize: Vector2
-    public let tileSet: TileSet
-    public let layout: Layout
+    public private(set) var columns: Int
+    public private(set) var rows: Int
+    public private(set) var tileSize: Vector2
+    public private(set) var tileSet: TileSet
+    public private(set) var layout: Layout
     public var anchorPoint: Vector2 = .zero
     public var color: Color = .white
     public var blendMode: BlendMode = .alpha
@@ -135,6 +135,27 @@ open class TileMap: Node {
         self.layout = layout
         cells = Array(repeating: nil, count: columns * rows)
         super.init()
+    }
+
+    /// Changes the tile set, dimensions, tile size and layout of this map and replaces its cells,
+    /// keeping the node itself: its place in the tree, actions, children and settings stay.
+    ///
+    /// `cells` lists the cells row by row from the bottom, `columns * rows` of them; a shorter
+    /// list leaves the rest empty and a longer one is cut. Tile animations start over.
+    public func reconfigure(tileSet: TileSet, columns: Int, rows: Int, tileSize: Vector2,
+                            layout: Layout = .grid, cells: [Tile?] = []) {
+        precondition(columns > 0 && rows > 0 && columns <= Int.max / rows)
+        precondition(tileSize.x.isFinite && tileSize.y.isFinite && tileSize.x > 0 && tileSize.y > 0)
+        for tile in cells { if let tile { precondition(tileSet[tile.id] != nil, "Unknown tile ID") } }
+        let count = columns * rows
+        self.tileSet = tileSet
+        self.columns = columns
+        self.rows = rows
+        self.tileSize = tileSize
+        self.layout = layout
+        self.cells = Array(cells.prefix(count)) + Array(repeating: nil, count: max(count - cells.count, 0))
+        lines = [:]
+        animationStates = [:]
     }
 
     private static let hexagonHeight = Float(0.75).squareRoot()

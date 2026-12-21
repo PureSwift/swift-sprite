@@ -25,6 +25,29 @@ open class Node {
     public weak var owner: AnyObject?
     #endif
 
+    /// Whether ``owner`` is kept alive by this node's parent, as set by ``retainedOwner``.
+    private var retainsOwner = false
+
+    /// The objects that wrap children whose ``retainedOwner`` is set, by child.
+    private var retainedChildOwners: [ObjectIdentifier: AnyObject] = [:]
+
+    /// A wrapper object that stays alive for as long as this node is in a tree. Setting it also
+    /// sets ``owner``; clearing it clears both.
+    ///
+    /// The parent holds the object, not the node itself, so a wrapper that holds its node
+    /// makes no reference cycle: the object lives while the node has a parent, and once the
+    /// node is removed, or its tree is let go, only whoever else holds the wrapper keeps it.
+    /// A node without a parent doesn't retain it either.
+    public var retainedOwner: AnyObject? {
+        get { retainsOwner ? owner : nil }
+        set {
+            parent?.retainedChildOwners[ObjectIdentifier(self)] = nil
+            owner = newValue
+            retainsOwner = newValue != nil
+            if let newValue { parent?.retainedChildOwners[ObjectIdentifier(self)] = newValue }
+        }
+    }
+
     /// Whether the node accepts touch and mouse input, which ``Node/hitTest(_:)`` honors.
     /// Nodes start without it, as SpriteKit's do.
     public var isUserInteractionEnabled = false
@@ -298,6 +321,7 @@ open class Node {
         // Lifted out quietly, so observers see one change for a move within this parent.
         let formerParent = node.parent
         node.detach()
+        if node.retainsOwner, let owner = node.owner { retainedChildOwners[ObjectIdentifier(node)] = owner }
         #if $Embedded
         node._parent = NodeLink(self)
         #else
@@ -329,6 +353,7 @@ open class Node {
     private func detach() {
         guard let parent else { return }
         parent.children.removeAll { $0 === self }
+        parent.retainedChildOwners[ObjectIdentifier(self)] = nil
         #if $Embedded
         _parent = NodeLink()
         #else
@@ -364,6 +389,7 @@ open class Node {
             #endif
         }
         children.removeAll()
+        retainedChildOwners.removeAll()
     }
 
     public func isDescendant(of node: Node) -> Bool {

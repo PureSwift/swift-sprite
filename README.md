@@ -1242,6 +1242,10 @@ pause/speed settings, and maps sharing a tile set maintain independent clocks. N
 maps can use `TileSet(textures:animations:)` with `TileAnimation` values as well.
 Animated frames preserve texture subrects without rebuilding cached tile geometry.
 
+`TileMap.reconfigure(tileSet:columns:rows:tileSize:layout:cells:)` changes a map's tile set, size and cells in place,
+keeping the node's actions, children and place in the tree. `Node.retainedOwner` sets a wrapper object that the
+parent keeps alive while the node is in a tree, with no reference cycle through the node.
+
 Maps keep their tile set's layout: grid, isometric, or flat or pointy hexagons
 (`TileMap.Layout`), with SpriteKit's cell centers, map size and drawing order, as measured.
 Isometric cells are diamonds half a tile apart, and their tiles draw column by column from the

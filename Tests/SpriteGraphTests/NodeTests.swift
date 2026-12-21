@@ -256,3 +256,55 @@ func approx(_ a: Float, _ b: Float, tolerance: Float = 1e-4) -> Bool {
         #expect(beneathRunning.isPaused)
     }
 }
+
+@MainActor @Suite struct RetainedOwnerTests {
+    @MainActor final class Wrapper { let node = Node() }
+
+    @Test func parentKeepsChildWrapperAliveWithoutCycle() {
+        let root = Node()
+        weak var weakWrapper: Wrapper?
+        weak var weakNode: Node?
+        do {
+            let wrapper = Wrapper()
+            wrapper.node.retainedOwner = wrapper
+            root.addChild(wrapper.node)
+            weakWrapper = wrapper
+            weakNode = wrapper.node
+        }
+        #expect(weakWrapper != nil)
+        #expect(root.children[0].retainedOwner === weakWrapper)
+        root.children[0].removeFromParent()
+        #expect(weakWrapper == nil && weakNode == nil)
+    }
+
+    @Test func releasingTheTreeReleasesWrappers() {
+        weak var weakWrapper: Wrapper?
+        do {
+            let root = Node()
+            let wrapper = Wrapper()
+            wrapper.node.retainedOwner = wrapper
+            root.addChild(wrapper.node)
+            weakWrapper = wrapper
+        }
+        #expect(weakWrapper == nil)
+    }
+
+    @Test func removeAllChildrenAndClearingReleases() {
+        let root = Node()
+        weak var first: Wrapper?
+        weak var second: Wrapper?
+        do {
+            let a = Wrapper(), b = Wrapper()
+            a.node.retainedOwner = a
+            b.node.retainedOwner = b
+            root.addChild(a.node)
+            root.addChild(b.node)
+            first = a
+            second = b
+        }
+        root.children[0].retainedOwner = nil
+        #expect(first == nil && second != nil)
+        root.removeAllChildren()
+        #expect(second == nil)
+    }
+}
