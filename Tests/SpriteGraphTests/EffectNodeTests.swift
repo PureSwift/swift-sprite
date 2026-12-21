@@ -51,6 +51,17 @@ import SpriteCore
         #expect(near(bottomLeft.texCoord.x, 55.0 / 200) && near(bottomLeft.texCoord.y, 0.7))
     }
 
+    @Test func theFilterIsCenteredByDefaultAndDrawsTheSameEitherWay() throws {
+        let (scene, effect) = makeScene()
+        effect.filter = .gaussianBlur(radius: 4)
+        #expect(effect.shouldCenterFilter)
+        let centered = scene.makeFrame(viewportSize: [200, 100])
+        effect.shouldCenterFilter = false
+        let uncentered = scene.makeFrame(viewportSize: [200, 100])
+        #expect(!effect.shouldCenterFilter)
+        #expect(centered.vertices == uncentered.vertices && centered.batches == uncentered.batches)
+    }
+
     @Test func disabledOrEmptyEffectsAddNoLayer() {
         let (scene, effect) = makeScene()
         effect.shouldEnableEffects = false
