@@ -51,6 +51,9 @@ open class FieldNode: Node {
     /// Sets bodies' velocity to `vector` in meters per second.
     public static func velocity(vector: Vector2) -> FieldNode { FieldNode(kind: .velocity(vector)) }
 
+    /// Sets bodies' velocity from the red and green channels of `texture`.
+    public static func velocity(texture: PixelBuffer) -> FieldNode { FieldNode(kind: .velocityTexture(texture)) }
+
     public static func drag() -> FieldNode { FieldNode(kind: .drag) }
 
     public static func vortex() -> FieldNode { FieldNode(kind: .vortex) }
