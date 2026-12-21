@@ -11,18 +11,27 @@ sprite_add_library(SpriteGraph)
 target_compile_options(SpriteGraph PRIVATE "SHELL:-default-isolation MainActor")
 target_link_libraries(SpriteGraph PUBLIC SwiftMath SpriteCore SpritePhysics)
 
+sprite_add_library(SpriteScene)
+target_compile_options(SpriteScene PRIVATE "SHELL:-default-isolation MainActor")
+target_link_libraries(SpriteScene PUBLIC SwiftMath SpriteCore SpriteGraph SpritePhysics)
+
 sprite_add_library(SpriteFormats)
-target_link_libraries(SpriteFormats PUBLIC SpriteCore SpriteGraph SpritePhysics PNG)
+target_link_libraries(SpriteFormats PUBLIC SpriteCore SpriteGraph SpritePhysics SpriteScene PNG)
 
 sprite_add_library(SpriteText)
 target_link_libraries(SpriteText PUBLIC SpriteCore SpriteGraph FreeTypeSwift HarfBuzzSwift)
 
-sprite_add_library(SpriteSDL)
-target_link_libraries(SpriteSDL PUBLIC SpriteCore SDL3Swift)
+sprite_add_library(SpriteGLSL)
+target_link_libraries(SpriteGLSL PUBLIC SwiftMath SpriteCore)
 
-# CSDL3Mixer comes from the installed SDL package, beside SDL3Swift.
-sprite_add_library(SpriteAudio)
-target_link_libraries(SpriteAudio PUBLIC SpriteGraph SDL3Swift)
+if(SPRITE_BUILD_SDL)
+  sprite_add_library(SpriteSDL)
+  target_link_libraries(SpriteSDL PUBLIC SpriteCore SpriteGLSL SDL3Swift)
+
+  # CSDL3Mixer comes from the installed SDL package, beside SDL3Swift.
+  sprite_add_library(SpriteAudio)
+  target_link_libraries(SpriteAudio PUBLIC SpriteGraph SDL3Swift)
+endif()
 
 if(SPRITE_BUILD_VIDEO)
   pkg_check_modules(CFFmpeg_PC REQUIRED IMPORTED_TARGET

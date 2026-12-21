@@ -4,8 +4,8 @@
 #
 # SwiftPM (Package.swift) stays the way to develop and test SwiftSprite.
 # swift-math (its own CMake build installs SwiftMath), swift-png, swift-freetype,
-# swift-harfbuzz, SDL3Swift (with CSDL3Mixer) and swift-argument-parser are the
-# installed ones, found where the compiler finds its own modules, or in search
+# swift-harfbuzz, SDL3Swift (with CSDL3Mixer, unless SPRITE_BUILD_SDL is off) and
+# swift-argument-parser are the installed ones, found where the compiler finds its own modules, or in search
 # paths given in CMAKE_Swift_FLAGS; FFmpeg by pkg-config.
 
 cmake_minimum_required(VERSION 3.22...4.2)
@@ -19,8 +19,13 @@ project(SwiftSprite
   LANGUAGES Swift)
 
 option(BUILD_SHARED_LIBS "Build shared libraries" ON)
-option(SPRITE_BUILD_VIDEO "Build SpriteVideo, over FFmpeg" ON)
+option(SPRITE_BUILD_SDL "Build SpriteSDL and SpriteAudio, over SDL3Swift" ON)
+option(SPRITE_BUILD_VIDEO "Build SpriteVideo, over FFmpeg, with SPRITE_BUILD_SDL" ON)
 option(SPRITE_BUILD_VIEWER "Build sprite-viewer, with SPRITE_BUILD_VIDEO" ON)
+
+if(SPRITE_BUILD_VIDEO AND NOT SPRITE_BUILD_SDL)
+  message(FATAL_ERROR "SPRITE_BUILD_VIDEO needs SPRITE_BUILD_SDL")
+endif()
 
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
