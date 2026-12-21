@@ -42,6 +42,12 @@ open class Node {
 
     public var scale: Vector2 = .one
 
+    /// A further linear map of the node's own coordinates, applied before the scale and the
+    /// rotation, so that translate → rotate → scale → this. Only its upper-left 2 by 2 part is
+    /// used. An adapter sets it to show a node turned about x or y as seen from the front,
+    /// which stretches and shears the node's content and its children.
+    public var linearMap: Matrix3x3 = .identity
+
     /// Draw order relative to the parent; accumulated down the tree.
     public var zPosition: Float = 0
 
@@ -178,7 +184,7 @@ open class Node {
 
     /// Node-to-parent matrix.
     public var localMatrix: Matrix3x3 {
-        transform.matrix
+        linearMap == .identity ? transform.matrix : transform.matrix * linearMap
     }
 
     /// Node-to-root matrix.
