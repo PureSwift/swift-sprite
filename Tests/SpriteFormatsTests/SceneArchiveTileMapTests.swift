@@ -68,6 +68,11 @@ import SpriteGraph
     @MainActor @Test func resolvesExternalTileSet() async throws {
         let sets = try await SpriteKitTileSetArchive.decode(at: Fixtures.url("SceneArchives/tilesets.sks"))
         #expect(sets.count == 1 && sets[0].name == "Terrain")
+        // An array of sets is not a standalone one.
+        #expect(try SpriteKitTileSetArchive.decodeStandalone(Data(contentsOf: Fixtures.url("SceneArchives/tilesets.sks"))) == nil)
+        let standalone = try SpriteKitTileSetArchive.decodeStandalone(Data(contentsOf: Fixtures.url("SceneArchives/tileset-standalone.xml")))
+        #expect(standalone?.name == "Meadows" && standalone?.tileGroups.count == 2 && standalone?.defaultGroup == 0)
+        #expect(try SpriteKitTileSetArchive.decode(Data(contentsOf: Fixtures.url("SceneArchives/tileset-standalone.xml"))) == [standalone!])
         let archive = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("SceneArchives/tiles-external.sks")))
         #expect(throws: SceneArchiveError.missingTileSet("Terrain")) { try archive.makeNode() }
         #expect(throws: SceneArchiveError.missingTexture("../SpriteKit/sample.atlas/wide.png")) {
