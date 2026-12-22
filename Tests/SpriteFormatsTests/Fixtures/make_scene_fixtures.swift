@@ -270,6 +270,29 @@ for (suffix, format) in [("sks", PropertyListSerialization.PropertyListFormat.bi
         .write(to: directory.appendingPathComponent("tiles-animated." + suffix))
 }
 
+// Tile sets keep their groups' and rules' names, the rules' neighbours, each definition's name,
+// weight, user data and normal maps, and the set's default group and tile size.
+let grass = SKTileDefinition(texture: tileTexture, normalTexture: croppedTile, size: CGSize(width: 16, height: 16))
+grass.name = "grass"
+grass.placementWeight = 3
+grass.userData = ["walkable": true, "cost": 2]
+let flowers = SKTileDefinition(texture: tileTexture, size: CGSize(width: 16, height: 20))
+flowers.name = "flowers"
+let edge = SKTileGroupRule(adjacency: .adjacencyUp, tileDefinitions: [grass, flowers])
+edge.name = "edge"
+let middle = SKTileGroupRule(adjacency: .adjacencyAll, tileDefinitions: [flowers])
+let meadow = SKTileGroup(rules: [edge, middle])
+meadow.name = "meadow"
+let detailedSet = SKTileSet(tileGroups: [meadow, SKTileGroup(tileDefinition: grass)], tileSetType: .isometric)
+detailedSet.name = "Meadows"
+detailedSet.defaultTileGroup = meadow
+detailedSet.defaultTileSize = CGSize(width: 18, height: 12)
+let detailedMap = SKTileMapNode(tileSet: detailedSet, columns: 2, rows: 1, tileSize: CGSize(width: 16, height: 16))
+detailedMap.setTileGroup(meadow, andTileDefinition: flowers, forColumn: 0, row: 0)
+detailedMap.setTileGroup(detailedSet.tileGroups[1], andTileDefinition: grass, forColumn: 1, row: 0)
+try PropertyListSerialization.data(fromPropertyList: try tilePlist(detailedMap), format: .xml, options: 0)
+    .write(to: directory.appendingPathComponent("tiles-detailed.xml"))
+
 let colorEmitter = SKEmitterNode()
 colorEmitter.particleBirthRate = 1
 colorEmitter.particleLifetime = 2
