@@ -33,22 +33,29 @@ extension SpriteKitTileSetArchive {
         guard groupValues.count <= 32767 else { throw SceneArchiveError.invalid("Too many tile groups") }
         var definitions: [Definition] = []
         var indices: [Int: Int] = [:]
-        var groups: [Set<Int>] = []
+        var groups: [Group] = []
+        var groupIDs: [Int: Int] = [:]
         var budget = 100_000
         for groupValue in groupValues {
             let group = try graph.dictionary(groupValue)
             guard try graph.className(group) == "SKTileGroup" else { throw SceneArchiveError.unsupported("Tile group class") }
-            var members = Set<Int>()
+            if case let .uid(id) = groupValue, groupIDs[id] == nil { groupIDs[id] = groups.count }
+            var rules: [Rule] = []
             for ruleValue in try graph.array(group["_rules"]) {
                 budget -= 1
                 guard budget >= 0 else { throw SceneArchiveError.invalid("Excessive tile rules") }
                 let rule = try graph.dictionary(ruleValue)
                 guard try graph.className(rule) == "SKTileGroupRule" else { throw SceneArchiveError.unsupported("Tile rule class") }
+                let adjacency = try graph.number(rule["_adjacency"], default: 255)
+                guard adjacency >= 0, adjacency <= 0xFFFF, adjacency.rounded() == adjacency else {
+                    throw SceneArchiveError.invalid("Invalid tile rule adjacency")
+                }
+                var members: [Int] = []
                 for definitionValue in try graph.array(rule["_tileDefinitions"]) {
                     budget -= 1
                     guard budget >= 0 else { throw SceneArchiveError.invalid("Excessive tile definitions") }
                     let id = try graph.reference(definitionValue, field: "_tileDefinitions")
-                    if let index = indices[id] { members.insert(index); continue }
+                    if let index = indices[id] { members.append(index); continue }
                     guard definitions.count < 65535 else { throw SceneArchiveError.invalid("Too many tile definitions") }
                     let definition = try graph.dictionary(definitionValue)
                     guard try graph.className(definition) == "SKTileDefinition" else {
@@ -58,11 +65,12 @@ extension SpriteKitTileSetArchive {
                     guard !textures.isEmpty, textures.count <= 4096 else {
                         throw SceneArchiveError.invalid("Invalid tile animation frame count")
                     }
-                    budget -= textures.count
-                    guard budget >= 0 else { throw SceneArchiveError.invalid("Excessive tile animation frames") }
-                    guard try graph.array(definition["_normals"]).isEmpty else {
-                        throw SceneArchiveError.unsupported("Normal-mapped tile definition")
+                    let normals = try graph.array(definition["_normals"])
+                    guard normals.count <= textures.count else {
+                        throw SceneArchiveError.invalid("More tile normal maps than frames")
                     }
+                    budget -= textures.count + normals.count
+                    guard budget >= 0 else { throw SceneArchiveError.invalid("Excessive tile animation frames") }
                     // Quarter turns in the low bits, then vertical (4) and horizontal (8) flips.
                     let orientation = try graph.number(definition["_orientation"], default: 0)
                     guard orientation >= 0, orientation < 16, orientation.rounded() == orientation else {
@@ -76,17 +84,39 @@ extension SpriteKitTileSetArchive {
                     }
                     let size = try Vector2(graph.number(definition["_width"], default: 0), graph.number(definition["_height"], default: 0))
                     guard size.x > 0, size.y > 0 else { throw SceneArchiveError.invalid("Invalid tile definition size") }
+                    let weight = try graph.number(definition["_placementWeight"], default: 1)
+                    guard weight >= 0, weight <= Float(Int32.max), weight.rounded() == weight else {
+                        throw SceneArchiveError.invalid("Invalid tile placement weight")
+                    }
+                    var userData: [String: UserDataValue]?
+                    if let value = definition["_userData"], try !graph.isNull(value) {
+                        userData = try ArchiveUserData(value, graph: graph).values
+                    }
                     let index = definitions.count
                     indices[id] = index
-                    members.insert(index)
+                    members.append(index)
                     definitions.append(Definition(textures: try textures.map { try ArchiveTexture($0, graph: graph) },
+                        normalTextures: try normals.map { try ArchiveTexture($0, graph: graph) },
                         timePerFrame: timePerFrame, size: size, quarterTurns: flags & 3,
-                        flipHorizontally: flags & 8 != 0, flipVertically: flags & 4 != 0))
+                        flipHorizontally: flags & 8 != 0, flipVertically: flags & 4 != 0,
+                        name: try graph.string(definition["_name"]), placementWeight: Int(weight), userData: userData))
                 }
+                rules.append(Rule(name: try graph.string(rule["_name"]), adjacency: UInt32(adjacency), definitions: members))
             }
-            groups.append(members)
+            groups.append(Group(name: try graph.string(group["_name"]), rules: rules))
         }
-        self.init(name: name, layout: layout, definitions: definitions, groups: groups)
+        let defaultTileSize = try Vector2(graph.number(fields["_defaultTileSize.width"], default: 0),
+                                          graph.number(fields["_defaultTileSize.height"], default: 0))
+        guard defaultTileSize.x >= 0, defaultTileSize.y >= 0, defaultTileSize.x.isFinite, defaultTileSize.y.isFinite else {
+            throw SceneArchiveError.invalid("Invalid default tile size")
+        }
+        // The default group is one of the set's own, by identity; any other is left out.
+        var defaultGroup: Int?
+        if let value = fields["_defaultTileGroup"], try !graph.isNull(value), case let .uid(id) = value {
+            defaultGroup = groupIDs[id]
+        }
+        self.init(name: name, layout: layout, definitions: definitions, tileGroups: groups,
+                  defaultTileSize: defaultTileSize, defaultGroup: defaultGroup)
     }
 }
 
@@ -131,7 +161,8 @@ extension ArchiveTileMap {
             UInt32(bytes[offset]) | UInt32(bytes[offset + 1]) << 8 | UInt32(bytes[offset + 2]) << 16 | UInt32(bytes[offset + 3]) << 24
         }
         self.init(columns: columns, rows: rows, size: size, anchor: anchor, color: color, blend: blend,
-                  tileSet: tileSet, tileSetName: tileSetName, cells: cells)
+                  tileSet: tileSet, tileSetName: tileSetName, cells: cells,
+                  automapping: try graph.boolean(fields["_enableAutomapping"], default: true))
         if let tileSet { try validate(tileSet) }
     }
 }
