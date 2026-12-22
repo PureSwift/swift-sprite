@@ -235,12 +235,26 @@ nonisolated extension BakedSceneWriter {
             write(count: definition.quarterTurns)
             write(definition.flipHorizontally)
             write(definition.flipVertically)
+            write(count: definition.normalTextures.count)
+            for texture in definition.normalTextures { write(texture) }
+            write(optional: definition.name)
+            write(count: definition.placementWeight)
+            write(definition.userData != nil)
+            if let userData = definition.userData { write(userData: userData) }
         }
-        write(count: set.groups.count)
-        for group in set.groups {
-            write(count: group.count)
-            for member in group.sorted() { write(count: member) }
+        write(count: set.tileGroups.count)
+        for group in set.tileGroups {
+            write(optional: group.name)
+            write(count: group.rules.count)
+            for rule in group.rules {
+                write(optional: rule.name)
+                write(rule.adjacency)
+                write(count: rule.definitions.count)
+                for member in rule.definitions { write(count: member) }
+            }
         }
+        write(set.defaultTileSize)
+        write(optionalCount: set.defaultGroup)
     }
 
     mutating func write(_ map: ArchiveTileMap) {
@@ -255,6 +269,7 @@ nonisolated extension BakedSceneWriter {
         write(optional: map.tileSetName)
         write(count: map.cells.count)
         for cell in map.cells { write(cell) }
+        write(map.automapping)
     }
 
     mutating func write(_ emitter: ArchiveEmitter) {
@@ -685,23 +700,37 @@ nonisolated extension BakedSceneReader {
             let timePerFrame = try readDouble(), size = try readVector()
             let quarterTurns = try readInt()
             guard quarterTurns < 4 else { throw .invalid("Invalid tile orientation in a baked scene archive") }
-            let flipHorizontally = try readBool()
-            definitions.append(SpriteKitTileSetArchive.Definition(textures: textures, timePerFrame: timePerFrame,
-                size: size, quarterTurns: quarterTurns, flipHorizontally: flipHorizontally,
-                flipVertically: try readBool()))
+            let flipHorizontally = try readBool(), flipVertically = try readBool()
+            var normals: [ArchiveTexture] = []
+            for _ in 0 ..< (try readCount(elementSize: 1)) { normals.append(try readTexture()) }
+            guard normals.count <= textures.count else { throw .invalid("Too many tile normal maps in a baked scene archive") }
+            let definitionName = try readOptionalString(), weight = try readInt()
+            let userData = try readBool() ? try readUserData() : nil
+            definitions.append(SpriteKitTileSetArchive.Definition(textures: textures, normalTextures: normals,
+                timePerFrame: timePerFrame, size: size, quarterTurns: quarterTurns, flipHorizontally: flipHorizontally,
+                flipVertically: flipVertically, name: definitionName, placementWeight: weight, userData: userData))
         }
-        var groups: [Set<Int>] = []
-        for _ in 0 ..< (try readCount(elementSize: 4)) {
-            var group = Set<Int>()
-            for _ in 0 ..< (try readCount(elementSize: 4)) {
-                let member = try readInt()
-                // Maps index definitions by the members of their groups.
-                guard member < definitions.count else { throw .invalid("Unknown tile definition in a baked scene archive") }
-                group.insert(member)
+        var groups: [SpriteKitTileSetArchive.Group] = []
+        for _ in 0 ..< (try readCount(elementSize: 5)) {
+            let groupName = try readOptionalString()
+            var rules: [SpriteKitTileSetArchive.Rule] = []
+            for _ in 0 ..< (try readCount(elementSize: 9)) {
+                let ruleName = try readOptionalString(), adjacency = try readUInt32()
+                var members: [Int] = []
+                for _ in 0 ..< (try readCount(elementSize: 4)) {
+                    let member = try readInt()
+                    // Maps index definitions by the members of their groups.
+                    guard member < definitions.count else { throw .invalid("Unknown tile definition in a baked scene archive") }
+                    members.append(member)
+                }
+                rules.append(SpriteKitTileSetArchive.Rule(name: ruleName, adjacency: adjacency, definitions: members))
             }
-            groups.append(group)
+            groups.append(SpriteKitTileSetArchive.Group(name: groupName, rules: rules))
         }
-        return SpriteKitTileSetArchive(name: name, layout: layout, definitions: definitions, groups: groups)
+        let defaultTileSize = try readVector(), defaultGroup = try readOptionalInt()
+        if let defaultGroup, defaultGroup >= groups.count { throw .invalid("Unknown default tile group in a baked scene archive") }
+        return SpriteKitTileSetArchive(name: name, layout: layout, definitions: definitions, tileGroups: groups,
+                                       defaultTileSize: defaultTileSize, defaultGroup: defaultGroup)
     }
 
     mutating func readTileMap() throws(SceneArchiveError) -> ArchiveTileMap {
@@ -716,7 +745,7 @@ nonisolated extension BakedSceneReader {
         var cells: [UInt32] = []
         for _ in 0 ..< count { cells.append(try readUInt32()) }
         let map = ArchiveTileMap(columns: columns, rows: rows, size: size, anchor: anchor, color: color, blend: blend,
-                                 tileSet: tileSet, tileSetName: tileSetName, cells: cells)
+                                 tileSet: tileSet, tileSetName: tileSetName, cells: cells, automapping: try readBool())
         if let tileSet { try map.validate(tileSet) }
         return map
     }
