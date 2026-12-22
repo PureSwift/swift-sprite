@@ -4,6 +4,7 @@
 //
 
 import Testing
+import Foundation
 import SpriteCore
 @testable import SpritePhysics
 
@@ -66,6 +67,28 @@ import SpriteCore
         #expect(abs(velocity(field).x - 307.1) < 0.5)
         field.strength = 0.5
         #expect(abs(velocity(field).x - 19.2) < 0.2)
+    }
+
+    @Test func velocityTextureFieldGrowsWithTheArea() {
+        // As SpriteKit gave it: a turn changes nothing, and the scales multiply the velocity by
+        // their absolute product.
+        let grid = texture(2, 2) { _, _ in (254, 127) }
+        var field = PhysicsField(kind: .velocityTexture(grid))
+        let plain = velocity(field)
+        #expect(abs(plain.x - 150) < 0.2 && abs(plain.y) < 0.01)
+        /// A turn by `angle` after scaling by `x` and `y`.
+        func turned(_ angle: Float, x: Float, y: Float) -> Matrix3x3 {
+            let (c, s) = (Float(cos(Double(angle))), Float(sin(Double(angle))))
+            return Matrix3x3([c * x, s * x, 0], [-s * y, c * y, 0], [0, 0, 1])
+        }
+        field.transform = turned(.pi / 2, x: 1, y: 1)
+        let quarter = velocity(field)
+        #expect(abs(quarter.x - 150) < 0.2 && abs(quarter.y) < 0.01)
+        for (x, y, factor) in [(2, 2, 4), (2, 1, 2), (-2, 1, 2), (0.5, 0.5, 0.25), (3, 3, 9)] as [(Float, Float, Float)] {
+            field.transform = turned(.pi / 4, x: x, y: y)
+            let v = velocity(field)
+            #expect(abs(v.x - 150 * factor) < 0.2 * factor && abs(v.y) < 0.01 * factor, "scale \(x), \(y): \(v)")
+        }
     }
 
     @Test func velocityTextureFieldSkipsParticlesAndSamples() {
