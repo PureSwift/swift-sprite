@@ -18,7 +18,7 @@ import SpritePhysics
 /// - Dictionaries are written in key order, and sets in order, so the bytes are stable.
 nonisolated struct BakedSceneWriter {
 
-    static let version: UInt16 = 1
+    static let version: UInt16 = 2
 
     var bytes: [UInt8] = []
 
