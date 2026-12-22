@@ -68,6 +68,11 @@ import SpriteGraph
     @MainActor @Test func resolvesExternalTileSet() async throws {
         let sets = try await SpriteKitTileSetArchive.decode(at: Fixtures.url("SceneArchives/tilesets.sks"))
         #expect(sets.count == 1 && sets[0].name == "Terrain")
+        // An array of sets is not a standalone one.
+        #expect(try SpriteKitTileSetArchive.decodeStandalone(Data(contentsOf: Fixtures.url("SceneArchives/tilesets.sks"))) == nil)
+        let standalone = try SpriteKitTileSetArchive.decodeStandalone(Data(contentsOf: Fixtures.url("SceneArchives/tileset-standalone.xml")))
+        #expect(standalone?.name == "Meadows" && standalone?.tileGroups.count == 2 && standalone?.defaultGroup == 0)
+        #expect(try SpriteKitTileSetArchive.decode(Data(contentsOf: Fixtures.url("SceneArchives/tileset-standalone.xml"))) == [standalone!])
         let archive = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("SceneArchives/tiles-external.sks")))
         #expect(throws: SceneArchiveError.missingTileSet("Terrain")) { try archive.makeNode() }
         #expect(throws: SceneArchiveError.missingTexture("../SpriteKit/sample.atlas/wide.png")) {
@@ -78,6 +83,46 @@ import SpriteGraph
             Texture(id: TextureID(rawValue: 3), textureSize: [80, 40])
         }, tileSetResolver: { name in names.append(name); return sets.first }) as? TileMap)
         #expect(names == ["Terrain"] && map[0, 1]?.id == 2)
+    }
+
+    @MainActor @Test func restoresGroupsRulesAndDefinitionDetails() throws {
+        let archive = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("SceneArchives/tiles-detailed.xml")))
+        let map = try #require(archive.makeNode(textureResolver: { _ in
+            Texture(id: TextureID(rawValue: 4), textureSize: [80, 40])
+        }) as? SpriteKitTileMap)
+        let set = map.archivedTileSet
+        #expect(set.name == "Meadows" && set.layout == .isometric)
+        #expect(set.defaultTileSize == [18, 12] && set.defaultGroup == 0)
+        #expect(set.tileGroups.map(\.name) == ["meadow", nil])
+        let rules = set.tileGroups[0].rules
+        // SKTileAdjacencyMask: up is the first bit, all eight neighbours 255.
+        #expect(rules.map(\.name) == ["edge", nil] && rules.map(\.adjacency) == [1, 255])
+        #expect(rules[0].definitions == [0, 1] && rules[1].definitions == [1])
+        #expect(set.tileGroups[1].rules.map(\.definitions) == [[0]])
+        #expect(set.groups == [[0, 1], [0]])
+        let grass = set.definitions[0], flowers = set.definitions[1]
+        #expect(grass.name == "grass" && grass.placementWeight == 3 && grass.normalTextures.count == 1)
+        #expect(grass.userData == ["walkable": .bool(true), "cost": .number(2)])
+        #expect(flowers.name == "flowers" && flowers.placementWeight == 1 && flowers.userData == nil)
+        #expect(flowers.size == [16, 20] && flowers.normalTextures.isEmpty)
+        // Cells keep the group in the high half and the definition in the low half.
+        #expect(map.enablesAutomapping)
+        #expect(map.archivedCell(column: 0, row: 0)! == (0, 1) && map.archivedCell(column: 1, row: 0)! == (1, 0))
+        #expect(map.archivedCell(column: 2, row: 0) == nil)
+    }
+
+    @MainActor @Test func readsAutomappingAndDefaults() throws {
+        let archive = try SpriteKitSceneArchive.decode(Data(contentsOf: Fixtures.url("SceneArchives/tiles.sks")))
+        let map = try #require(archive.makeNode(textureResolver: { _ in
+            Texture(id: TextureID(rawValue: 5), textureSize: [80, 40])
+        }) as? SpriteKitTileMap)
+        #expect(!map.enablesAutomapping)
+        #expect(map.archivedTileSet.defaultTileSize == [16, 16] && map.archivedTileSet.defaultGroup == nil)
+        #expect(map.archivedTileSet.tileGroups.allSatisfy { $0.name == nil && $0.rules.allSatisfy { $0.adjacency == 255 } })
+        #expect(map.archivedCell(column: 1, row: 1)! == (2, 0) && map.archivedCell(column: 2, row: 1) == nil)
+        // A set made from groups alone gives each one rule for any neighbours.
+        let plain = SpriteKitTileSetArchive(name: nil, layout: .grid, definitions: [], groups: [[2, 0]])
+        #expect(plain.tileGroups == [.init(rules: [.init(definitions: [0, 2])])])
     }
 
     private func graph() throws -> KeyedArchive {
@@ -115,7 +160,10 @@ import SpriteGraph
             (definitionIndex, ["_orientation": .number(1.5)]),
             (definitionIndex, ["_timePerFrame": .number(-0.2)]),
             (definitionIndex, ["_timePerFrame": .number(.infinity)]),
-            (definitionIndex, ["_textures": .array([])])
+            (definitionIndex, ["_textures": .array([])]),
+            (definitionIndex, ["_placementWeight": .number(-1)]),
+            (definitionIndex, ["_placementWeight": .number(0.5)]),
+            (setIndex, ["_defaultTileSize.width": .number(-1)])
         ] {
             var objects = graph.objects
             var fields = try graph.dictionary(.uid(index))

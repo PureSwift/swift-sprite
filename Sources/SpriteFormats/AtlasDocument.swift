@@ -57,8 +57,14 @@ public struct AtlasRegion: Hashable, Sendable {
     /// Top-left of the trimmed content within the untrimmed sprite (Y-down).
     public var trimOrigin: Vector2
 
-    public init(name: String, frame: Rect, rotation: Rotation = .none, sourceSize: Vector2? = nil, trimOrigin: Vector2 = .zero) {
+    /// The name the atlas's description gives, which may keep an extension and scale suffix
+    /// (`"hero@2x.png"`), as SpriteKit lists it; ``name`` otherwise.
+    public var fileName: String
+
+    public init(name: String, frame: Rect, rotation: Rotation = .none, sourceSize: Vector2? = nil, trimOrigin: Vector2 = .zero,
+                fileName: String? = nil) {
         self.name = name
+        self.fileName = fileName ?? name
         self.frame = frame
         self.rotation = rotation
         self.sourceSize = sourceSize ?? (rotation == .none ? frame.size : Vector2(frame.height, frame.width))

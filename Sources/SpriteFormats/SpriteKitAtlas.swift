@@ -35,7 +35,8 @@ public enum SpriteKitAtlas {
                     frame: rect,
                     rotation: rotated ? .clockwise : .none,
                     sourceSize: sourceSize,
-                    trimOrigin: Vector2(offset.x, sourceSize.y - offset.y - content.y)
+                    trimOrigin: Vector2(offset.x, sourceSize.y - offset.y - content.y),
+                    fileName: name
                 )
             }
             return AtlasPage(imageName: path, regions: regions)
