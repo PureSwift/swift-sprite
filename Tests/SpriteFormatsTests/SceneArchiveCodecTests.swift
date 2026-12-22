@@ -93,8 +93,12 @@ import SpriteGraph
         var bytes = archive.encoded()
         #expect(throws: SceneArchiveError.self) { try SpriteKitActionArchive(baked: bytes) }
         #expect(throws: SceneArchiveError.self) { try SpriteKitTileSetArchive.decode(baked: bytes) }
-        bytes[4] = 2
-        #expect(throws: SceneArchiveError.unsupported("Baked scene archive version 2")) {
+        bytes[4] = 1
+        #expect(throws: SceneArchiveError.unsupported("Baked scene archive version 1")) {
+            try SpriteKitSceneArchive(baked: bytes)
+        }
+        bytes[4] = 3
+        #expect(throws: SceneArchiveError.unsupported("Baked scene archive version 3")) {
             try SpriteKitSceneArchive(baked: bytes)
         }
     }
