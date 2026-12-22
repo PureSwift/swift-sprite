@@ -13,6 +13,14 @@ extension SpriteKitTileSetArchive {
         return try graph.array(.uid(graph.rootID)).map { try Self($0, graph: graph) }
     }
 
+    /// Reads a tile-set archive whose root is one tile set, as `SKTileSet(named:)` and
+    /// `SKTileSet(from:)` read them; `nil` when the root is anything else, such as an array of sets.
+    public static func decodeStandalone(_ data: Data) throws -> SpriteKitTileSetArchive? {
+        let graph = try KeyedArchive(ArchivePropertyList.decode(data))
+        guard try graph.className(graph.dictionary(.uid(graph.rootID))) == "SKTileSet" else { return nil }
+        return try Self(.uid(graph.rootID), graph: graph)
+    }
+
     public static func decode(at url: URL) async throws -> [SpriteKitTileSetArchive] {
         try await Task.detached { try decode(Data(contentsOf: url)) }.value
     }
