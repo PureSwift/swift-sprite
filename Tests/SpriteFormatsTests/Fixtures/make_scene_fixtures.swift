@@ -292,6 +292,8 @@ detailedMap.setTileGroup(meadow, andTileDefinition: flowers, forColumn: 0, row: 
 detailedMap.setTileGroup(detailedSet.tileGroups[1], andTileDefinition: grass, forColumn: 1, row: 0)
 try PropertyListSerialization.data(fromPropertyList: try tilePlist(detailedMap), format: .xml, options: 0)
     .write(to: directory.appendingPathComponent("tiles-detailed.xml"))
+try PropertyListSerialization.data(fromPropertyList: try tilePlist(detailedSet), format: .xml, options: 0)
+    .write(to: directory.appendingPathComponent("tileset-standalone.xml"))
 
 let colorEmitter = SKEmitterNode()
 colorEmitter.particleBirthRate = 1
