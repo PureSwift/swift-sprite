@@ -84,6 +84,10 @@ public struct PhysicsField: Sendable {
         case radialGravity
         /// Sets bodies' velocity to `vector` in meters per second. As in SpriteKit, strength
         /// and falloff have no effect.
+        ///
+        /// QUIRK: the field's transform does not turn or scale the velocity. Observed through
+        /// SpriteKit's public API on macOS 27.0.1 with field nodes turned a quarter turn, scaled
+        /// by 2 and flipped, and under a turned parent; pinned by `velocityFieldsIgnoreTheirTransform`.
         case velocity(Vector2)
         /// Sets bodies' velocity from a texture's red and green channels, which give x and y.
         ///
@@ -93,6 +97,12 @@ public struct PhysicsField: Sendable {
         /// top left, whatever the body's position is, and the field's strength multiplies the
         /// result twice, so a strength of 2 gives four times the velocity and a negative
         /// strength gives what its absolute value does. Pinned by `velocityTextureFieldReadsTheCenterTexel`.
+        ///
+        /// QUIRK: the field's transform does not turn the velocity, but its scale multiplies it
+        /// by the absolute product of the x and y scales in the world, so a field node scaled by
+        /// 2 under a parent scaled by 1.5 gives nine times the velocity. Observed the same way on
+        /// macOS 27.0.1 with scales of 0.5, 2 and 3 on the node and on its parent, a scale of -2,
+        /// and quarter and eighth turns; pinned by `velocityTextureFieldGrowsWithTheArea`.
         case velocityTexture(PixelBuffer)
         /// Slows bodies with a force of the strength times the square of their speed in meters
         /// per second.
@@ -212,12 +222,12 @@ extension PhysicsField {
         case .radialGravity:
             newtons = -outward * strength * attenuation * mass
         case let .velocity(vector):
-            return .velocity(transform.transform(vector: vector) * fieldPointsPerMeter)
+            return .velocity(vector * fieldPointsPerMeter)
         case let .velocityTexture(texture):
             guard texture.width > 0, texture.height > 0 else { return .none }
             let i = ((texture.height / 2) * texture.width + texture.width / 2) * 4
             let sample = Vector2((Float(texture.pixels[i]) - 127) / 127, (Float(texture.pixels[i + 1]) - 127) / 127)
-            return .velocity(transform.transform(vector: sample * (strength * strength)) * fieldPointsPerMeter)
+            return .velocity(sample * (strength * strength) * areaScale * fieldPointsPerMeter)
         case .drag:
             let speed = (localVelocity * localVelocity).sum().squareRoot()
             newtons = -localVelocity * speed * strength * attenuation
@@ -244,6 +254,13 @@ extension PhysicsField {
             return .force(transform.transform(vector: force))
         }
         return .force(transform.transform(vector: newtons) * fieldPointsPerMeter)
+    }
+
+    /// How many times larger the field's transform makes an area: the absolute product of its
+    /// scales, whatever it turns by.
+    var areaScale: Float {
+        let (x, y, _) = transform.columns
+        return abs(x.x * y.y - y.x * x.y)
     }
 
     /// A smoothly changing vector with components between -1 and 1, at a point in meters.

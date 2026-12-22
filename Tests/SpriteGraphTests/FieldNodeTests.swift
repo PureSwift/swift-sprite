@@ -74,6 +74,18 @@ import SpritePhysics
         #expect(near(change + [0, 30], [150, 0]))
     }
 
+    @Test func velocityFieldsIgnoreTheirTransform() {
+        // SpriteKit sets the same velocity whatever the field node's turn or scale.
+        for configure in [{ (field: FieldNode) in field.zRotation = .pi / 2 },
+                          { field in field.scale = [2, 2] },
+                          { field in field.scale = [-1, 1] }] {
+            let field = FieldNode.velocity(vector: [1, 0])
+            configure(field)
+            let change = velocityChange(field, offset: [10, 0])
+            #expect(near(change, [150, 0]), "\(change)")
+        }
+    }
+
     @Test func dragGrowsWithTheSquareOfSpeed() {
         let field = FieldNode.drag()
         field.strength = 0.001
